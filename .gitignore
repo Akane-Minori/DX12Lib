@@ -1,0 +1,26 @@
+# Visual Studio / CMake のビルド成果物を出力するディレクトリを除外
+out/
+build/
+.vs/
+
+# Visual Studio のキャッシュや一時ファイルを除外
+x64/
+x86/
+Debug/
+Release/
+*.user
+*.suo
+*.db
+*.opendb
+
+# コンパイル成果物
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.lib
+*.dll
+
+# OS固有の一時ファイル
+.DS_Store
+Thumbs.db
