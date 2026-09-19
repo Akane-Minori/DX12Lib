@@ -1,0 +1,469 @@
+#include "system.h"
+#include "system_internal.h"
+#include "graphic/graphic_internal.h"
+
+#include "../window/window_internal.h"
+#include <wrl/client.h>
+
+#include "../graphic/screen/screen.h"
+
+int DxLib_InitializeFlag;
+int DxLib_RunInitializeFlag;
+
+int NotWinFlag;
+int NotDrawFlag;
+int NotSoundFlag;
+int NotInputFlag;
+
+int EndRequestFlag;
+int ASyncLoadFlag;
+
+
+int g_WindowWidth = DEFAULT_SCREEN_SIZE_X;
+int g_WindowHeight = DEFAULT_SCREEN_SIZE_Y;
+HWND g_MainWindowHandle;
+
+
+
+// ------------------------------------------------------------------------------------------------
+// ウィンドウサイズの事前設定
+// ------------------------------------------------------------------------------------------------
+int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int RefreshRate)
+{
+    g_WindowWidth = ScreenSizeX;
+    g_WindowHeight = ScreenSizeY;
+    // ColorBitDepthとRefreshRateは今のところ未使用(将来のフルスクリーン対応時に使用予定)
+    return 0;
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// DX12Libの初期化
+// ------------------------------------------------------------------------------------------------
+int DX12Lib_Init()
+{
+    // 既に初期化済みの場合は何もせず終了
+
+
+    // 初期化中フラグを立てる
+    DxLib_RunInitializeFlag = TRUE;
+
+    // QuitMessage を飛ばしたフラグを倒す
+    // QuitMessageFlag = FALSE;
+
+    // DxSysData の共通初期化処理
+    
+
+    // キャラクターコード関係の初期化を行う
+    
+
+    // DxBaseFunc の初期化
+    
+
+    // 使用する文字セットをセット
+
+
+    // Theora 用の初期化
+	// TheoraDecode_GrobalInitialize();
+
+    // アーカイブファイルアクセス用のデータを初期化
+
+    // ストリームデータ読み込み制御用ポインタ構造体のデフォルト値をセット
+
+    // カレントディレクトリ保存
+
+    // ログファイルの初期化
+
+
+	// フルスクリーンモードの場合は指定の画面解像度が使用可能かどうかを調べる
+	/*
+	if (WinData.WindowModeFlag == FALSE && NS_GetUseFullScreenResolutionMode() != DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW)
+	{
+		int Num, i, Width, Height, ColorBitDepth;
+		int Use32BitColor = FALSE;
+		int DisplayIndex;
+		DISPLAYMODEDATA Mode;
+
+	SCREENMODECHECK:
+		ColorBitDepth = GetColorBitDepth();
+		GetDrawScreenSize(&Width, &Height);
+
+		// 設定されている画面設定を表示
+
+		// 画面情報がセットアップされていなかったらセットアップ
+		if (GSYS.Screen.DisplayInfo == NULL)
+		{
+			Graphics_SetupDisplayInfo_PF();
+		}
+
+		DisplayIndex = GSYS.Screen.ValidUseDisplayIndex ? GSYS.Screen.UseDisplayIndex : GSYS.Screen.PrimaryDisplayIndex;
+
+		Num = GetDisplayModeNum(DisplayIndex);
+		for (i = 0; i < Num; i++)
+		{
+			Mode = GetDisplayMode(i, DisplayIndex);
+			//			DXST_LOGFILEFMT_ADDUTF16LE(( L"%dx%d %dbit color", Mode.Width, Mode.Height, Mode.ColorBitDepth ) ) ;
+			if (Mode.Width == Width && Mode.Height == Height && ((Use32BitColor && Mode.ColorBitDepth == 32) || Mode.ColorBitDepth == ColorBitDepth))
+				break;
+		}
+		if (i == Num)
+		{
+			// 対応している画面モードが無かった場合
+
+			// 640x480 16bitがだめだった場合は 32bitを試してみる
+			if (Width == 640 && Height == 480 && ColorBitDepth == 16)
+			{
+				// ソフトウェアレンダリングモードの場合はチェックする対象のみを 32bitにする
+				if (GSYS.Setting.NotUseHardware)
+				{
+					Use32BitColor = TRUE;
+				}
+				else
+				{
+					NS_SetGraphMode(Width, Height, 32, GSYS.Screen.MainScreenRefreshRate);
+				}
+				goto SCREENMODECHECK;
+			}
+		}
+	}
+	*/
+
+	// 24ビットカラーチェック
+	if (NotWinFlag == FALSE)
+	{
+		int CrBitNum;
+
+		/*
+		// 現在の画面モードでの色の数を取得
+		{
+			HDC hdc;
+			hdc = WinAPIData.Win32Func.GetDCFunc(NULL);
+			CrBitNum = WinAPIData.Win32Func.GetDeviceCapsFunc(hdc, PLANES) * WinAPIData.Win32Func.GetDeviceCapsFunc(hdc, BITSPIXEL);
+			WinAPIData.Win32Func.ReleaseDCFunc(NULL, hdc);
+		}
+
+		if ((CrBitNum == 24 && (WinData.WindowModeFlag == TRUE || GetUseFullScreenResolutionMode() == DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW)) ||
+			(GetColorBitDepth() == 24))
+		{
+			DXST_LOGFILE_TABSUB;
+			// 初期化処理失敗
+			return -1;
+		}
+		*/
+	}
+
+
+	// パフォーマンスカウンター情報の初期化
+	{
+		// パフォーマンスカウンターの周波数を取得する
+		// WinAPIData.Win32Func.QueryPerformanceFrequencyFunc((LARGE_INTEGER*)&WinData.PerformanceTimerFrequency);
+
+		// 使えるかどうかを保存しておく
+		// WinData.PerformanceTimerFlag = WinData.PerformanceTimerFrequency != 0;
+	}
+
+	// システムログを出力
+	// OutSystemInfo();
+
+	// デフォルトのグラフィック復元関数を登録
+	// SetRestoreGraphCallback(NULL);
+
+	// 各処理系の初期化
+	// ＣＯＭの初期化
+	// InitializeCom();
+	// ウインドウ関係の初期化
+	if (Window_Init() == -1) goto ERROR_DX;
+
+
+	DirectX_Init();
+
+
+	// HTTP 関係の処理の初期化
+	// if (HTTP_Initialize() == -1) goto ERROR_DX;
+
+	if (NotInputFlag == FALSE)
+	{
+		// 入力システムの初期化
+		// if (InitializeInputSystem() == -1) goto ERROR_DX;
+	}
+
+	if (NotSoundFlag == FALSE)
+	{
+		// サウンド変換処理の初期化
+		// InitializeSoundConvert();
+		// サウンドシステムの初期化
+		// InitializeSoundSystem();
+	}
+	if (NotDrawFlag == FALSE)
+	{
+
+		// InitializeMovieManage();
+
+
+		// if (Graphics_Initialize() < 0) goto ERROR_DX;
+	}
+	// 文字コードバッファの初期化
+	// InitializeInputCharBuf();
+
+	// ＤＸライブラリ初期化完了フラグをたてる
+	DxLib_InitializeFlag = TRUE;
+
+
+	// フルスクリーンモードだった場合ウインドウを最前面に持ってくる
+	/*
+	if ((WinData.WindowModeFlag == FALSE && NS_GetUseFullScreenResolutionMode() != DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW) && WinData.UserWindowFlag == FALSE)
+		SetAbsoluteForegroundWindow(WinData.MainWindow);
+	*/
+
+	// ログ出力処理の初期化を行う
+
+	// 描画先の変更
+	SetDrawScreen(DX_SCREEN_BACK);
+	SetDrawScreen(DX_SCREEN_FRONT);
+
+	if (NotDrawFlag == FALSE)
+	{
+		/*
+		// モデルバージョン１の初期化
+		if (MV1Initialize() < 0)
+		{
+			goto ERROR_DX;
+		}
+		*/
+
+		// Spine関連の初期化
+		
+	}
+
+	// 初期化中フラグを倒す
+	DxLib_RunInitializeFlag = FALSE;
+
+	// ウインドウのサイズが有効かどうかのフラグを倒すリクエストがされていたらフラグを倒す
+	/*
+	if (WindowSizeValidResetRequest == TRUE)
+	{
+		WindowSizeValid = FALSE;
+	}
+	*/
+
+	// DXST_LOGFILE_TABSUB;
+	// DXST_LOGFILEFMT_ADDUTF16LE(("\x24\xff\x38\xff\xe9\x30\xa4\x30\xd6\x30\xe9\x30\xea\x30\x6e\x30\x1d\x52\x1f\x67\x16\x53\xe6\x51\x06\x74\x42\x7d\x86\x4e\x00"/*@ L"ＤＸライブラリの初期化処理終了" @*/));
+
+	// 終了
+	return 0;
+
+ERROR_DX:
+	DX12Lib_End();
+
+	// DXST_LOGFILE_TABSUB;
+	// DXST_LOGFILEFMT_ADDUTF16LE(("\x24\xff\x38\xff\xe9\x30\xa4\x30\xd6\x30\xe9\x30\xea\x30\x6e\x30\x1d\x52\x1f\x67\x16\x53\xe6\x51\x06\x74\x31\x59\x57\x65\x00"/*@ L"ＤＸライブラリの初期化処理失敗" @*/));
+
+	// 初期化中フラグを倒す
+	DxLib_RunInitializeFlag = FALSE;
+
+	return -1;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 終了処理（DxLibのDxLib_End相当）
+// ------------------------------------------------------------------------------------------------
+int DX12Lib_End()
+{
+    DirectX_End();
+    Window_End();
+
+
+	// 既に終了処理が行われているか、そもそも初期化されていない場合は何もしない
+	if (DxLib_InitializeFlag == FALSE) return 0;
+
+	// SETUP_WIN_API
+
+#ifndef DX_NON_ASYNCLOAD
+		/*
+		// 非同期読み込みをしない
+		NS_SetUseASyncLoadFlag(FALSE);
+
+	// 全ての非同期読み込みの終了待ち
+	while (NS_GetASyncLoadNum() > 0)
+	{
+		// 削除リクエストが来ているハンドルを削除する
+		DeleteRequestHandleDelete(FALSE);
+
+		// メインスレッドが処理する非同期読み込みの処理を行う
+		ProcessASyncLoadRequestMainThread();
+		Thread_Sleep(1);
+	}
+	*/
+
+	// 削除リクエストが来ているハンドルを全て削除する
+	// DeleteRequestHandleDelete(TRUE);
+#endif // DX_NON_ASYNCLOAD
+
+	// WinData.AltF4_EndFlag = 1;
+
+
+	// 各処理系の終了
+#if !defined( DX_NON_LOG ) && !defined( DX_NON_PRINTF_DX )
+	// TerminateLog();			// ログ処理の後始末
+#endif
+
+#ifndef DX_NON_NETWORK
+#if 0
+	// HTTP_Terminate();			// HTTP 関係の処理の後始末を行う
+#endif
+	// TerminateNetWork();		// ＷｉｎＳｏｃｋｅｔｓ関係の終了
+#endif
+
+
+#ifndef DX_NON_SOUND
+	// StopMusic();			// ＭＩＤＩが演奏されている状態の場合それを止める
+#endif // DX_NON_SOUND
+
+#ifndef DX_NON_MODEL
+	// MV1Terminate();			// モデルバージョン１の後始末
+#if 0
+	// NS_InitModel();			// モデルデータの削除
+#endif
+#endif
+
+#ifndef DX_NON_GRAPHICS
+	// Graphics_Terminate();
+#endif
+
+#ifndef DX_NON_MOVIE
+	// TerminateMovieManage();
+#endif
+
+#ifndef DX_NON_INPUT
+	// TerminateInputSystem();	// 入力システムの終了
+#endif // DX_NON_INPUT
+
+#ifndef DX_NON_INPUTSTRING
+	// TerminateInputCharBuf();
+#endif // DX_NON_INPUTSTRING
+
+#ifndef DX_NON_SOUND
+	// TerminateSoundSystem();	// サウンドシステムの後始末
+	// TerminateSoundConvert();	// サウンド変換処理の終了
+#endif // DX_NON_SOUND
+
+#ifndef DX_NON_WINDOW
+	// TerminateWindow();			// Ｗｉｎｄｏｗ関係の終了処理
+#endif // DX_NON_WINDOW
+
+	// TerminateCom();			// ＣＯＭの終了
+
+	// ＤＸライブラリ初期化完了フラグを倒す
+	DxLib_InitializeFlag = FALSE;
+
+#ifndef DX_NON_WINDOW
+	// ＱＵＩＴメッセージが来るまでループ
+	// if (DxSysData.NotWinFlag == FALSE)
+		// while (ProcessMessage() == 0 && WinData.QuitMessageFlag == FALSE && WinData.DestroyMessageCatchFlag == FALSE) {}
+
+	// ウインドウクラスの登録を抹消
+	// UnregisterClassWFunc(WinData.ClassName, WinData.Instance);
+
+	// ウインドウ閉じ待ち
+	/*
+	while (DxSysData.NotWinFlag == FALSE && FindWindowWFunc(WinData.ClassName, NULL) == WinData.MainWindow)
+	{
+		WinAPIData.Win32Func.DestroyWindowFunc(WinData.MainWindow);
+		WinAPIData.Win32Func.SleepFunc(100);
+	}
+	*/
+#endif // DX_NON_WINDOW
+
+	// カレントディレクトリを元に戻す
+	// DX_FSETDIR(WinData.CurrentDirectory);
+
+	// アーカイブファイルアクセス用のデータの後始末
+#ifndef DX_NON_DXA
+	// DXA_DIR_Terminate();
+#endif
+
+#ifdef DX_USE_DXLIB_MEM_DUMP
+	// メモリダンプを行う
+	// NS_DxDumpAlloc();
+#endif
+
+#ifndef DX_NON_LOG
+	// ログファイルの後始末
+	// LogFileTerminate();
+#endif
+
+	// メモリの後始末を行う
+	// MemoryTerminate();
+
+	// WinAPI を解放する
+	// ReleaseWinAPI();
+
+	// 終了
+	return 0;
+
+}
+
+
+
+
+
+
+// 読み込み処理系の関数で非同期読み込みを行うかどうかを設定する( 非同期読み込みに対応している関数のみ有効 )( TRUE:非同期読み込みを行う  FALSE:非同期読み込みを行わない( デフォルト ) )
+int SetUseASyncLoadFlag(int Flag)
+{
+	ASyncLoadFlag = Flag;
+
+	// 終了
+	return 0;
+}
+
+// 読み込み処理系の関数で非同期読み込みを行うかどうかを取得する( 非同期読み込みに対応している関数のみ有効 )( TRUE:非同期読み込みを行う  FALSE:非同期読み込みを行わない( デフォルト ) )
+int GetUseASyncLoadFlag(void)
+{
+	return GetASyncLoadFlag();
+}
+
+// 非同期読み込みを行うかどうかを取得する( TRUE:非同期読み込みを行う   FALSE:非同期読み込みを行わない )
+int GetASyncLoadFlag(void)
+{
+	return ASyncLoadFlag ? TRUE : FALSE;
+}
+
+// ＤＸライブラリのウインドウ関連の機能を使用しないフラグ
+int SetNotWinFlag(int Flag)
+{
+	if (Flag == TRUE) NotDrawFlag = TRUE;
+	NotWinFlag = Flag;
+
+	return 0;
+}
+
+// 描画機能を使うかどうかのフラグをセットする
+int SetNotDrawFlag(int Flag)
+{
+	NotDrawFlag = Flag;
+
+	return 0;
+}
+
+// 描画機能を使うかどうかのフラグを取得する
+int GetNotDrawFlag(void)
+{
+	return NotDrawFlag;
+}
+
+// サウンド機能を使うかどうかのフラグをセットする
+int SetNotSoundFlag(int Flag)
+{
+	NotSoundFlag = Flag;
+
+	return 0;
+}
+
+// 入力状態取得機能を使うかどうかのフラグをセットする
+int SetNotInputFlag(int Flag)
+{
+	NotInputFlag = Flag;
+
+	return 0;
+}

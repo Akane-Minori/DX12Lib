@@ -1,0 +1,41 @@
+#pragma once
+
+// TRUE/FALSEが未定義の場合のみ定義
+#ifndef TRUE
+#define TRUE 1
+#endif
+#ifndef FALSE
+#define FALSE 0
+#endif
+
+
+#define DEFAULT_SCREEN_SIZE_X 640 // デフォルトの画面の幅
+#define DEFAULT_SCREEN_SIZE_Y 480 // デフォルトの画面の高さ
+#define DEFAULT_COLOR_BITDEPTH 16 // デフォルトの色ビット深度
+#define DEFAULT_ZBUFFER_BITDEPTH 16 // デフォルトのＺバッファビット深度
+
+
+
+// 初期化・終了
+int DX12Lib_Init();
+int DX12Lib_End();
+
+
+// ウィンドウサイズの事前設定（DX12Lib_Initより前に呼ぶ）
+int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int RefreshRate = 60);
+
+// 描画先画面の切り替え
+
+int GetUseASyncLoadFlag(void);
+// 非同期読み込みを行うかどうかを取得する( TRUE:非同期読み込みを行う   FALSE:非同期読み込みを行わない )
+int GetASyncLoadFlag(void);
+// ＤＸライブラリのウインドウ関連の機能を使用しないフラグ
+int SetNotWinFlag(int Flag);
+// 描画機能を使うかどうかのフラグをセットする
+int SetNotDrawFlag(int Flag);
+// 描画機能を使うかどうかのフラグを取得する
+int GetNotDrawFlag(void);
+// サウンド機能を使うかどうかのフラグをセットする
+int SetNotSoundFlag(int Flag);
+// 入力状態取得機能を使うかどうかのフラグをセットする
+int SetNotInputFlag(int Flag);

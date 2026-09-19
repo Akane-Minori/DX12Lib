@@ -13,6 +13,82 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(glfw)
 
+FetchContent_Declare(
+    stb
+    GIT_REPOSITORY https://github.com/nothings/stb.git
+    GIT_TAG        master
+)
+FetchContent_MakeAvailable(stb)
 
-add_executable(DX12Library "source/main.cpp")
-target_link_libraries(DX12Library PRIVATE glfw d3d12 dxgi)
+FetchContent_Declare(
+    miniaudio
+    GIT_REPOSITORY https://github.com/mackron/miniaudio.git
+    GIT_TAG        0.11.25
+)
+FetchContent_MakeAvailable(miniaudio)
+
+FetchContent_Declare(
+   spine-cpp
+   GIT_REPOSITORY https://github.com/esotericsoftware/spine-runtimes.git
+   GIT_TAG 4.3
+   SOURCE_SUBDIR spine-cpp
+)
+FetchContent_MakeAvailable(spine-cpp)
+
+find_program(FXC_EXECUTABLE fxc)
+if (NOT FXC_EXECUTABLE)
+    message(FATAL_ERROR "fxc.exeが見つかりません。Visual StudioのDeveloper Command Promptから実行してください。")
+endif()
+
+# ここからHLSL
+set(SHADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/source/graphic/shaders")
+set(SHADER_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated_shaders")
+file(MAKE_DIRECTORY ${SHADER_GEN_DIR})
+
+# HLSLファイルの1エントリーポイントを、バイト配列を持つヘッダーファイルに変換する関数
+function(compile_hlsl SHADER_FILE ENTRY_POINT SHADER_PROFILE VAR_NAME OUTPUT_HEADER)
+    add_custom_command(
+        OUTPUT ${OUTPUT_HEADER}
+        COMMAND ${FXC_EXECUTABLE} /nologo /T ${SHADER_PROFILE} /E ${ENTRY_POINT}
+                /Vn ${VAR_NAME} /Fh ${OUTPUT_HEADER} ${SHADER_FILE}
+        DEPENDS ${SHADER_FILE}
+        COMMENT "Compiling ${SHADER_FILE} [${ENTRY_POINT}]"
+    )
+endfunction()
+
+compile_hlsl("${SHADER_DIR}/primitive.hlsl" VSMain vs_5_0 g_PrimitiveVS "${SHADER_GEN_DIR}/primitive_vs.h")
+compile_hlsl("${SHADER_DIR}/primitive.hlsl" PSMain ps_5_0 g_PrimitivePS "${SHADER_GEN_DIR}/primitive_ps.h")
+compile_hlsl("${SHADER_DIR}/image.hlsl"     VSMain vs_5_0 g_ImageVS     "${SHADER_GEN_DIR}/image_vs.h")
+compile_hlsl("${SHADER_DIR}/image.hlsl"     PSMain ps_5_0 g_ImagePS     "${SHADER_GEN_DIR}/image_ps.h")
+
+add_custom_target(CompileShaders DEPENDS
+    "${SHADER_GEN_DIR}/primitive_vs.h" "${SHADER_GEN_DIR}/primitive_ps.h"
+    "${SHADER_GEN_DIR}/image_vs.h"     "${SHADER_GEN_DIR}/image_ps.h"
+)
+
+# インクルード
+add_library(DX12Library STATIC
+
+    "source/system/system.cpp"
+    "source/system/handle.cpp"
+
+    "source/window/window.cpp"
+    "source/window/input/input.cpp"
+
+    "source/graphic/graphic.cpp"
+    "source/graphic/primitive/primitive.cpp"
+    "source/graphic/primitive/primitive_init.cpp"
+    "source/graphic/image/image.cpp"
+    "source/graphic/image/image_init.cpp"
+    "source/graphic/text/text.cpp"
+    "source/graphic/draw_setting/draw_setting.cpp"
+    "source/graphic/screen/screen.cpp"
+    "source/graphic/screen/screen_base.cpp" "source/system/random.cpp")
+add_dependencies(DX12Library CompileShaders)
+target_include_directories(DX12Library PUBLIC "source")
+target_include_directories(DX12Library PRIVATE "${SHADER_GEN_DIR}")
+target_include_directories(DX12Library PRIVATE "${stb_SOURCE_DIR}" "${SHADER_GEN_DIR}")
+target_link_libraries(DX12Library PRIVATE glfw d3d12 dxgi miniaudio spine-cpp)
+
+add_executable(DX12LibTest "source/main.cpp")
+target_link_libraries(DX12LibTest PRIVATE DX12Library)
