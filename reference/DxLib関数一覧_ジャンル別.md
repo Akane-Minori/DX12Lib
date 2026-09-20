@@ -224,7 +224,6 @@
 | int UpdateIndexBuffer(int IndexBufHandle, int UpdateStartIndex, int UpdateIndexNum) | インデックスバッファハンドルのインデックスバッファへの変更を適用する( GetBufferIndexBuffer で取得したバッファへの変更を反映する ) |
 | int GetMaxPrimitiveCount(void) | グラフィックスデバイスが対応している一度に描画できるプリミティブの最大数を取得する |
 | int GetMaxVertexIndex(void) | グラフィックスデバイスが対応している一度に使用することのできる最大頂点数を取得する |
-| int SetMaterialParam(MATERIALPARAM Material) | ３Ｄ描画のライティング計算で使用するマテリアルパラメータを設定する |
 | int SetUseSpecular(int UseFlag) | ３Ｄ描画にスペキュラを使用するかどうかを設定する |
 | int GetTexFormatIndex(const IMAGEFORMATDESC* Format) | テクスチャフォーマットのインデックスを得る |
 | int GetUseMaskScreenFlag(void) | マスクスクリーンを使用するかどうかを取得する |
