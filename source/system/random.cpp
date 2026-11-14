@@ -115,3 +115,22 @@ unsigned int randMTData(MERSENNE_TWISTER_DATA* MTData)
     }
     return MTData->mtr[MTData->mti++];
 }
+
+// ------------------------------------------------------------------------------------------------
+// 公開関数（本家の NS_SRand / NS_GetRand と同じ）
+// ------------------------------------------------------------------------------------------------
+
+// 乱数の初期値を設定する
+int SRand(int Seed)
+{
+    srandMT((unsigned int)Seed);
+    return 0;
+}
+
+// 乱数を取得する( RandMax : 返って来る値の最大値 )
+int GetRand(int RandMax)
+{
+    long long randMaxLL = RandMax;
+    randMaxLL++;
+    return (int)(((long long)randMT() * randMaxLL) >> 32);
+}

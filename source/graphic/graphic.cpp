@@ -120,6 +120,12 @@ int DirectX_Init()
 		}
 	}
 
+	SYSTEM_INFO sysInfo;
+	GetSystemInfo(&sysInfo);
+
+	// 論理プロセッサ数を取得
+	const DWORD thread_count = sysInfo.dwNumberOfProcessors;
+
 	// コマンドアロケータ作成（フレームごとに1つ）
 	{
 		for (UINT i = 0; i < FrameCount; ++i) {

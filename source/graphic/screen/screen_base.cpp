@@ -16,7 +16,7 @@ D3D12_RESOURCE_STATES g_BackBufferState = D3D12_RESOURCE_STATE_PRESENT;
 const UINT MaxScreenCount = 32;
 Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> g_pHeapScreenRTV;
 UINT g_ScreenRtvDescriptorSize = 0;
-UINT g_ScreenRtvUsedCount = 0;
+bool g_ScreenRtvUsed[MaxScreenCount] = {}; // RTVスロットの使用状況(DeleteGraphで返却され、再利用される)
 
 
 // ------------------------------------------------------------------------------------------------

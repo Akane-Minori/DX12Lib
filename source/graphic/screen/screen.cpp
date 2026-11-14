@@ -15,8 +15,9 @@
 bool GraphicImage_GetScreenTarget(int GrHandle, ID3D12Resource** ppResource,
 	D3D12_CPU_DESCRIPTOR_HANDLE* pRtvHandle, int* pWidth, int* pHeight)
 {
-	if (GrHandle < 0 || GrHandle >= (int)g_GraphicHandleTable.size()) return false;
-	GraphicHandleData& handle = g_GraphicHandleTable[GrHandle];
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return false;
+	GraphicHandleData& handle = *pHandle;
 	if (!handle.IsScreen || !handle.Texture) return false;
 
 	if (ppResource) *ppResource = handle.Texture.Get();
@@ -31,8 +32,9 @@ bool GraphicImage_GetScreenTarget(int GrHandle, ID3D12Resource** ppResource,
 // ------------------------------------------------------------------------------------------------
 void GraphicImage_TransitionScreenToRenderTarget(int GrHandle)
 {
-	if (GrHandle < 0 || GrHandle >= (int)g_GraphicHandleTable.size()) return;
-	GraphicHandleData& handle = g_GraphicHandleTable[GrHandle];
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return;
+	GraphicHandleData& handle = *pHandle;
 	if (!handle.IsScreen || handle.CurrentState == D3D12_RESOURCE_STATE_RENDER_TARGET) return;
 
 	D3D12_RESOURCE_BARRIER barrier = {};
@@ -50,8 +52,9 @@ void GraphicImage_TransitionScreenToRenderTarget(int GrHandle)
 // ------------------------------------------------------------------------------------------------
 void GraphicImage_TransitionScreenToShaderResource(int GrHandle)
 {
-	if (GrHandle < 0 || GrHandle >= (int)g_GraphicHandleTable.size()) return;
-	GraphicHandleData& handle = g_GraphicHandleTable[GrHandle];
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return;
+	GraphicHandleData& handle = *pHandle;
 	if (!handle.IsScreen || handle.CurrentState == D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) return;
 
 	D3D12_RESOURCE_BARRIER barrier = {};
@@ -146,7 +149,10 @@ int GetMultiDrawScreenNum(void)
 int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
 {
 	if (SizeX <= 0 || SizeY <= 0) return -1;
-	if (g_ScreenRtvUsedCount >= MaxScreenCount) return -1; // 同時作成数の上限に達した
+	// 空いている RTV スロットを探す(DeleteGraph で返却されたスロットも再利用する)
+	UINT rtvIndex = 0;
+	while (rtvIndex < MaxScreenCount && g_ScreenRtvUsed[rtvIndex]) rtvIndex++;
+	if (rtvIndex >= MaxScreenCount) return -1; // 同時作成数の上限に達した
 
 	D3D12_HEAP_PROPERTIES defaultHeapProps = {};
 	defaultHeapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -174,12 +180,17 @@ int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
 		&texDesc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clearValue, IID_PPV_ARGS(&texture));
 	if (FAILED(hr)) return -1;
 
-	D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = g_pHeapScreenRTV->GetCPUDescriptorHandleForHeapStart();
-	rtvHandle.ptr += (SIZE_T)g_ScreenRtvDescriptorSize * g_ScreenRtvUsedCount;
-	g_pDevice->CreateRenderTargetView(texture.Get(), nullptr, rtvHandle);
-	g_ScreenRtvUsedCount++;
+	// ハンドルを作る(作れなければ、RTV を消費する前に終了する)
+	const int grHandle = HandleTable_Add(GraphicImage_GetTable(), 0, -1);
+	if (grHandle < 0) return -1;
+	GraphicHandleData* data = GraphicImage_Find(grHandle);
 
-	UINT index = (UINT)g_GraphicHandleTable.size();
+	D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = g_pHeapScreenRTV->GetCPUDescriptorHandleForHeapStart();
+	rtvHandle.ptr += (SIZE_T)g_ScreenRtvDescriptorSize * rtvIndex;
+	g_pDevice->CreateRenderTargetView(texture.Get(), nullptr, rtvHandle);
+	g_ScreenRtvUsed[rtvIndex] = true;
+
+	const UINT index = (UINT)HandleValue_GetIndex(grHandle); // SRVのスロットはハンドルの添字
 	D3D12_CPU_DESCRIPTOR_HANDLE srvCpuHandle = g_pHeapSRV->GetCPUDescriptorHandleForHeapStart();
 	srvCpuHandle.ptr += (SIZE_T)g_SrvDescriptorSize * index;
 
@@ -193,15 +204,14 @@ int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
 	D3D12_GPU_DESCRIPTOR_HANDLE srvGpuHandle = g_pHeapSRV->GetGPUDescriptorHandleForHeapStart();
 	srvGpuHandle.ptr += (UINT64)g_SrvDescriptorSize * index;
 
-	GraphicHandleData handleData;
-	handleData.Texture = texture;
-	handleData.SrvGpuHandle = srvGpuHandle;
-	handleData.Width = SizeX;
-	handleData.Height = SizeY;
-	handleData.IsScreen = true;
-	handleData.ScreenRtvHandle = rtvHandle;
-	handleData.CurrentState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-	g_GraphicHandleTable.push_back(handleData);
+	data->Texture = texture;
+	data->SrvGpuHandle = srvGpuHandle;
+	data->Width = SizeX;
+	data->Height = SizeY;
+	data->IsScreen = true;
+	data->ScreenRtvHandle = rtvHandle;
+	data->ScreenRtvIndex = rtvIndex;
+	data->CurrentState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
-	return (int)index;
+	return grHandle;
 }

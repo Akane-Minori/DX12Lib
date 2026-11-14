@@ -9,6 +9,9 @@ int main()
 		return -1;
 	}
 
+	int t0 = GetNowCount();
+	WaitTimer(100);
+	printf("WaitTimer(100) = %d ms\n", GetNowCount() - t0);
 
 	int grhandle = LoadGraph("test\\glass_walk1.png");
 

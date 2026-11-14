@@ -14,4 +14,4 @@ extern D3D12_RESOURCE_STATES g_BackBufferState;
 extern const UINT MaxScreenCount;
 extern Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> g_pHeapScreenRTV;
 extern UINT g_ScreenRtvDescriptorSize;
-extern UINT g_ScreenRtvUsedCount;
+extern bool g_ScreenRtvUsed[]; // 要素数は MaxScreenCount

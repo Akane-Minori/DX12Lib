@@ -12,7 +12,20 @@
 
 
 
-std::vector<GraphicHandleData> g_GraphicHandleTable;
+// 画像ハンドルの管理テーブル(種類 DX_HANDLETYPE_GRAPH)
+HandleTable* GraphicImage_GetTable()
+{
+	return HandleManager_GetTable(DX_HANDLETYPE_GRAPH);
+}
+
+GraphicHandleData* GraphicImage_Find(int GrHandle)
+{
+	GraphicHandleData* data = (GraphicHandleData*)HandleTable_Find(GraphicImage_GetTable(), GrHandle);
+
+	// 削除リクエスト済み(実際の削除は次の ProcessMessage)のハンドルは、無効として扱う
+	if (data == nullptr || data->Info.DeleteRequestFlag) return nullptr;
+	return data;
+}
 
 // SRV用ディスクリプタヒープ(全LoadGraph/MakeScreenで共有、最大枚数は仮で決め打ち)
 const UINT MaxTextureCount = 65536;
@@ -159,7 +172,10 @@ int LoadGraph(const char* FileName)
 	}
 
 	// 7. SRV(このテクスチャを画像として読むための窓口)を作成してハンドルテーブルに登録
-	UINT index = (UINT)g_GraphicHandleTable.size();
+	const int grHandle = HandleTable_Add(GraphicImage_GetTable(), 0, -1);
+	if (grHandle < 0) return -1; // ハンドルを作れなかった(texture は自動的に解放される)
+	GraphicHandleData* data = GraphicImage_Find(grHandle);
+	const UINT index = (UINT)HandleValue_GetIndex(grHandle); // SRVのスロットはハンドルの添字
 	D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = g_pHeapSRV->GetCPUDescriptorHandleForHeapStart();
 	cpuHandle.ptr += (SIZE_T)g_SrvDescriptorSize * index;
 
@@ -173,14 +189,12 @@ int LoadGraph(const char* FileName)
 	D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = g_pHeapSRV->GetGPUDescriptorHandleForHeapStart();
 	gpuHandle.ptr += (UINT64)g_SrvDescriptorSize * index;
 
-	GraphicHandleData handleData;
-	handleData.Texture = texture;
-	handleData.SrvGpuHandle = gpuHandle;
-	handleData.Width = width;
-	handleData.Height = height;
-	g_GraphicHandleTable.push_back(handleData);
+	data->Texture = texture;
+	data->SrvGpuHandle = gpuHandle;
+	data->Width = width;
+	data->Height = height;
 
-	return (int)index;
+	return grHandle;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -190,12 +204,13 @@ static int DrawGraphInternal(int x, int y, int width, int height, int GrHandle, 
 	bool flipX = false, bool flipY = false,
 	float centerX = 0.0f, float centerY = 0.0f, float exRate = 1.0f, float angle = 0.0f)
 {
-	if (GrHandle < 0 || GrHandle >= (int)g_GraphicHandleTable.size()) return -1;
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
 
 	// MakeScreenの画面をここで使う場合、まだ描画対象状態のままなら画像として読める状態に戻す
 	GraphicImage_TransitionScreenToShaderResource(GrHandle);
 
-	const GraphicHandleData& handle = g_GraphicHandleTable[GrHandle];
+	const GraphicHandleData& handle = *pHandle;
 
 	float globalAlpha = 1.0f;
 	if (DrawSetting_GetBlendMode() == DX_BLENDMODE_ALPHA)
@@ -212,8 +227,9 @@ static int DrawGraphInternal(int x, int y, int width, int height, int GrHandle, 
 // ------------------------------------------------------------------------------------------------
 int DrawGraph(int x, int y, int GrHandle, int TransFlag)
 {
-	if (GrHandle < 0 || GrHandle >= (int)g_GraphicHandleTable.size()) return -1;
-	const GraphicHandleData& handle = g_GraphicHandleTable[GrHandle];
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	const GraphicHandleData& handle = *pHandle;
 	return DrawGraphInternal(x, y, handle.Width, handle.Height, GrHandle, TransFlag);
 }
 
@@ -231,8 +247,9 @@ int DrawExtendGraph(int x1, int y1, int x2, int y2, int GrHandle, int TransFlag)
 // ------------------------------------------------------------------------------------------------
 int DrawTurnGraph(int x, int y, int GrHandle, int TransFlag)
 {
-	if (GrHandle < 0 || GrHandle >= (int)g_GraphicHandleTable.size()) return -1;
-	const GraphicHandleData& handle = g_GraphicHandleTable[GrHandle];
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	const GraphicHandleData& handle = *pHandle;
 	return DrawGraphInternal(x, y, handle.Width, handle.Height, GrHandle, TransFlag, /*flipX=*/true, /*flipY=*/false);
 }
 
@@ -241,8 +258,9 @@ int DrawTurnGraph(int x, int y, int GrHandle, int TransFlag)
 // ------------------------------------------------------------------------------------------------
 int DrawReverseGraph(int x, int y, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
 {
-	if (GrHandle < 0 || GrHandle >= (int)g_GraphicHandleTable.size()) return -1;
-	const GraphicHandleData& handle = g_GraphicHandleTable[GrHandle];
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	const GraphicHandleData& handle = *pHandle;
 	return DrawGraphInternal(x, y, handle.Width, handle.Height, GrHandle, TransFlag,
 		ReverseXFlag != 0, ReverseYFlag != 0);
 }
@@ -252,8 +270,9 @@ int DrawReverseGraph(int x, int y, int GrHandle, int TransFlag, int ReverseXFlag
 // ------------------------------------------------------------------------------------------------
 int DrawRotaGraph(int x, int y, double ExRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
 {
-	if (GrHandle < 0 || GrHandle >= (int)g_GraphicHandleTable.size()) return -1;
-	const GraphicHandleData& handle = g_GraphicHandleTable[GrHandle];
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	const GraphicHandleData& handle = *pHandle;
 	float centerX = handle.Width / 2.0f;
 	float centerY = handle.Height / 2.0f;
 	return DrawGraphInternal(x, y, handle.Width, handle.Height, GrHandle, TransFlag,
@@ -265,8 +284,9 @@ int DrawRotaGraph(int x, int y, double ExRate, double Angle, int GrHandle, int T
 // ------------------------------------------------------------------------------------------------
 int DrawRotaGraph2(int x, int y, int cx, int cy, double ExtRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
 {
-	if (GrHandle < 0 || GrHandle >= (int)g_GraphicHandleTable.size()) return -1;
-	const GraphicHandleData& handle = g_GraphicHandleTable[GrHandle];
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	const GraphicHandleData& handle = *pHandle;
 	return DrawGraphInternal(x, y, handle.Width, handle.Height, GrHandle, TransFlag,
 		ReverseXFlag != 0, ReverseYFlag != 0, (float)cx, (float)cy, (float)ExtRate, (float)Angle);
 }
@@ -276,12 +296,14 @@ int DrawRotaGraph2(int x, int y, int cx, int cy, double ExtRate, double Angle, i
 // ------------------------------------------------------------------------------------------------
 int DeleteGraph(int GrHandle)
 {
-	if (GrHandle < 0 || GrHandle >= (int)g_GraphicHandleTable.size()) return -1;
+	if (GraphicImage_Find(GrHandle) == nullptr) return -1;
 
 	// 削除するハンドルが現在の描画先になっている場合は、事故防止のため裏画面に戻しておく
 	if (GetDrawScreen() == GrHandle)
 		SetDrawScreen(DX_SCREEN_BACK);
 
-	g_GraphicHandleTable[GrHandle].Texture.Reset();
-	return 0;
+	// GPUが記録済みのコマンドでこの画像を使っている可能性があるので、すぐには削除しない。
+	// 削除リクエストにして、フリップ後(GPUが空)に行われる ProcessMessage で実際に削除する。
+	// テクスチャの解放と、SRV・RTVスロットの返却は、そのときの GraphicHandle_Terminate で行う
+	return HandleTable_Sub(GraphicImage_GetTable(), GrHandle, 1, 0);
 }

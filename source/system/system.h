@@ -1,5 +1,9 @@
 #pragma once
 
+#include "clock.h"
+#include "random.h"
+#include "handle/handle.h"
+
 // TRUE/FALSEが未定義の場合のみ定義
 #ifndef TRUE
 #define TRUE 1
@@ -23,6 +27,9 @@ int DX12Lib_End();
 
 // ウィンドウサイズの事前設定（DX12Lib_Initより前に呼ぶ）
 int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int RefreshRate = 60);
+
+// 指定の時間（ミリ秒）だけ処理をとめる（待っている間もメッセージ処理を行う。ウィンドウが閉じられたら、すぐに戻る）
+int WaitTimer(int WaitTime);
 
 // 描画先画面の切り替え
 

@@ -3,6 +3,9 @@
 #include <vector>
 #include <wrl/client.h>
 
+#include "../../system/handle/handle.h"
+#include "../../system/handle/handle_internal.h"
+
 #include "image_vs.h"
 #include "image_ps.h"
 
@@ -17,22 +20,30 @@ struct ImageInstanceData
 };
 
 // 読み込んだ画像1枚分の情報
+// ( ハンドルテーブル(DX_HANDLETYPE_GRAPH)が std::calloc で確保するため、メンバの既定値は効かない。
+//   初期値が 0 でないものは GraphicHandle_Initialize(image_init.cpp)で設定する )
 struct GraphicHandleData
 {
+	HandleInfo Info; // 共通ヘッダ(必ず先頭)
+
 	Microsoft::WRL::ComPtr<ID3D12Resource> Texture;
 	D3D12_GPU_DESCRIPTOR_HANDLE SrvGpuHandle;
 	int Width;
 	int Height;
 
 	// MakeScreenで作成した「描画対象にできるグラフィックハンドル」の場合のみ使用
-	bool IsScreen = false;
-	D3D12_CPU_DESCRIPTOR_HANDLE ScreenRtvHandle = {};
-	D3D12_RESOURCE_STATES CurrentState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+	bool IsScreen;
+	D3D12_CPU_DESCRIPTOR_HANDLE ScreenRtvHandle;
+	UINT ScreenRtvIndex; // RTVヒープ内のスロット番号(削除時に g_ScreenRtvUsed へ返却する)
+	D3D12_RESOURCE_STATES CurrentState;
 };
 
+// 画像ハンドルの管理テーブルを取得する(種類は DX_HANDLETYPE_GRAPH。GraphicImage_Init で初期化する)
+HandleTable* GraphicImage_GetTable();
 
-
-extern std::vector<GraphicHandleData> g_GraphicHandleTable;
+// 画像ハンドルのデータを取得する。無効なハンドルなら nullptr
+// ( DeleteGraph 済みのハンドルや、種類の違うハンドルも nullptr になる )
+GraphicHandleData* GraphicImage_Find(int GrHandle);
 
 // ---- 画像描画用(インスタンシング) ----
 extern Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;

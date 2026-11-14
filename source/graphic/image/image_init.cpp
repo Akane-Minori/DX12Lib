@@ -130,10 +130,38 @@ static int CreateImageRootSignatureAndPSO()
 
 
 // ------------------------------------------------------------------------------------------------
+// 画像ハンドルの種類ごとの関数(ハンドルテーブルから呼ばれる)
+// ------------------------------------------------------------------------------------------------
+// 作成直後に呼ばれる。calloc でゼロクリアされているので、0 でない初期値だけを設定する
+static int GraphicHandle_Initialize(HandleInfo* Info)
+{
+	GraphicHandleData* data = (GraphicHandleData*)Info;
+	data->CurrentState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+	return 0;
+}
+
+// 削除直前に呼ばれる。calloc で確保した領域はデストラクタが走らないので、ComPtr はここで解放する
+static int GraphicHandle_Terminate(HandleInfo* Info)
+{
+	GraphicHandleData* data = (GraphicHandleData*)Info;
+	data->Texture.Reset();
+
+	// MakeScreenで使っていた RTV スロットを返す
+	if (data->IsScreen)
+		g_ScreenRtvUsed[data->ScreenRtvIndex] = false;
+
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
 // 画像アセット管理の初期化
 // ------------------------------------------------------------------------------------------------
 int GraphicImage_Init()
 {
+	// 画像ハンドルの管理テーブル(最大数は SRV ヒープの大きさと同じ。SRV のスロットはハンドルの添字)
+	if (HandleTable_Initialize(GraphicImage_GetTable(), DX_HANDLETYPE_GRAPH, sizeof(GraphicHandleData), (int)MaxTextureCount,
+		GraphicHandle_Initialize, GraphicHandle_Terminate, nullptr, "Graph") != 0) return -1;
+
 	// SRV用ディスクリプタヒープ（シェーダーから見える=SHADER_VISIBLE）
 	D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc = {};
 	srvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -159,7 +187,11 @@ int GraphicImage_Init()
 	g_pDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g_pUploadFence));
 	g_UploadFenceEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
 
-	if (CreateImageRootSignatureAndPSO() != 0) return -1;
+	if (CreateImageRootSignatureAndPSO() != 0)
+	{
+		HandleTable_Terminate(GraphicImage_GetTable()); // 失敗時は GraphicImage_End が呼ばれないので、ここで閉じる
+		return -1;
+	}
 
 	return 0;
 }
@@ -169,5 +201,5 @@ int GraphicImage_Init()
 // ------------------------------------------------------------------------------------------------
 void GraphicImage_End()
 {
-	g_GraphicHandleTable.clear();
+	HandleTable_Terminate(GraphicImage_GetTable());
 }

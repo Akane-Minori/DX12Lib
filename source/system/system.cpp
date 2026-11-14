@@ -7,6 +7,18 @@
 
 #include "../graphic/screen/screen.h"
 
+#include "../sound/sound_internal.h"
+
+#include "../window/window.h"
+#include "handle/handle.h"
+#include "handle/handle_internal.h"
+#include "handle/async_loader_internal.h"
+#include "log/log.h"
+
+#include <thread>
+#include <chrono>
+#include <mmsystem.h>
+
 int DxLib_InitializeFlag;
 int DxLib_RunInitializeFlag;
 
@@ -17,6 +29,8 @@ int NotInputFlag;
 
 int EndRequestFlag;
 int ASyncLoadFlag;
+
+static int g_TimerPeriodSetFlag = FALSE;	// timeBeginPeriod を呼んだかどうか（timeEndPeriod と対にするため）
 
 
 int g_WindowWidth = DEFAULT_SCREEN_SIZE_X;
@@ -38,6 +52,38 @@ int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int Refres
 
 
 // ------------------------------------------------------------------------------------------------
+// 指定の時間だけ処理をとめる
+// ------------------------------------------------------------------------------------------------
+int WaitTimer(int WaitTime)
+{
+	const std::chrono::steady_clock::time_point endTime =
+		std::chrono::steady_clock::now() + std::chrono::milliseconds(WaitTime);
+
+	// 4msec前までは、メッセージ処理をしながら寝る
+	if (WaitTime > 4)
+	{
+		const std::chrono::steady_clock::time_point sleepEndTime = endTime - std::chrono::milliseconds(4);
+		while (std::chrono::steady_clock::now() < sleepEndTime)
+		{
+			// ウィンドウが閉じられた場合は即座に終了
+			if (ProcessMessage() != 0)
+			{
+				return 0;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	}
+
+	// 4msec以下の分は、正確に待つ
+	while (std::chrono::steady_clock::now() < endTime)
+	{
+	}
+
+	return 0;
+}
+
+
+// ------------------------------------------------------------------------------------------------
 // DX12Libの初期化
 // ------------------------------------------------------------------------------------------------
 int DX12Lib_Init()
@@ -47,6 +93,16 @@ int DX12Lib_Init()
 
     // 初期化中フラグを立てる
     DxLib_RunInitializeFlag = TRUE;
+
+    // タイマーの精度を 1ms にする（WaitTimer の 1ms スリープが、本来の時間で戻るようにする）
+    if (g_TimerPeriodSetFlag == FALSE && timeBeginPeriod(1) == TIMERR_NOERROR)
+    {
+        g_TimerPeriodSetFlag = TRUE;
+    }
+
+    // ハンドル管理と非同期ローダーの初期化（メインスレッドは、今のスレッド）
+    HandleManager_SetMainThread();
+    if (AsyncLoader_Initialize(std::this_thread::get_id()) == -1) goto ERROR_DX;
 
     // QuitMessage を飛ばしたフラグを倒す
     // QuitMessageFlag = FALSE;
@@ -65,8 +121,6 @@ int DX12Lib_Init()
 
     // Theora 用の初期化
 	// TheoraDecode_GrobalInitialize();
-
-    // アーカイブファイルアクセス用のデータを初期化
 
     // ストリームデータ読み込み制御用ポインタ構造体のデフォルト値をセット
 
@@ -175,11 +229,8 @@ int DX12Lib_Init()
 	if (Window_Init() == -1) goto ERROR_DX;
 
 
-	DirectX_Init();
 
 
-	// HTTP 関係の処理の初期化
-	// if (HTTP_Initialize() == -1) goto ERROR_DX;
 
 	if (NotInputFlag == FALSE)
 	{
@@ -189,10 +240,7 @@ int DX12Lib_Init()
 
 	if (NotSoundFlag == FALSE)
 	{
-		// サウンド変換処理の初期化
-		// InitializeSoundConvert();
-		// サウンドシステムの初期化
-		// InitializeSoundSystem();
+		if (Sound_Init() == -1) goto ERROR_DX;
 	}
 	if (NotDrawFlag == FALSE)
 	{
@@ -200,10 +248,16 @@ int DX12Lib_Init()
 		// InitializeMovieManage();
 
 
-		// if (Graphics_Initialize() < 0) goto ERROR_DX;
+		if (DirectX_Init() == -1) goto ERROR_DX;
 	}
 	// 文字コードバッファの初期化
 	// InitializeInputCharBuf();
+
+	// 非同期読み込みのワーカーを作る
+	if (AsyncLoader_Setup(static_cast<int>(std::thread::hardware_concurrency())) == -1) goto ERROR_DX;
+
+	// 待ちループの中でも、ウィンドウのメッセージを処理できるようにする
+	AsyncLoader_SetMessageFunction(ProcessMessage);
 
 	// ＤＸライブラリ初期化完了フラグをたてる
 	DxLib_InitializeFlag = TRUE;
@@ -269,8 +323,26 @@ ERROR_DX:
 // ------------------------------------------------------------------------------------------------
 int DX12Lib_End()
 {
+    // 非同期読み込みを止める（DirectX などを片付ける前に行う）
+    ASyncLoadFlag = FALSE;                      // 新しい非同期読み込みを受け付けない
+    AsyncLoader_SetMessageFunction(nullptr);    // 終了時は、ウィンドウが閉じられていて ProcessMessage が -1 を返すので、待ちには使わない
+    WaitHandleASyncLoadAll();                   // 全ての非同期読み込みが終わるまで待つ
+    DeleteRequestHandleDelete(TRUE);            // 削除リクエストを全て処理する
+
+    Sound_End();        // 音を止めてから、他を片付ける
     DirectX_End();
+    AsyncLoader_Close();                        // ワーカーを終了させる
+    AsyncLoader_Terminate();
     Window_End();
+
+    // タイマーの精度を元に戻す（初期化に失敗してここへ来た場合も、対にして戻す）
+    if (g_TimerPeriodSetFlag == TRUE)
+    {
+        timeEndPeriod(1);
+        g_TimerPeriodSetFlag = FALSE;
+    }
+
+    LogFileTerminate();                         // ログファイルの後始末（次に書くときは、ファイルを作り直す）
 
 
 	// 既に終了処理が行われているか、そもそも初期化されていない場合は何もしない
@@ -467,3 +539,4 @@ int SetNotInputFlag(int Flag)
 
 	return 0;
 }
+

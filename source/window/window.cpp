@@ -1,6 +1,11 @@
 #include "window.h"
 #include "../system/system_internal.h"
 #include "window_internal.h"
+#include "input/input_internal.h"
+
+// ハンドル管理と非同期ローダー（毎フレームの処理で使う）
+#include "../system/handle/handle_internal.h"
+#include "../system/handle/async_loader_internal.h"
 
 #define GLFW_EXPOSE_NATIVE_WIN32
 #define GLFW_INCLUDE_NONE
@@ -29,6 +34,8 @@ int Window_Init()
         glfwTerminate();
         return -1;
     }
+
+    Input_AttachWindow(g_pWindow);      // 入力（キー・マウス）を使えるようにする
     return 0;
 }
 
@@ -37,6 +44,7 @@ int Window_Init()
 // ------------------------------------------------------------------------------------------------
 void Window_End()
 {
+    Input_DetachWindow();               // ウィンドウを壊す前に、入力の後始末をする
     glfwDestroyWindow(g_pWindow);
     glfwTerminate();
 
@@ -50,5 +58,15 @@ void Window_End()
 int ProcessMessage(void)
 {
     glfwPollEvents();
-    return glfwWindowShouldClose(g_pWindow) ? -1 : 0;
+
+    // 終了要求（ウィンドウを閉じる）が出ていたら、-1 を返す
+    if (glfwWindowShouldClose(g_pWindow))
+    {
+        return -1;
+    }
+
+    // 終了要求が出ていないときは、削除リクエストと、非同期読み込みの依頼を処理する
+    DeleteRequestHandleDelete(0);
+    AsyncLoader_ProcessMainThreadRequests();
+    return 0;
 }

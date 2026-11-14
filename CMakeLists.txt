@@ -1,9 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
 project(DX12Lib)
 
+# 文字コードの指定。add_compile_options は「この行より後に作る対象」にしか効かないので、先頭に置く
 if (MSVC)
     add_compile_options(/utf-8)
 endif()
+
+
 
 include(FetchContent)
 FetchContent_Declare(
@@ -34,6 +37,16 @@ FetchContent_Declare(
    SOURCE_SUBDIR spine-cpp
 )
 FetchContent_MakeAvailable(spine-cpp)
+
+if(WIN32)
+    FetchContent_Declare(
+        win-iconv
+        GIT_REPOSITORY https://github.com/win-iconv/win-iconv.git
+        GIT_TAG        v0.0.8
+        SOURCE_SUBDIR  nonexistent
+    )
+    FetchContent_MakeAvailable(win-iconv)
+endif()
 
 find_program(FXC_EXECUTABLE fxc)
 if (NOT FXC_EXECUTABLE)
@@ -70,10 +83,17 @@ add_custom_target(CompileShaders DEPENDS
 add_library(DX12Library STATIC
 
     "source/system/system.cpp"
-    "source/system/handle.cpp"
+    "source/system/random.cpp"
+    "source/system/clock.cpp"
+    "source/system/charcode/charcode.cpp"
+    "source/system/log/log.cpp"
+    "source/system/handle/handle.cpp"
+    "source/system/handle/async_load.cpp"
+    "source/system/handle/async_loader.cpp"
 
     "source/window/window.cpp"
     "source/window/input/input.cpp"
+    "source/window/input/input_glfw.cpp"
 
     "source/graphic/graphic.cpp"
     "source/graphic/primitive/primitive.cpp"
@@ -83,8 +103,17 @@ add_library(DX12Library STATIC
     "source/graphic/text/text.cpp"
     "source/graphic/draw_setting/draw_setting.cpp"
     "source/graphic/screen/screen.cpp"
-    "source/graphic/screen/screen_base.cpp" "source/system/random.cpp")
+    "source/graphic/screen/screen_base.cpp"
+    
+    "source/sound/sound.cpp")
 add_dependencies(DX12Library CompileShaders)
+
+if(WIN32)
+    target_sources(DX12Library PRIVATE "${win-iconv_SOURCE_DIR}/win_iconv.c")
+    target_include_directories(DX12Library PRIVATE "${win-iconv_SOURCE_DIR}")
+    target_link_libraries(DX12Library PRIVATE winmm)
+endif()
+
 target_include_directories(DX12Library PUBLIC "source")
 target_include_directories(DX12Library PRIVATE "${SHADER_GEN_DIR}")
 target_include_directories(DX12Library PRIVATE "${stb_SOURCE_DIR}" "${SHADER_GEN_DIR}")
@@ -92,3 +121,26 @@ target_link_libraries(DX12Library PRIVATE glfw d3d12 dxgi miniaudio spine-cpp)
 
 add_executable(DX12LibTest "source/main.cpp")
 target_link_libraries(DX12LibTest PRIVATE DX12Library)
+
+# ハンドル管理（system_test.cpp）の単体テスト。グラフィック側に依存しない
+find_package(Threads REQUIRED)
+add_executable(DX12HandleTest
+    "source/system/handle/system_test.cpp"
+    "source/system/handle/handle.cpp"
+    "source/system/handle/async_load.cpp"
+    "source/system/handle/async_loader.cpp"
+    "source/system/random.cpp"
+    "source/system/charcode/charcode.cpp"
+    "source/system/log/log.cpp"
+    "source/window/input/input.cpp"
+    "source/system/clock.cpp")
+target_include_directories(DX12HandleTest PRIVATE "source")
+if(WIN32)
+    target_sources(DX12HandleTest PRIVATE "${win-iconv_SOURCE_DIR}/win_iconv.c")
+    target_include_directories(DX12HandleTest PRIVATE "${win-iconv_SOURCE_DIR}")
+endif()
+target_link_libraries(DX12HandleTest PRIVATE Threads::Threads)
+enable_testing()
+add_test(NAME HandleTest COMMAND DX12HandleTest)
+
+

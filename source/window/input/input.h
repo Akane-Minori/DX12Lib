@@ -6,7 +6,7 @@
 #define DX_CHECKINPUT_KEY 0x0001 // キー入力を調べる
 #define DX_CHECKINPUT_PAD 0x0002 // パッド入力を調べる
 #define DX_CHECKINPUT_MOUSE 0x0004 // マウスボタン入力を調べる
-#define DX_CHECKINPUT_ALL DX_CHECKINPUT_KEY | DX_CHECKINPUT_PAD | DX_CHECKINPUT_MOUSE // すべての入力を調べる
+#define DX_CHECKINPUT_ALL (DX_CHECKINPUT_KEY | DX_CHECKINPUT_PAD | DX_CHECKINPUT_MOUSE) // すべての入力を調べる
 
 // パッド入力取得パラメータ
 #define DX_INPUT_KEY_PAD1 0x1001 // キー入力とパッド１入力
@@ -280,3 +280,24 @@
 
 #define CTRL_CODE_ESC 0x1b // ＥＳＣキー
 #define CTRL_CODE_CMP 0x20 // 制御コード敷居値
+
+
+// ------------------------------------------------------------------------------------------------
+// 公開関数（DxLib互換）
+// ------------------------------------------------------------------------------------------------
+
+// キーボード
+int CheckHitKey(int KeyCode);                                   // 特定キーの入力状態を得る（押されていれば 1）
+int CheckHitKeyAll(int CheckType = DX_CHECKINPUT_ALL);          // どれかの入力があれば、キーコード（マウスなら -1）。なければ 0
+int GetHitKeyStateAll(char* KeyStateArray);                     // 256個分の押下状態（0 か 1）を取得する
+
+// マウス
+int GetMousePoint(int* XBuf, int* YBuf);                        // ウィンドウ内の座標を取得する
+int SetMousePoint(int PointX, int PointY);                      // ウィンドウ内の座標を設定する
+int GetMouseInput(void);                                        // ボタンの状態（MOUSE_INPUT_* のビット）
+int GetMouseInputLog2(int* Button, int* ClickX, int* ClickY, int* LogType, int LogDelete = 1);   // 押した・離した履歴を1件取得する（なければ -1）
+int GetMouseWheelRotVol(int CounterReset = 1);                  // ホイールの回転量（1ノッチ = 1）
+int SetMouseDispFlag(int DispFlag);                             // マウスカーソルの表示（1:表示 0:非表示 -1:変更せず現状を反映）
+
+// 待ち
+int WaitKey(void);                                              // キー入力待ち（押されたキーのコード）
