@@ -29,3 +29,16 @@ int GetDrawScreenSize(int* XBuf, int* YBuf);
 
 // 同時に描画を行うことができる画面の数を取得する
 int GetMultiDrawScreenNum(void);
+
+// 現在の画面の大きさとカラービット数を得る( 色ビット数は常に 32 )
+int GetScreenState(int* SizeX, int* SizeY, int* ColorBitDepth);
+
+// 深度バッファをクリアする( 今は深度バッファがないので、何もしない )
+int ClearDrawScreenZBuffer(const RECT* ClearRect = nullptr);
+
+// 描画先の画面から、指定領域(x2、y2 は含まない)をグラフィックハンドルへコピーする
+// ( 画像の大きさは、領域の大きさと同じであること。UseClientFlag は使わない )
+int GetDrawScreenGraph(int x1, int y1, int x2, int y2, int GrHandle, int UseClientFlag = 1);
+
+// MakeScreen で作った画面から、指定領域を別のグラフィックハンドルの (DestX, DestY) へコピーする
+int BltDrawValidGraph(int TargetDrawValidGrHandle, int x1, int y1, int x2, int y2, int DestX, int DestY, int DestGrHandle);

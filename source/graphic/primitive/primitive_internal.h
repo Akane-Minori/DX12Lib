@@ -3,17 +3,26 @@
 #include <wrl/client.h>
 #include <vector>
 
+#include "../graphic_internal.h"
 #include "primitive_vs.h"
 #include "primitive_ps.h"
 
-const UINT MaxPrimitiveVertexCount = 65536;
+const UINT MaxPrimitiveVertexCount = 65536;    // 1回のバッチの上限
+
+// 1フレーム分のバッファの大きさ(頂点数)。
+// コマンドは ScreenFlip で実行されるまでGPUが読まないので、1フレームの間は書き込み位置をずらして使い、
+// ScreenFlip の最後(GPUの完了を待ったあと)で戻す。
+const UINT MaxFrameTriangleVertexCount = 1048576;
+const UINT MaxFrameLineVertexCount = 262144;
 
 // ---- 図形描画用 ----
 extern Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pDrawRootSignature;
-extern Microsoft::WRL::ComPtr<ID3D12PipelineState> g_pTrianglePSO, g_pTrianglePSO_Alpha;
-extern Microsoft::WRL::ComPtr<ID3D12PipelineState> g_pLinePSO, g_pLinePSO_Alpha;
+// 描画設定(PSO)を取得する。形式・サンプル数ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
+ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, bool UseAlpha, ScreenFormat Format, int Samples);
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pTriangleVB;
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pLineVB;
+extern UINT g_TriangleVBUsed;    // 今フレームで使った頂点数(三角形)
+extern UINT g_LineVBUsed;        // 今フレームで使った頂点数(線)
 
 
 // 色付き図形の頂点フォーマット(primitive.cppが積む)

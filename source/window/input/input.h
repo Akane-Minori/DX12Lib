@@ -290,14 +290,22 @@
 int CheckHitKey(int KeyCode);                                   // 特定キーの入力状態を得る（押されていれば 1）
 int CheckHitKeyAll(int CheckType = DX_CHECKINPUT_ALL);          // どれかの入力があれば、キーコード（マウスなら -1）。なければ 0
 int GetHitKeyStateAll(char* KeyStateArray);                     // 256個分の押下状態（0 か 1）を取得する
+// 256個分の押下の回数を更新する（配列は、初回に全て 0 にする。正:押され続けている回数  負:離されてからの回数）
+int GetHitKeyStateAllEx(int* KeyStateArray);
 
 // マウス
 int GetMousePoint(int* XBuf, int* YBuf);                        // ウィンドウ内の座標を取得する
 int SetMousePoint(int PointX, int PointY);                      // ウィンドウ内の座標を設定する
 int GetMouseInput(void);                                        // ボタンの状態（MOUSE_INPUT_* のビット）
 int GetMouseInputLog2(int* Button, int* ClickX, int* ClickY, int* LogType, int LogDelete = 1);   // 押した・離した履歴を1件取得する（なければ -1）
-int GetMouseWheelRotVol(int CounterReset = 1);                  // ホイールの回転量（1ノッチ = 1）
+int GetMouseInputLog(int* Button, int* ClickX, int* ClickY, int LogDelete = 1);                  // 押した履歴を1件取得する（なければ -1）
+int GetMouseWheelRotVol(int CounterReset = 1);                  // 垂直ホイールの回転量（1ノッチ = 1）
+int GetMouseHWheelRotVol(int CounterReset = 1);                 // 水平ホイールの回転量（右が正）
+float GetMouseWheelRotVolF(int CounterReset = 1);               // 垂直ホイールの回転量（端数あり。リセットは 0 にする）
+float GetMouseHWheelRotVolF(int CounterReset = 1);              // 水平ホイールの回転量（端数あり。リセットは 0 にする）
+int SetMouseDispIgnoreMenuFlag(int IgnoreMenuFlag);             // メニューの表示状態を無視するか（メニューが無いので、表示状態は変わらない）
 int SetMouseDispFlag(int DispFlag);                             // マウスカーソルの表示（1:表示 0:非表示 -1:変更せず現状を反映）
 
 // 待ち
 int WaitKey(void);                                              // キー入力待ち（押されたキーのコード）
+

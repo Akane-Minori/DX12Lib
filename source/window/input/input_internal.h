@@ -21,8 +21,11 @@ void Input_Reset(void);
 
 // イベントの受け口（GLFW のコールバックから呼ぶ）。Button は MOUSE_INPUT_LEFT / RIGHT / MIDDLE
 void Input_OnMouseButton(int Button, int IsDown, int X, int Y);
+// Offset はノッチ単位（1.0 = WHEEL_DELTA）。向きは Windows のメッセージと同じ（上と右が正）
 void Input_OnScroll(double YOffset);
+void Input_OnHScroll(double XOffset);
 
 // ウィンドウ側の組み込み（input_glfw.cpp）
 void Input_AttachWindow(void* GlfwWindow);   // Window_Init の後に呼ぶ
 void Input_DetachWindow(void);               // Window_End の前に呼ぶ
+

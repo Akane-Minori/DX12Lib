@@ -42,6 +42,16 @@ int GetUseCharCodeFormat(void);
 // wchar_t型の文字コード形式を取得する( 戻り値： DX_CHARCODEFORMAT_UTF16LE など )
 int Get_wchar_t_CharCodeFormat(void);
 
+// 文字数と位置( 本家の GetStringPoint など。文字の長さは、SetUseCharCodeFormat で設定した形式で数える )
+// 指定の文字数での、位置( バイト数 )を得る。文字列の終わりで止まる
+int GetStringPoint(const char* String, int Point);
+int GetStringPointWithStrLen(const char* String, size_t StringLength, int Point);
+// 指定のバイト数での、文字数を得る。最後の文字が、指定のバイト数をまたいでいれば、その文字も数える
+int GetStringPoint2(const char* String, int Point);
+int GetStringPoint2WithStrLen(const char* String, size_t StringLength, int Point);
+// 文字数を得る
+int GetStringLength(const char* String);
+
 // ------------------------------------------------------------------------------------------------
 // 内部用（DxLog やフォントなど、ライブラリの中から使う）
 // ------------------------------------------------------------------------------------------------

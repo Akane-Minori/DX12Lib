@@ -4,8 +4,9 @@
 
 
 Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;
-Microsoft::WRL::ComPtr<ID3D12PipelineState> g_pImagePSO_NoBlend, g_pImagePSO_Alpha;
+static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_ImagePsoCache[2][ScreenFormat_Count][GraphicSampleIndexCount]; // [アルファか][形式][サンプル数]
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pImageInstanceVB;
+UINT g_ImageInstanceVBUsed = 0;
 
 std::vector<ImageInstanceData> g_ImageInstances;
 
@@ -21,7 +22,7 @@ std::vector<ImageInstanceData> g_ImageInstances;
 static int CreateImageRootSignatureAndPSO()
 {
 	// ルート定数(b0): ScreenSize(2個、NDC変換に使う)
-	D3D12_ROOT_PARAMETER rootParams[2] = {};
+	D3D12_ROOT_PARAMETER rootParams[3] = {};
 	rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
 	rootParams[0].Constants.ShaderRegister = 0;
 	rootParams[0].Constants.RegisterSpace = 0;
@@ -39,18 +40,34 @@ static int CreateImageRootSignatureAndPSO()
 	rootParams[1].DescriptorTable.pDescriptorRanges = &srvRange;
 	rootParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
-	D3D12_STATIC_SAMPLER_DESC sampler = {};
-	sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-	sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-	sampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-	sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-	sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	// SRVディスクリプタテーブル(t1): ブレンド画像( SetBlendGraph )。使わないときは、t0 と同じものを入れる
+	D3D12_DESCRIPTOR_RANGE blendRange = srvRange;
+	blendRange.BaseShaderRegister = 1;
+	rootParams[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	rootParams[2].DescriptorTable.NumDescriptorRanges = 1;
+	rootParams[2].DescriptorTable.pDescriptorRanges = &blendRange;
+	rootParams[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	// 静的サンプラーは3つ( s0:点、s1:線形、s2:異方性 )。ピクセルシェーダーが、描画モードで選ぶ
+	D3D12_STATIC_SAMPLER_DESC samplers[3] = {};
+	const D3D12_FILTER filters[3] = { D3D12_FILTER_MIN_MAG_MIP_POINT, D3D12_FILTER_MIN_MAG_MIP_LINEAR, D3D12_FILTER_ANISOTROPIC };
+	for (UINT i = 0; i < 3; i++)
+	{
+		samplers[i].Filter = filters[i];
+		samplers[i].AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+		samplers[i].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+		samplers[i].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+		samplers[i].MaxAnisotropy = 16;
+		samplers[i].MaxLOD = D3D12_FLOAT32_MAX;
+		samplers[i].ShaderRegister = i;
+		samplers[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	}
 
 	D3D12_ROOT_SIGNATURE_DESC rsDesc = {};
-	rsDesc.NumParameters = 2;
+	rsDesc.NumParameters = 3;
 	rsDesc.pParameters = rootParams;
-	rsDesc.NumStaticSamplers = 1;
-	rsDesc.pStaticSamplers = &sampler;
+	rsDesc.NumStaticSamplers = 3;
+	rsDesc.pStaticSamplers = samplers;
 	rsDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
 	Microsoft::WRL::ComPtr<ID3DBlob> sigBlob, errorBlob;
@@ -66,55 +83,15 @@ static int CreateImageRootSignatureAndPSO()
 		IID_PPV_ARGS(&g_pImageRootSignature));
 	if (FAILED(hr)) return -1;
 
-	// 入力レイアウト: 頂点(4隅)は実体を持たずSV_VertexIDで生成するので、
-	// 全て「1枚描くごとに1個進む」インスタンス単位のデータのみ
-	D3D12_INPUT_ELEMENT_DESC inputLayout[] = {
-		{ "TEXCOORD", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0,  D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
-		{ "TEXCOORD", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
-		{ "TEXCOORD", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
-	};
-
-	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
-	psoDesc.pRootSignature = g_pImageRootSignature.Get();
-	psoDesc.VS = { g_ImageVS, sizeof(g_ImageVS) };
-	psoDesc.PS = { g_ImagePS, sizeof(g_ImagePS) };
-	psoDesc.InputLayout = { inputLayout, _countof(inputLayout) };
-	psoDesc.SampleMask = UINT_MAX;
-	psoDesc.NumRenderTargets = 1;
-	psoDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-	psoDesc.SampleDesc.Count = 1;
-	psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-	psoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-	psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-	psoDesc.DepthStencilState.DepthEnable = FALSE;
-	psoDesc.DepthStencilState.StencilEnable = FALSE;
-
-	D3D12_RENDER_TARGET_BLEND_DESC blendOpaque = {};
-	blendOpaque.BlendEnable = FALSE;
-	blendOpaque.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-	psoDesc.BlendState.RenderTarget[0] = blendOpaque;
-	HRESULT hr1 = g_pDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&g_pImagePSO_NoBlend));
-	if (FAILED(hr1)) MessageBoxW(nullptr, L"g_pImagePSO_NoBlendの作成に失敗", L"PSOエラー", MB_OK);
-
-	D3D12_RENDER_TARGET_BLEND_DESC blendAlpha = {};
-	blendAlpha.BlendEnable = TRUE;
-	blendAlpha.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-	blendAlpha.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-	blendAlpha.BlendOp = D3D12_BLEND_OP_ADD;
-	blendAlpha.SrcBlendAlpha = D3D12_BLEND_ONE;
-	blendAlpha.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-	blendAlpha.BlendOpAlpha = D3D12_BLEND_OP_ADD;
-	blendAlpha.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-	psoDesc.BlendState.RenderTarget[0] = blendAlpha;
-	HRESULT hr2 = g_pDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&g_pImagePSO_Alpha));
-	if (FAILED(hr2)) MessageBoxW(nullptr, L"g_pImagePSO_Alphaの作成に失敗", L"PSOエラー", MB_OK);
+	// 裏画面用( RGBA8 )の2つは、ここで作っておく( 失敗をすぐ知るため )。ほかの形式は、使うときに作る
+	if (GraphicImage_GetPSO(false, ScreenFormat_RGBA8, 1) == nullptr || GraphicImage_GetPSO(true, ScreenFormat_RGBA8, 1) == nullptr) return -1;
 
 	D3D12_HEAP_PROPERTIES heapProps = {};
 	heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
 
 	D3D12_RESOURCE_DESC bufDesc = {};
 	bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-	bufDesc.Width = sizeof(ImageInstanceData) * MaxImageInstanceCount;
+	bufDesc.Width = sizeof(ImageInstanceData) * MaxFrameImageInstanceCount;
 	bufDesc.Height = 1;
 	bufDesc.DepthOrArraySize = 1;
 	bufDesc.MipLevels = 1;
@@ -145,6 +122,7 @@ static int GraphicHandle_Terminate(HandleInfo* Info)
 {
 	GraphicHandleData* data = (GraphicHandleData*)Info;
 	data->Texture.Reset();
+	data->MsTexture.Reset();
 
 	// MakeScreenで使っていた RTV スロットを返す
 	if (data->IsScreen)
@@ -202,4 +180,66 @@ int GraphicImage_Init()
 void GraphicImage_End()
 {
 	HandleTable_Terminate(GraphicImage_GetTable());
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// 画像描画用の描画設定(PSO)を取得する。形式ごとに、初めて使うときに作る
+// ------------------------------------------------------------------------------------------------
+// 入力レイアウト: 頂点(4隅)は実体を持たずSV_VertexIDで生成するので、
+// 全て「1枚描くごとに1個進む」インスタンス単位のデータのみ
+static const D3D12_INPUT_ELEMENT_DESC g_ImageInputLayout[] = {
+	{ "TEXCOORD", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0,  D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+	{ "TEXCOORD", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+	{ "TEXCOORD", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+	{ "TEXCOORD", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 48, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+	{ "TEXCOORD", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 64, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+	{ "TEXCOORD", 5, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 80, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+	{ "TEXCOORD", 6, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 96, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+	{ "TEXCOORD", 7, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 112, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+};
+
+ID3D12PipelineState* GraphicImage_GetPSO(bool UseAlpha, ScreenFormat Format, int Samples)
+{
+	const int sampleIndex = Graphic_SampleIndex(Samples);
+	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0) return nullptr;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = g_ImagePsoCache[UseAlpha ? 1 : 0][Format][sampleIndex];
+	if (slot) return slot.Get();
+
+	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
+	psoDesc.pRootSignature = g_pImageRootSignature.Get();
+	psoDesc.VS = { g_ImageVS, sizeof(g_ImageVS) };
+	psoDesc.PS = { g_ImagePS, sizeof(g_ImagePS) };
+	psoDesc.InputLayout = { g_ImageInputLayout, _countof(g_ImageInputLayout) };
+	psoDesc.SampleMask = UINT_MAX;
+	psoDesc.NumRenderTargets = 1;
+	psoDesc.RTVFormats[0] = Graphic_FormatToDxgi(Format);
+	psoDesc.SampleDesc.Count = Samples;
+	psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+	psoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+	psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+	psoDesc.DepthStencilState.DepthEnable = FALSE;
+	psoDesc.DepthStencilState.StencilEnable = FALSE;
+
+	D3D12_RENDER_TARGET_BLEND_DESC rtBlend = {};
+	rtBlend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+	if (UseAlpha)
+	{
+		rtBlend.BlendEnable = TRUE;
+		rtBlend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+		rtBlend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+		rtBlend.BlendOp = D3D12_BLEND_OP_ADD;
+		rtBlend.SrcBlendAlpha = D3D12_BLEND_ONE;
+		rtBlend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+		rtBlend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+	}
+	psoDesc.BlendState.RenderTarget[0] = rtBlend;
+
+	const HRESULT hr = g_pDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&slot));
+	if (FAILED(hr))
+	{
+		MessageBoxA(nullptr, "画像描画用PSOの作成に失敗", "PSOエラー", MB_OK);
+		return nullptr;
+	}
+	return slot.Get();
 }

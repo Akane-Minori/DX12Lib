@@ -1,12 +1,15 @@
 #include "input.h"
 #include "input_internal.h"
 
+#include <climits>
+#include <cmath>
 #include <cstring>
 
 // ------------------------------------------------------------------------------------------------
 // 状態（すべてメインスレッドで使う。GLFW のコールバックも glfwPollEvents を呼んだスレッドで動く）
 // ------------------------------------------------------------------------------------------------
 #define MOUSEINPUT_LOG_NUM 64
+#define MOUSE_WHEEL_UNIT   120      // 1ノッチの量（Windows の WHEEL_DELTA と同じ）
 
 struct MouseLogData
 {
@@ -24,8 +27,12 @@ static MouseLogData g_MouseLog[MOUSEINPUT_LOG_NUM];
 static int          g_MouseLogNum = 0;
 static MouseLogData g_MouseLogPrev[3];          // 左・右・中の直近のログ
 static int          g_MouseLogPrevEnable[3];
-static double       g_WheelAccum = 0.0;
+static MouseLogData g_MouseDownLog[MOUSEINPUT_LOG_NUM];     // GetMouseInputLog 用（押した情報だけ）
+static int          g_MouseDownLogNum = 0;
+static int          g_WheelZ = 0;               // 垂直ホイールの移動量
+static int          g_WheelHZ = 0;              // 水平ホイールの移動量
 static int          g_MouseDispFlag = 1;
+static int          g_MouseDispIgnoreMenuFlag = 0;          // 本家と同じく、初期化し直しても残す
 
 void Input_SetBackend(const InputBackend* Backend)
 {
@@ -45,7 +52,10 @@ void Input_Reset(void)
     std::memset(g_MouseLog, 0, sizeof(g_MouseLog));
     std::memset(g_MouseLogPrev, 0, sizeof(g_MouseLogPrev));
     std::memset(g_MouseLogPrevEnable, 0, sizeof(g_MouseLogPrevEnable));
-    g_WheelAccum = 0.0;
+    g_MouseDownLogNum = 0;
+    std::memset(g_MouseDownLog, 0, sizeof(g_MouseDownLog));
+    g_WheelZ = 0;
+    g_WheelHZ = 0;
     g_MouseDispFlag = 1;
 }
 
@@ -94,6 +104,26 @@ int GetHitKeyStateAll(char* KeyStateArray)
     return 0;
 }
 
+int GetHitKeyStateAllEx(int* KeyStateArray)
+{
+    if (KeyStateArray == nullptr) return -1;
+    for (int i = 0; i < 256; i++)
+    {
+        int& Count = KeyStateArray[i];
+        if (CheckHitKey(i) != 0)
+        {
+            if (Count <= 0) Count = 1;
+            else if (Count < INT_MAX) Count++;
+        }
+        else
+        {
+            if (Count > 0) Count = -1;
+            else if (Count < 0 && Count > -INT_MAX) Count--;
+        }
+    }
+    return 0;
+}
+
 // ------------------------------------------------------------------------------------------------
 // マウス
 // ------------------------------------------------------------------------------------------------
@@ -125,16 +155,54 @@ int SetMouseDispFlag(int DispFlag)
     return 0;
 }
 
-int GetMouseWheelRotVol(int CounterReset)
+int SetMouseDispIgnoreMenuFlag(int IgnoreMenuFlag)
 {
-    const int Vol = (int)g_WheelAccum;      // 0 に向かって切り捨て（本家の整数除算と同じ）
-    if (CounterReset) g_WheelAccum -= Vol;
+    if (g_MouseDispIgnoreMenuFlag == IgnoreMenuFlag) return 0;
+    g_MouseDispIgnoreMenuFlag = IgnoreMenuFlag;
+    SetMouseDispFlag(g_MouseDispFlag);      // 状態を反映（メニューが無いので、このフラグで表示は変わらない）
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// マウスホイール
+// ------------------------------------------------------------------------------------------------
+// 今までの移動と向きが違う場合は、仕切り直す（本家の WM_MOUSEWHEEL の処理と同じ）
+static void AddWheelMove(int* Total, double Offset)
+{
+    const int Move = (int)std::lround(Offset * MOUSE_WHEEL_UNIT);
+    if ((Move < 0 && *Total > 0) || (Move > 0 && *Total < 0)) *Total = Move;
+    else *Total += Move;
+}
+
+// 整数版：1ノッチに満たない分は残す
+static int TakeWheelVol(int* Total, int CounterReset)
+{
+    const int Vol = *Total / MOUSE_WHEEL_UNIT;
+    if (CounterReset) *Total -= Vol * MOUSE_WHEEL_UNIT;
     return Vol;
 }
 
+// float 版：リセットは全部を捨てる
+static float TakeWheelVolF(int* Total, int CounterReset)
+{
+    const float Vol = (float)*Total / MOUSE_WHEEL_UNIT;
+    if (CounterReset) *Total = 0;
+    return Vol;
+}
+
+int   GetMouseWheelRotVol(int CounterReset)   { return TakeWheelVol(&g_WheelZ, CounterReset); }
+int   GetMouseHWheelRotVol(int CounterReset)  { return TakeWheelVol(&g_WheelHZ, CounterReset); }
+float GetMouseWheelRotVolF(int CounterReset)  { return TakeWheelVolF(&g_WheelZ, CounterReset); }
+float GetMouseHWheelRotVolF(int CounterReset) { return TakeWheelVolF(&g_WheelHZ, CounterReset); }
+
 void Input_OnScroll(double YOffset)
 {
-    g_WheelAccum += YOffset;
+    AddWheelMove(&g_WheelZ, YOffset);
+}
+
+void Input_OnHScroll(double XOffset)
+{
+    AddWheelMove(&g_WheelHZ, XOffset);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -193,9 +261,36 @@ static void StockMouseLog(int Button, int ClickX, int ClickY, int LogType)
     g_MouseLogPrev[Index] = *M;
 }
 
+static void StockMouseDownLog(int Button, int ClickX, int ClickY)
+{
+    if (ButtonToIndex(Button) < 0) return;                      // 左・右・中以外は履歴に入れない
+    if (g_MouseDownLogNum >= MOUSEINPUT_LOG_NUM) return;        // 満杯なら捨てる
+    MouseLogData* M = &g_MouseDownLog[g_MouseDownLogNum];
+    M->ClickX = ClickX; M->ClickY = ClickY; M->Button = Button; M->LogType = MOUSE_INPUT_LOG_DOWN; M->IsDummy = 0;
+    g_MouseDownLogNum++;
+}
+
 void Input_OnMouseButton(int Button, int IsDown, int X, int Y)
 {
+    if (IsDown) StockMouseDownLog(Button, X, Y);
     StockMouseLog(Button, X, Y, IsDown ? MOUSE_INPUT_LOG_DOWN : MOUSE_INPUT_LOG_UP);
+}
+
+int GetMouseInputLog(int* Button, int* ClickX, int* ClickY, int LogDelete)
+{
+    if (g_MouseDownLogNum == 0) return -1;
+
+    const MouseLogData* M = &g_MouseDownLog[0];
+    if (Button != nullptr) *Button = M->Button;
+    if (ClickX != nullptr) *ClickX = M->ClickX;
+    if (ClickY != nullptr) *ClickY = M->ClickY;
+
+    if (LogDelete)
+    {
+        g_MouseDownLogNum--;
+        if (g_MouseDownLogNum > 0) std::memmove(g_MouseDownLog, &g_MouseDownLog[1], sizeof(MouseLogData) * g_MouseDownLogNum);
+    }
+    return 0;
 }
 
 int GetMouseInputLog2(int* Button, int* ClickX, int* ClickY, int* LogType, int LogDelete)
@@ -236,3 +331,4 @@ int GetMouseInputLog2(int* Button, int* ClickX, int* ClickY, int* LogType, int L
     }
     return 0;
 }
+

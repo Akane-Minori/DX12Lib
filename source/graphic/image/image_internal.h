@@ -6,17 +6,26 @@
 #include "../../system/handle/handle.h"
 #include "../../system/handle/handle_internal.h"
 
+#include "../graphic_internal.h"
 #include "image_vs.h"
 #include "image_ps.h"
 
 const UINT MaxImageInstanceCount = 8192; // 1回のバッチで連続描画できる画像の上限(仮)
 
+// 1フレーム分のバッファの大きさ(画像の個数)。使い方は primitive_internal.h の MaxFrame~ と同じ
+const UINT MaxFrameImageInstanceCount = 65536;
+
 // 画像1枚分の描画パラメータ(インスタンスバッファに積む。回転等の計算はGPU側で行う)
 struct ImageInstanceData
 {
-	float PosX, PosY, SizeX, SizeY;        // instData0
-	float CenterX, CenterY, ExRate, Angle; // instData1
-	float FlipX, FlipY, Alpha, _Pad;       // instData2
+	float PosX, PosY, SizeX, SizeY;          // instData0
+	float CenterX, CenterY, ExRateX, Angle;  // instData1
+	float FlipX, FlipY, Alpha, ExRateY;      // instData2
+	float UvLeft, UvTop, UvWidth, UvHeight;  // instData3( テクスチャ全体を 0〜1 とした割合 )
+	float BrightRed, BrightGreen, BrightBlue, DrawMode; // instData4( 明るさは 0〜1、DrawMode は DX_DRAWMODE_* の値 )
+	float BlendType, BlendParam0, BlendParam1, BlendReserved;          // instData5( BlendType：0 なし、1 通常、2 ワイプ、3 α )
+	float BlendOriginX, BlendOriginY, BlendWidth, BlendHeight;         // instData6( ブレンド画像の左上の画面座標と、大きさ(px) )
+	float BlendUvLeft, BlendUvTop, BlendUvWidth, BlendUvHeight;        // instData7( ブレンド画像の、テクスチャ内の矩形。0〜1 )
 };
 
 // 読み込んだ画像1枚分の情報
@@ -31,7 +40,22 @@ struct GraphicHandleData
 	int Width;
 	int Height;
 
+	// DerivationGraph / LoadDivGraph で作った「派生ハンドル」の場合のみ使用( Texture は元のハンドルと共有 )
+	// Width、Height は派生ハンドル自身の大きさ。TexWidth、TexHeight は共有しているテクスチャ全体の大きさ
+	// ( 派生ハンドルでなければ 0。そのときは Width、Height がテクスチャ全体の大きさ )
+	int TexWidth;
+	int TexHeight;
+	int SrcX; // テクスチャ内での左上の位置(px)。派生ハンドルでなければ 0
+	int SrcY;
+
 	// MakeScreenで作成した「描画対象にできるグラフィックハンドル」の場合のみ使用
+	ScreenFormat Format; // MakeScreen の画面の形式( それ以外の画像は RGBA8。calloc で 0 のとき RGBA8 )
+	// マルチサンプルの画面( Samples が 2 以上 )の場合のみ使用。
+	// 描画は MsTexture( マルチサンプル、RTV もこちら )に行い、画像として読むときや GetPixel、コピーの前に、
+	// Texture( 通常のテクスチャ )へ変換( Resolve )する。Texture の状態( CurrentState )は、普段は PIXEL_SHADER_RESOURCE のまま
+	Microsoft::WRL::ComPtr<ID3D12Resource> MsTexture;
+	int Samples;   // 0 か 1:マルチサンプルなし。2、4、8:マルチサンプルの画面
+	bool MsDirty;  // MsTexture に、まだ Texture へ変換していない描画があるか
 	bool IsScreen;
 	D3D12_CPU_DESCRIPTOR_HANDLE ScreenRtvHandle;
 	UINT ScreenRtvIndex; // RTVヒープ内のスロット番号(削除時に g_ScreenRtvUsed へ返却する)
@@ -47,8 +71,10 @@ GraphicHandleData* GraphicImage_Find(int GrHandle);
 
 // ---- 画像描画用(インスタンシング) ----
 extern Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;
-extern Microsoft::WRL::ComPtr<ID3D12PipelineState> g_pImagePSO_NoBlend, g_pImagePSO_Alpha;
+// 画像描画用の描画設定(PSO)を取得する。形式・サンプル数ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
+ID3D12PipelineState* GraphicImage_GetPSO(bool UseAlpha, ScreenFormat Format, int Samples);
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pImageInstanceVB;
+extern UINT g_ImageInstanceVBUsed;    // 今フレームで使った個数
 
 // SRV用ディスクリプタヒープ(全LoadGraph/MakeScreenで共有、最大枚数は仮で決め打ち)
 extern const UINT MaxTextureCount;
@@ -88,10 +114,40 @@ void GraphicImage_TransitionScreenToRenderTarget(int GrHandle);
 // MakeScreenの画面をシェーダーリソース状態に遷移させる(画像として使う直前に呼ぶ)
 void GraphicImage_TransitionScreenToShaderResource(int GrHandle);
 
+// 画像の自由変形描画の本体( 頂点は、左上、右上、右下、左下の順 )。SrcRect が NULL なら画像全体、あれば { SrcX, SrcY, Width, Height }
+int GraphicImage_DrawModi(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int GrHandle, int TransFlag, const int* SrcRect);   // image_draw_rect.cpp
 
-// 画像描画用のバッチに矩形を積む(image.cppから呼ぶ)
+
+// 画像のテクスチャの一部を、RGBA( 1画素 4 バイト、R,G,B,A の順 )の画素で書き換える( 文字のキャッシュ用 )
+// ( 画像として読める状態のテクスチャを、一時的にコピー先の状態にして書き込む。GPU の書き込み完了まで待つ。
+//   X、Y、Width、Height は画像内の範囲( px )。SrcPitch は、元の画素の1行のバイト数。失敗で -1 )
+int GraphicImage_UpdateRegion(int GrHandle, int X, int Y, int Width, int Height, const unsigned char* Rgba, int SrcPitch);
+
+// 画像描画用のバッチに矩形を積む(image_draw.cppから呼ぶ)
 // ( 直前と同じテクスチャ・同じブレンド設定の場合は自動的に1回のDrawInstancedにまとめられる。
 //   回転・拡縮・平行移動の計算はCPUでは行わず、頂点シェーダー側でインスタンス単位に行う )
-void Graphic_PushImageQuad(D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool useAlpha, float globalAlpha,
+// ( 同じテクスチャなら、SRV が別のハンドルでも1回の DrawInstanced にまとめる。
+//   uvRect は { 左, 上, 幅, 高さ }( テクスチャ全体を 0〜1 とした割合 ) )
+void Graphic_PushImageQuad(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool useAlpha, float globalAlpha,
 	float x, float y, float width, float height,
-	bool flipX, bool flipY, float centerX, float centerY, float exRate, float angle);
+	bool flipX, bool flipY, float centerX, float centerY, float exRateX, float exRateY, float angle,
+	const float uvRect[4]);
+
+// 画像描画用のバッチに、自由変形の1枚を積む( image_draw.cpp から呼ぶ )
+// ( 頂点は、左上、右上、右下、左下の順。cells は 1辺のマス数( 1:三角形2枚、それ以上:格子に分けて描く )。
+//   1枚あたりの頂点数が変わるときは、バッチを区切る )
+void Graphic_PushImageModi(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool useAlpha, float globalAlpha,
+	const float xy[8], int cells, const float uvRect[4]);
+
+// 「次に作る画像」に効く作成設定( SetCreate~ 系の関数で保存する。既定値はすべて 0 / FALSE。本家と同じ )
+struct GraphicCreateSetting
+{
+	int ColorBitDepth;          // SetCreateGraphColorBitDepth( 0:既定 )
+	int DrawValidChannelNum;    // SetCreateDrawValidGraphChannelNum( 0 か 4:RGBA、1:R、2:RG )
+	int DrawValidFloatType;     // SetDrawValidFloatTypeGraphCreateFlag( TRUE:浮動小数点型 )
+	int DrawValidMSSamples;     // SetCreateDrawValidGraphMultiSample の Samples( 最大 16 )
+	int DrawValidMSQuality;     // 同 Quality
+};
+const GraphicCreateSetting* GraphicImage_GetCreateSetting();
+
+

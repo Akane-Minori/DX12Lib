@@ -14,3 +14,13 @@ int DrawBox(int x1, int y1, int x2, int y2, unsigned int Color, int FillFlag, in
 int DrawTriangle(int x1, int y1, int x2, int y2, int x3, int y3, unsigned int Color, int FillFlag);
 int DrawCircle(int x, int y, int r, unsigned int Color, int FillFlag = TRUE, int LineThickness = 1);
 int DrawOval(int x, int y, int rx, int ry, unsigned int Color, int FillFlag, int LineThickness = 1);
+
+// アンチエイリアス付き(縁を頂点アルファでぼかす。本家のぼかしテクスチャ方式とは絵が少し違う)
+int DrawLineAA(float x1, float y1, float x2, float y2, unsigned int Color, float Thickness = 1.0f);
+int DrawBoxAA(float x1, float y1, float x2, float y2, unsigned int Color, int FillFlag, float LineThickness = 1.0f);
+int DrawCircleAA(float x, float y, float r, int posnum, unsigned int Color, int FillFlag = TRUE, float LineThickness = 1.0f, double Angle = 0.0);
+int DrawOvalAA(float x, float y, float rx, float ry, int posnum, unsigned int Color, int FillFlag, float LineThickness = 1.0f);
+int DrawTriangleAA(float x1, float y1, float x2, float y2, float x3, float y3, unsigned int Color, int FillFlag, float LineThickness = 1.0f);
+
+// 指定座標の色を取得する( 0xff000000 | R<<16 | G<<8 | B。範囲外・失敗は 0xffffffff )
+unsigned int GetPixel(int x, int y);

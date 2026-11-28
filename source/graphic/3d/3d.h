@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../system/types.h"
+
 struct VERTEX3D
 {
     // 座標

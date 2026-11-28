@@ -4,6 +4,7 @@
 #include "../../system/system_internal.h"
 #include "../graphic_internal.h"
 #include "../image/image_internal.h"
+#include "../draw_setting/draw_setting_internal.h"
 
 
 
@@ -35,7 +36,7 @@ void GraphicImage_TransitionScreenToRenderTarget(int GrHandle)
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return;
 	GraphicHandleData& handle = *pHandle;
-	if (!handle.IsScreen || handle.CurrentState == D3D12_RESOURCE_STATE_RENDER_TARGET) return;
+	if (!handle.IsScreen || handle.MsTexture || handle.CurrentState == D3D12_RESOURCE_STATE_RENDER_TARGET) return; // マルチサンプルの画面は、描画用テクスチャが常にレンダーターゲット状態
 
 	D3D12_RESOURCE_BARRIER barrier = {};
 	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -55,6 +56,12 @@ void GraphicImage_TransitionScreenToShaderResource(int GrHandle)
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return;
 	GraphicHandleData& handle = *pHandle;
+	if (handle.IsScreen && handle.MsTexture)
+	{
+		// マルチサンプルの画面は、画像として使う前に、通常のテクスチャへ変換する
+		Screen_ResolveIfNeeded(GrHandle);
+		return;
+	}
 	if (!handle.IsScreen || handle.CurrentState == D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) return;
 
 	D3D12_RESOURCE_BARRIER barrier = {};
@@ -77,6 +84,7 @@ int SetDrawScreen(int DrawScreen)
 	if (DrawScreen == DX_SCREEN_BACK)
 	{
 		g_DrawScreen = DrawScreen;
+		if (g_UseSetDrawScreenSettingReset) DrawSetting_ResetDrawArea();
 		return 0;
 	}
 
@@ -85,8 +93,9 @@ int SetDrawScreen(int DrawScreen)
 		return -1; // MakeScreenで作成した画面ではない、または無効なハンドル
 
 	g_DrawScreen = DrawScreen;
-	// g_UseSetDrawScreenSettingResetがTRUEの場合、本来はここでカメラ・描画範囲をリセットするが、
-	// カメラ機能自体が未実装のため現状は何もしていない(カメラ機能実装時に対応予定)
+	// g_UseSetDrawScreenSettingResetがTRUEの場合、描画可能領域をリセットする
+	// ( カメラのリセットは、カメラ機能自体が未実装のため、カメラ機能の実装時に対応予定 )
+	if (g_UseSetDrawScreenSettingReset) DrawSetting_ResetDrawArea();
 	return 0;
 }
 
@@ -146,9 +155,44 @@ int GetMultiDrawScreenNum(void)
 // ------------------------------------------------------------------------------------------------
 // 描画対象にできるグラフィックハンドル(画面)を作成する
 // ------------------------------------------------------------------------------------------------
-int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
+// 作成設定( SetCreateDrawValidGraphChannelNum、SetDrawValidFloatTypeGraphCreateFlag )から、画面の形式を決める
+// ( チャンネル数は 1、2 のとき以外は 4 として扱う )
+static ScreenFormat DecideScreenFormat()
+{
+	const GraphicCreateSetting* pSetting = GraphicImage_GetCreateSetting();
+	const bool isFloat = pSetting->DrawValidFloatType != 0;
+	switch (pSetting->DrawValidChannelNum)
+	{
+	case 1:  return isFloat ? ScreenFormat_R16F : ScreenFormat_R8;
+	case 2:  return isFloat ? ScreenFormat_RG16F : ScreenFormat_RG8;
+	default: return isFloat ? ScreenFormat_RGBA16F : ScreenFormat_RGBA8;
+	}
+}
+
+// 作成設定( SetCreateDrawValidGraphMultiSample )から、サンプル数を決める
+// ( 2 のべき乗( 2、4、8 )に切り下げて、GPU が対応していなければ、対応する数まで下げる。0、1 はマルチサンプルなし )
+static int DecideSamples(DXGI_FORMAT DxgiFormat)
+{
+	int samples = GraphicImage_GetCreateSetting()->DrawValidMSSamples;
+	if (samples <= 1) return 1;
+	if (samples > 8) samples = 8;
+	int power = 1;
+	while (power * 2 <= samples) power *= 2;
+	for (samples = power; samples > 1; samples /= 2)
+	{
+		D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS levels = {};
+		levels.Format = DxgiFormat;
+		levels.SampleCount = (UINT)samples;
+		if (SUCCEEDED(g_pDevice->CheckFeatureSupport(D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &levels, sizeof(levels))) &&
+			levels.NumQualityLevels > 0) return samples;
+	}
+	return 1;
+}
+
+int Screen_MakeWithFormat(int SizeX, int SizeY, int UseAlphaChannel, ScreenFormat format, int samples)
 {
 	if (SizeX <= 0 || SizeY <= 0) return -1;
+	const DXGI_FORMAT dxgiFormat = Graphic_FormatToDxgi(format);
 	// 空いている RTV スロットを探す(DeleteGraph で返却されたスロットも再利用する)
 	UINT rtvIndex = 0;
 	while (rtvIndex < MaxScreenCount && g_ScreenRtvUsed[rtvIndex]) rtvIndex++;
@@ -163,12 +207,13 @@ int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
 	texDesc.Height = SizeY;
 	texDesc.DepthOrArraySize = 1;
 	texDesc.MipLevels = 1;
-	texDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	texDesc.Format = dxgiFormat;
 	texDesc.SampleDesc.Count = 1;
-	texDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+	// マルチサンプルの画面では、この Texture は画像として読む用( 描画先は、下の msTexture )
+	texDesc.Flags = samples > 1 ? D3D12_RESOURCE_FLAG_NONE : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
 	D3D12_CLEAR_VALUE clearValue = {};
-	clearValue.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	clearValue.Format = dxgiFormat;
 	clearValue.Color[0] = 0.0f;
 	clearValue.Color[1] = 0.0f;
 	clearValue.Color[2] = 0.0f;
@@ -176,9 +221,22 @@ int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
 
 	// 普段(SetDrawScreenの対象になっていない間)は「画像」として読める状態にしておく
 	Microsoft::WRL::ComPtr<ID3D12Resource> texture;
+	// ( クリア値を指定できるのは、レンダーターゲットにできるテクスチャだけ。マルチサンプルの画面の Texture は指定しない )
 	HRESULT hr = g_pDevice->CreateCommittedResource(&defaultHeapProps, D3D12_HEAP_FLAG_NONE,
-		&texDesc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clearValue, IID_PPV_ARGS(&texture));
+		&texDesc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, samples > 1 ? nullptr : &clearValue, IID_PPV_ARGS(&texture));
 	if (FAILED(hr)) return -1;
+
+	// マルチサンプルの描画用テクスチャ( 描画先。常にレンダーターゲット状態 )
+	Microsoft::WRL::ComPtr<ID3D12Resource> msTexture;
+	if (samples > 1)
+	{
+		D3D12_RESOURCE_DESC msDesc = texDesc;
+		msDesc.SampleDesc.Count = (UINT)samples;
+		msDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+		hr = g_pDevice->CreateCommittedResource(&defaultHeapProps, D3D12_HEAP_FLAG_NONE,
+			&msDesc, D3D12_RESOURCE_STATE_RENDER_TARGET, &clearValue, IID_PPV_ARGS(&msTexture));
+		if (FAILED(hr)) return -1;
+	}
 
 	// ハンドルを作る(作れなければ、RTV を消費する前に終了する)
 	const int grHandle = HandleTable_Add(GraphicImage_GetTable(), 0, -1);
@@ -187,7 +245,7 @@ int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
 
 	D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = g_pHeapScreenRTV->GetCPUDescriptorHandleForHeapStart();
 	rtvHandle.ptr += (SIZE_T)g_ScreenRtvDescriptorSize * rtvIndex;
-	g_pDevice->CreateRenderTargetView(texture.Get(), nullptr, rtvHandle);
+	g_pDevice->CreateRenderTargetView(samples > 1 ? msTexture.Get() : texture.Get(), nullptr, rtvHandle);
 	g_ScreenRtvUsed[rtvIndex] = true;
 
 	const UINT index = (UINT)HandleValue_GetIndex(grHandle); // SRVのスロットはハンドルの添字
@@ -195,7 +253,7 @@ int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
 	srvCpuHandle.ptr += (SIZE_T)g_SrvDescriptorSize * index;
 
 	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-	srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	srvDesc.Format = dxgiFormat;
 	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
 	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	srvDesc.Texture2D.MipLevels = 1;
@@ -208,10 +266,41 @@ int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
 	data->SrvGpuHandle = srvGpuHandle;
 	data->Width = SizeX;
 	data->Height = SizeY;
+	data->Format = format;
+	data->MsTexture = msTexture;
+	data->Samples = samples;
+	data->MsDirty = false;
 	data->IsScreen = true;
 	data->ScreenRtvHandle = rtvHandle;
 	data->ScreenRtvIndex = rtvIndex;
 	data->CurrentState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
 	return grHandle;
+}
+
+int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
+{
+	const ScreenFormat format = DecideScreenFormat();
+	const int samples = DecideSamples(Graphic_FormatToDxgi(format));
+	return Screen_MakeWithFormat(SizeX, SizeY, UseAlphaChannel, format, samples);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 現在の画面の大きさとカラービット数を得る
+// ------------------------------------------------------------------------------------------------
+int GetScreenState(int* SizeX, int* SizeY, int* ColorBitDepth)
+{
+	if (SizeX) *SizeX = g_WindowWidth;
+	if (SizeY) *SizeY = g_WindowHeight;
+	if (ColorBitDepth) *ColorBitDepth = 32;
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 深度バッファをクリアする( 深度バッファは、3D描画の実装時に作る )
+// ------------------------------------------------------------------------------------------------
+int ClearDrawScreenZBuffer(const RECT* ClearRect)
+{
+	(void)ClearRect;
+	return 0;
 }

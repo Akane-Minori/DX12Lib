@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+
 // TRUE/FALSEが未定義の場合のみ定義
 #ifndef TRUE
 #define TRUE 1
@@ -10,12 +12,29 @@
 
 int LoadGraph(const char* FileName);
 
+// 画像ファイルを読みこんで画面に描画する( 描画したあと、画像は削除される )
+int LoadGraphScreen(int x, int y, const char* GraphName, int TransFlag);
+
 int DrawGraph(int x, int y, int GrHandle, int TransFlag);
+int DrawGraphF(float xf, float yf, int GrHandle, int TransFlag);
 int DrawExtendGraph(int x1, int y1, int x2, int y2, int GrHandle, int TransFlag);
 int DrawTurnGraph(int x, int y, int GrHandle, int TransFlag);
 int DrawReverseGraph(int x, int y, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
 int DrawRotaGraph(int x, int y, double ExRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
 int DrawRotaGraph2(int x, int y, int cx, int cy, double ExtRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraph3(int x, int y, int cx, int cy, double ExtRateX, double ExtRateY, double Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+
+// 自由変形描画( 頂点は、画像の 左上、右上、右下、左下 の順 )
+int DrawModiGraph(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int GrHandle, int TransFlag);
+int DrawModiGraphF(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int GrHandle, int TransFlag);
+
+// 画像の指定矩形部分(SrcX, SrcY, Width, Height)だけを自由変形描画( 頂点は、左上、右上、右下、左下の順 )。画像からはみ出す分は、頂点も合わせて切る
+int DrawRectModiGraph(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag);
+int DrawRectModiGraphF(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag);
+
+// 画像の指定矩形部分(SrcX, SrcY, Width, Height)だけを、(DestX, DestY) に等倍で描画する
+int DrawRectGraph(int DestX, int DestY, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectGraphF(float DestX, float DestY, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
 
 // 読み込んだハンドルを解放する
 int DeleteGraph(int GrHandle);
@@ -23,3 +42,44 @@ int DeleteGraph(int GrHandle);
 // 描画対象にできるグラフィックハンドル(画面)を作成する
 // ( UseAlphaChannel: TRUE:アルファチャンネル付きで作成する  FALSE:作成しない )
 int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel);
+
+// グラフィックハンドルが持つ画像のサイズを得る( DX_SCREEN_BACK なら画面のサイズ )
+int GetGraphSize(int GrHandle, int* SizeXBuf, int* SizeYBuf);
+
+// すべてのグラフィックハンドルを削除する
+int InitGraph(void);
+
+// 指定の画像の指定部分だけを抜き出して、新たなグラフィックハンドルを作成する( テクスチャは元のハンドルと共有する )
+int DerivationGraph(int SrcX, int SrcY, int Width, int Height, int SrcGraphHandle);
+
+// 画像ファイルを読みこんで、AllNum 個に分割したグラフィックハンドルを HandleArray に入れる
+// ( 左から右、上から下の順。XStride、YStride が 0 のときは XSize、YSize を使う。NotUse3DFlag は使わない )
+int LoadDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag = FALSE, int XStride = 0, int YStride = 0);
+
+// 以降に読み込む画像の「透過色」を設定する( アルファチャンネルのない画像に効く。既定は黒 )
+int SetTransColor(int Red, int Green, int Blue);
+
+// 画像ファイル読み込み時に、乗算済みアルファ画像に変換するかどうかを設定する( TRUE:変換する  FALSE:変換しない( 既定 ) )
+int SetUsePremulAlphaConvertLoad(int UseFlag);
+
+// 空のグラフィックハンドルを作成する( 中身は透明な黒。描画先にはできない。NotUse3DFlag は使わない )
+// ( GetDrawScreenGraph、BltDrawValidGraph のコピー先に使う )
+int MakeGraph(int SizeX, int SizeY, int NotUse3DFlag = FALSE);
+
+// 次に MakeScreen で作る画面の設定を保存する( 値の保存のみ。本家と同じ )
+int SetCreateDrawValidGraphMultiSample(int Samples, int Quality);
+int SetCreateGraphColorBitDepth(int BitDepth);
+int SetDrawValidFloatTypeGraphCreateFlag(int Flag);
+int SetCreateDrawValidGraphChannelNum(int ChannelNum);
+
+// ブレンド画像：画像ファイルを、ブレンド画像として読み込む( 画像の赤成分が、α成分になる )
+int LoadBlendGraph(const char* FileName);
+int LoadBlendGraphWithStrLen(const char* FileName, size_t FileNameLength);
+// 通常の画像の読み込みを、ブレンド画像として読み込むか( TRUE：赤成分をα成分にする。既定は FALSE )
+int SetUseBlendGraphCreateFlag(int Flag);
+int GetUseBlendGraphCreateFlag(void);
+// ブレンド画像( ワイプ )と合成して、画像を等倍描画する( 描いたあと、ブレンド画像の設定は元に戻る )
+int DrawBlendGraph(int x, int y, int GrHandle, int TransFlag, int BlendGraph, int BorderParam, int BorderRange);
+int DrawBlendGraphF(float x, float y, int GrHandle, int TransFlag, int BlendGraph, int BorderParam, int BorderRange);
+// ブレンド画像の起点座標( bx, by )を指定する版
+int DrawBlendGraphPos(int x, int y, int GrHandle, int TransFlag, int bx, int by, int BlendGraph, int BorderParam, int BorderRange);

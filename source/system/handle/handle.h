@@ -2,6 +2,7 @@
 
 // ハンドルの種類（本家と同じ値）
 #define DX_HANDLETYPE_GRAPH 1 // グラフィックハンドル
+#define DX_HANDLETYPE_FONT 8 // フォントハンドル
 
 
 // ハンドルが削除されたときに－１が設定される変数を登録する

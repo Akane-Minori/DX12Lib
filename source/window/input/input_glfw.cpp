@@ -3,6 +3,7 @@
 #include "input.h"
 #include "input_internal.h"
 #include "../window.h"
+#include "../../system/system.h"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -129,9 +130,11 @@ static void OnMouseButton(GLFWwindow* Window, int Button, int Action, int /*Mods
     Input_OnMouseButton(Dx, Action == GLFW_PRESS ? 1 : 0, (int)Px, (int)Py);
 }
 
-static void OnScroll(GLFWwindow* /*Window*/, double /*XOffset*/, double YOffset)
+static void OnScroll(GLFWwindow* /*Window*/, double XOffset, double YOffset)
 {
+    // GLFW は、1回の呼び出しで、片方の軸だけが 0 でない（0 の軸は何もしない）
     Input_OnScroll(YOffset);
+    Input_OnHScroll(-XOffset);      // GLFW の Windows 版は、横の向きを反転して渡す
 }
 
 // ------------------------------------------------------------------------------------------------

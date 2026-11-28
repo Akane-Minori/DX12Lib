@@ -1,11 +1,16 @@
+#include <cmath>
 #include "screen.h"
 #include "screen_internal.h"
 #include "../graphic_internal.h"
 #include "../../system/system_internal.h"
 #include "../image/image_internal.h"
+#include "../draw_setting/draw_setting_internal.h"
 
 int g_DrawScreen = DX_SCREEN_BACK;
 int g_UseSetDrawScreenSettingReset = TRUE;
+
+// 実際に描画先として設定されている画面( ClearDrawScreen で更新。SetDrawScreen だけでは変わらない )
+static int g_BoundTargetHandle = DX_SCREEN_BACK;
 
 // コマンドリストが記録中(Reset済み・Close前)かどうか
 bool g_CmdListOpen = false;
@@ -20,10 +25,58 @@ bool g_ScreenRtvUsed[MaxScreenCount] = {}; // RTVスロットの使用状況(Del
 
 
 // ------------------------------------------------------------------------------------------------
+// GPUの処理がすべて終わるまで待つ(コマンドリストを実行したあとに呼ぶ)
+// ------------------------------------------------------------------------------------------------
+static void WaitForGpu()
+{
+	const UINT64 fenceValue = ++g_FenceValue;
+	g_pQueue->Signal(g_pFence.Get(), fenceValue);
+	if (g_pFence->GetCompletedValue() < fenceValue)
+	{
+		g_pFence->SetEventOnCompletion(fenceValue, g_FenceEvent);
+		WaitForSingleObject(g_FenceEvent, INFINITE);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+// 描画可能領域( SetDrawArea )を反映した、シザー矩形を作る
+// ------------------------------------------------------------------------------------------------
+D3D12_RECT Screen_MakeScissorRect(int Width, int Height)
+{
+	D3D12_RECT rect = { 0, 0, (LONG)Width, (LONG)Height };
+
+	RECT area;
+	if (DrawSetting_GetDrawArea(&area))
+	{
+		// 描画先より大きくならないようにする( SetDrawScreen で描画先が変わった場合に備える )
+		rect.left = area.left < Width ? area.left : (LONG)Width;
+		rect.top = area.top < Height ? area.top : (LONG)Height;
+		rect.right = area.right < Width ? area.right : (LONG)Width;
+		rect.bottom = area.bottom < Height ? area.bottom : (LONG)Height;
+	}
+	return rect;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 今の描画可能領域を、記録中のコマンドリストに反映する
+// ------------------------------------------------------------------------------------------------
+void Screen_ApplyScissor()
+{
+	if (!g_CmdListOpen) return;
+
+	const D3D12_RECT scissorRect = Screen_MakeScissorRect(g_CurrentTargetWidth, g_CurrentTargetHeight);
+	g_pCmdList->RSSetScissorRects(1, &scissorRect);
+}
+
+// ------------------------------------------------------------------------------------------------
 // 指定した描画先をクリアする(SetDrawScreenで指定している画面が対象)
 // ------------------------------------------------------------------------------------------------
 int ClearDrawScreen(void)
 {
+	// 描画先が変わる前に、溜まっている描画を出し切る( 描画設定は、描画先の形式で選ぶため )
+	// ( コマンドリストが閉じているときは、まだ何も出せないので、そのまま )
+	if (g_CmdListOpen) FlushCurrentBatch();
+
 	int drawScreen = GetDrawScreen();
 	bool isBackBuffer = (drawScreen == DX_SCREEN_BACK);
 
@@ -43,6 +96,8 @@ int ClearDrawScreen(void)
 	int targetWidth = g_WindowWidth;
 	int targetHeight = g_WindowHeight;
 
+	ScreenFormat targetFormat = ScreenFormat_RGBA8;
+	int targetSamples = 1;
 	if (isBackBuffer)
 	{
 		pTargetResource = g_pColorBuffer[g_FrameIndex].Get();
@@ -70,19 +125,32 @@ int ClearDrawScreen(void)
 			return -1; // 無効な描画先ハンドル
 
 		GraphicImage_TransitionScreenToRenderTarget(drawScreen); // 既にRENDER_TARGETなら何もしない
+		GraphicHandleData* pScreen = GraphicImage_Find(drawScreen);
+		targetFormat = pScreen->Format;
+		if (pScreen->MsTexture)
+		{
+			targetSamples = pScreen->Samples;
+			pScreen->MsDirty = true; // これから描くので、変換( Resolve )が必要になる
+		}
 	}
 
+	g_BoundTargetHandle = drawScreen;
+	g_CurrentTargetFormat = targetFormat;
+	g_CurrentTargetSamples = targetSamples;
 	g_CurrentTargetWidth = targetWidth;
 	g_CurrentTargetHeight = targetHeight;
 
 	g_pCmdList->OMSetRenderTargets(1, &targetRtvHandle, FALSE, nullptr);
 
 	D3D12_VIEWPORT viewport = { 0.0f, 0.0f, (float)targetWidth, (float)targetHeight, 0.0f, 1.0f };
-	D3D12_RECT scissorRect = { 0, 0, (LONG)targetWidth, (LONG)targetHeight };
+	D3D12_RECT scissorRect = Screen_MakeScissorRect(targetWidth, targetHeight);
 	g_pCmdList->RSSetViewports(1, &viewport);
 	g_pCmdList->RSSetScissorRects(1, &scissorRect);
 
-	const float clearColor[4] = { 0.2f, 0.4f, 0.8f, 1.0f };
+	// 背景色( SetBackgroundColor )でクリアする。アルファは今は使わず、常に不透明
+	int backgroundRed = 0, backgroundGreen = 0, backgroundBlue = 0;
+	DrawSetting_GetBackgroundColor(&backgroundRed, &backgroundGreen, &backgroundBlue, nullptr);
+	const float clearColor[4] = { backgroundRed / 255.0f, backgroundGreen / 255.0f, backgroundBlue / 255.0f, 1.0f };
 	g_pCmdList->ClearRenderTargetView(targetRtvHandle, clearColor, 0, nullptr);
 	// ClearRectが指定された場合の部分クリアは、後で対応予定
 
@@ -119,14 +187,470 @@ int ScreenFlip(void)
 
 	g_pSwapChain->Present(1, 0);
 
-	const UINT64 fenceValue = ++g_FenceCounter[g_FrameIndex];
-	g_pQueue->Signal(g_pFence.Get(), fenceValue);
-	if (g_pFence->GetCompletedValue() < fenceValue)
-	{
-		g_pFence->SetEventOnCompletion(fenceValue, g_FenceEvent);
-		WaitForSingleObject(g_FenceEvent, INFINITE);
-	}
+	WaitForGpu();					// 毎フレーム、GPUの完了を待つ( 頂点バッファを、次のフレームで書き直すため )
+
+	Graphic_ResetFrameBuffers();	// GPUが読み終えたので、頂点バッファの書き込み位置を先頭に戻す
 
 	return 0;
 }
 
+
+// ------------------------------------------------------------------------------------------------
+// 現在の描画先の1ピクセルを読み戻す( GetPixel 用 )
+//   溜まっている描画を出し、1ピクセルを読み戻し用バッファへコピーして、GPUの完了を待つ。
+//   描画の途中(コマンドリストが開いていた場合)は、実行のあとにリストを開き直して、描画先を設定し直す。
+// ------------------------------------------------------------------------------------------------
+// 読み戻し用のバッファ(1ピクセル分。テクスチャのコピー先は、1行を256バイトに揃える決まり)
+static Microsoft::WRL::ComPtr<ID3D12Resource> g_pPixelReadback;
+
+static void TransitionResource(ID3D12Resource* pResource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
+{
+	if (before == after) return;
+	D3D12_RESOURCE_BARRIER barrier = {};
+	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+	barrier.Transition.pResource = pResource;
+	barrier.Transition.StateBefore = before;
+	barrier.Transition.StateAfter = after;
+	barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+	g_pCmdList->ResourceBarrier(1, &barrier);
+}
+
+// 今の描画先の情報
+struct DrawTargetInfo
+{
+	ID3D12Resource* pResource;
+	D3D12_RESOURCE_STATES State;
+	D3D12_CPU_DESCRIPTOR_HANDLE RtvHandle;
+	int Width;
+	int Height;
+	ScreenFormat Format;
+	bool RebindRtv; // 実行のあとにリストを開き直すとき、描画先( RTV )を設定し直すか
+};
+
+// 今の描画先の情報を取得する。描画先が無効なら false( 裏画面の場合は、g_FrameIndex も更新する )
+static bool GetDrawTargetInfo(DrawTargetInfo* pInfo)
+{
+	pInfo->pResource = nullptr;
+	pInfo->State = D3D12_RESOURCE_STATE_PRESENT;
+	pInfo->RtvHandle = {};
+	pInfo->Width = g_WindowWidth;
+	pInfo->Height = g_WindowHeight;
+	pInfo->Format = ScreenFormat_RGBA8;
+	pInfo->RebindRtv = false;
+
+	if (g_DrawScreen == DX_SCREEN_BACK)
+	{
+		g_FrameIndex = g_pSwapChain->GetCurrentBackBufferIndex();
+		pInfo->pResource = g_pColorBuffer[g_FrameIndex].Get();
+		pInfo->State = g_BackBufferState;
+		pInfo->RtvHandle = g_pHeapRTV->GetCPUDescriptorHandleForHeapStart();
+		pInfo->RtvHandle.ptr += g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) * g_FrameIndex;
+		pInfo->RebindRtv = (pInfo->State == D3D12_RESOURCE_STATE_RENDER_TARGET);
+		return true;
+	}
+
+	GraphicHandleData* pHandle = GraphicImage_Find(g_DrawScreen);
+	if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->Texture) return false;
+	pInfo->pResource = pHandle->Texture.Get();
+	pInfo->State = pHandle->CurrentState;
+	pInfo->RtvHandle = pHandle->ScreenRtvHandle;
+	pInfo->Width = pHandle->Width;
+	pInfo->Height = pHandle->Height;
+	pInfo->Format = pHandle->Format;
+	// マルチサンプルの画面は、Texture が常に PIXEL_SHADER_RESOURCE なので、状態では判断できない( 描画先として設定中かで決める )
+	pInfo->RebindRtv = pHandle->MsTexture ? (g_BoundTargetHandle == g_DrawScreen) : (pHandle->CurrentState == D3D12_RESOURCE_STATE_RENDER_TARGET);
+	return true;
+}
+
+// コマンドリストを閉じて実行し、GPUの完了を待つ
+static void ExecuteAndWaitGpu()
+{
+	g_pCmdList->Close();
+	ID3D12CommandList* lists[] = { g_pCmdList.Get() };
+	g_pQueue->ExecuteCommandLists(1, lists);
+	g_CmdListOpen = false;
+	WaitForGpu();
+	Graphic_ResetFrameBuffers();		// GPUが読み終えたので、頂点バッファの書き込み位置を先頭に戻す
+}
+
+// ------------------------------------------------------------------------------------------------
+// マルチサンプルの画面を、通常のテクスチャへ変換( Resolve )する
+//   変換が必要なのは、描画のあと( MsDirty )か、今まさに描いている画面のとき。
+//   コマンドリストに記録するだけで、GPUの完了は待たない。
+// ------------------------------------------------------------------------------------------------
+void Screen_ResolveIfNeeded(int GrHandle)
+{
+	if (GrHandle == (int)DX_SCREEN_BACK) return;
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->MsTexture || !pHandle->Texture) return;
+
+	const bool isBound = (g_BoundTargetHandle == GrHandle);
+	if (!pHandle->MsDirty && !isBound) return;
+
+	// 今描いている画面なら、溜まっている描画を先に出す( 変換に含めるため )
+	if (isBound && g_CmdListOpen) FlushCurrentBatch();
+
+	if (!g_CmdListOpen)
+	{
+		g_FrameIndex = g_pSwapChain->GetCurrentBackBufferIndex();
+		g_pCmdAllocator[g_FrameIndex]->Reset();
+		g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
+		g_CmdListOpen = true;
+	}
+
+	ID3D12Resource* pMs = pHandle->MsTexture.Get();
+	ID3D12Resource* pDest = pHandle->Texture.Get();
+	const D3D12_RESOURCE_STATES destState = pHandle->CurrentState;
+
+	TransitionResource(pMs, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+	TransitionResource(pDest, destState, D3D12_RESOURCE_STATE_RESOLVE_DEST);
+	g_pCmdList->ResolveSubresource(pDest, 0, pMs, 0, Graphic_FormatToDxgi(pHandle->Format));
+	TransitionResource(pDest, D3D12_RESOURCE_STATE_RESOLVE_DEST, destState);
+	TransitionResource(pMs, D3D12_RESOURCE_STATE_RESOLVE_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+
+	// 今描いている画面は、このあとも描かれるので、変換が必要なまま( 描画先から外れたあとも、この印で変換される )
+	pHandle->MsDirty = isBound;
+}
+
+// 描画の途中だった場合に、リストを開き直して、描画先を設定し直す( このあとも、そのまま描画を続けられるように )
+static void ReopenCommandList(const DrawTargetInfo& Info)
+{
+	g_pCmdAllocator[g_FrameIndex]->Reset();
+	g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
+	g_CmdListOpen = true;
+
+	if (Info.RebindRtv)
+	{
+		g_pCmdList->OMSetRenderTargets(1, &Info.RtvHandle, FALSE, nullptr);
+
+		D3D12_VIEWPORT viewport = { 0.0f, 0.0f, (float)Info.Width, (float)Info.Height, 0.0f, 1.0f };
+		D3D12_RECT scissorRect = Screen_MakeScissorRect(Info.Width, Info.Height);
+		g_pCmdList->RSSetViewports(1, &viewport);
+		g_pCmdList->RSSetScissorRects(1, &scissorRect);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+// コマンドリストを使う作業の、前後の処理
+// ------------------------------------------------------------------------------------------------
+bool Screen_BeginCommands()
+{
+	const bool wasOpen = g_CmdListOpen;
+	if (!wasOpen)
+	{
+		g_pCmdAllocator[g_FrameIndex]->Reset();
+		g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
+		g_CmdListOpen = true;
+	}
+	return wasOpen;
+}
+
+void Screen_EndCommands(bool WasOpen)
+{
+	if (!WasOpen) ExecuteAndWaitGpu();
+}
+
+// ------------------------------------------------------------------------------------------------
+// 実際の描画先を、記録中のコマンドリストに設定し直す
+//   ( 別の画面に描いたあと、普段の描画に戻すために呼ぶ。描画先が設定されていなければ、何もしない )
+// ------------------------------------------------------------------------------------------------
+void Screen_RestoreBoundTarget()
+{
+	if (!g_CmdListOpen) return;
+
+	D3D12_CPU_DESCRIPTOR_HANDLE rtv = {};
+	if (g_BoundTargetHandle == DX_SCREEN_BACK)
+	{
+		if (g_BackBufferState != D3D12_RESOURCE_STATE_RENDER_TARGET) return; // まだ描画先になっていない
+		rtv = g_pHeapRTV->GetCPUDescriptorHandleForHeapStart();
+		rtv.ptr += g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) * g_FrameIndex;
+	}
+	else
+	{
+		GraphicHandleData* pHandle = GraphicImage_Find(g_BoundTargetHandle);
+		if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->Texture) return;
+		GraphicImage_TransitionScreenToRenderTarget(g_BoundTargetHandle); // 画像として使われたあとなら、描画先の状態へ戻す
+		rtv = pHandle->ScreenRtvHandle;
+	}
+
+	g_pCmdList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+	D3D12_VIEWPORT viewport = { 0.0f, 0.0f, (float)g_CurrentTargetWidth, (float)g_CurrentTargetHeight, 0.0f, 1.0f };
+	D3D12_RECT scissorRect = Screen_MakeScissorRect(g_CurrentTargetWidth, g_CurrentTargetHeight);
+	g_pCmdList->RSSetViewports(1, &viewport);
+	g_pCmdList->RSSetScissorRects(1, &scissorRect);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 記録中の描画をGPUに実行させて、完了を待つ
+// ------------------------------------------------------------------------------------------------
+void Screen_SyncGpu()
+{
+	// 溜まっている描画を、コマンドリストに出す
+	FlushCurrentBatch();
+
+	// 記録中でなければ、GPUが前の実行を終えるのを待つだけ
+	if (!g_CmdListOpen)
+	{
+		WaitForGpu();
+		return;
+	}
+
+	// 描画先が無効でも、実行と完了待ちは行う( 開き直したあとの描画先設定だけ、行わない )
+	DrawTargetInfo info = {};
+	const bool validTarget = GetDrawTargetInfo(&info);
+
+	ExecuteAndWaitGpu();
+
+	// 描画の途中だったので、リストを開き直す
+	if (validTarget) ReopenCommandList(info);
+	else
+	{
+		g_pCmdAllocator[g_FrameIndex]->Reset();
+		g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
+		g_CmdListOpen = true;
+	}
+}
+
+// 16bit 浮動小数点( half )を float にする
+static float HalfToFloat(unsigned short h)
+{
+	const unsigned int sign = (h >> 15) & 1u;
+	const unsigned int exponent = (h >> 10) & 0x1fu;
+	const unsigned int mantissa = h & 0x3ffu;
+	float value;
+	if (exponent == 0) value = std::ldexp((float)mantissa, -24);
+	else if (exponent == 31) value = mantissa ? 0.0f : 1.0e30f; // NaN は 0、無限大は大きな値( 下で 255 に丸める )
+	else value = std::ldexp((float)(mantissa | 0x400u), (int)exponent - 25);
+	return sign ? -value : value;
+}
+
+// 0〜1 の値を 0〜255 にする( 範囲外は丸める )
+static unsigned char FloatToByte(float v)
+{
+	if (!(v > 0.0f)) return 0;
+	if (v >= 1.0f) return 255;
+	return (unsigned char)(v * 255.0f + 0.5f);
+}
+
+// 読み戻した1ピクセル分のデータを、RGBA 8bit にする( 足りないチャンネルは、G、B が 0、A が 255 )
+static void ConvertPixelToRgba8(ScreenFormat Format, const unsigned char* pData, unsigned char rgba[4])
+{
+	rgba[0] = rgba[1] = rgba[2] = 0;
+	rgba[3] = 255;
+	switch (Format)
+	{
+	case ScreenFormat_R8:
+		rgba[0] = pData[0];
+		break;
+	case ScreenFormat_RG8:
+		rgba[0] = pData[0]; rgba[1] = pData[1];
+		break;
+	case ScreenFormat_R16F:
+	case ScreenFormat_RG16F:
+	case ScreenFormat_RGBA16F:
+	{
+		const unsigned short* pHalf = (const unsigned short*)pData;
+		const UINT channels = Graphic_FormatBytesPerPixel(Format) / 2;
+		for (UINT i = 0; i < channels; i++) rgba[i] = FloatToByte(HalfToFloat(pHalf[i]));
+		break;
+	}
+	default:
+		memcpy(rgba, pData, 4);
+		break;
+	}
+}
+
+bool Screen_ReadPixel(int x, int y, unsigned char rgba[4])
+{
+	// 描画先の情報
+	DrawTargetInfo info;
+	if (!GetDrawTargetInfo(&info)) return false;
+	ID3D12Resource* pTarget = info.pResource;
+	const D3D12_RESOURCE_STATES state = info.State;
+	const int width = info.Width;
+	const int height = info.Height;
+
+	if (x < 0 || y < 0 || x >= width || y >= height) return false;
+
+	// 読み戻し用のバッファ(最初の1回だけ作る)
+	if (!g_pPixelReadback)
+	{
+		D3D12_HEAP_PROPERTIES heapProps = {};
+		heapProps.Type = D3D12_HEAP_TYPE_READBACK;
+
+		D3D12_RESOURCE_DESC bufDesc = {};
+		bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		bufDesc.Width = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+		bufDesc.Height = 1;
+		bufDesc.DepthOrArraySize = 1;
+		bufDesc.MipLevels = 1;
+		bufDesc.Format = DXGI_FORMAT_UNKNOWN;
+		bufDesc.SampleDesc.Count = 1;
+		bufDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+		HRESULT hr = g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufDesc,
+			D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g_pPixelReadback));
+		if (FAILED(hr)) return false;
+	}
+
+	// 溜まっている描画を、コマンドリストに出す
+	FlushCurrentBatch();
+
+	const bool wasOpen = g_CmdListOpen;
+	if (!wasOpen)
+	{
+		g_pCmdAllocator[g_FrameIndex]->Reset();
+		g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
+		g_CmdListOpen = true;
+	}
+
+	// マルチサンプルの画面なら、読む前に通常のテクスチャへ変換する
+	Screen_ResolveIfNeeded(g_DrawScreen);
+
+	// 1ピクセルをコピーする( 描画先は、コピー元の状態にして、あとで元の状態に戻す )
+	TransitionResource(pTarget, state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+
+	D3D12_TEXTURE_COPY_LOCATION src = {};
+	src.pResource = pTarget;
+	src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	src.SubresourceIndex = 0;
+
+	D3D12_TEXTURE_COPY_LOCATION dst = {};
+	dst.pResource = g_pPixelReadback.Get();
+	dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	dst.PlacedFootprint.Offset = 0;
+	dst.PlacedFootprint.Footprint.Format = Graphic_FormatToDxgi(info.Format);
+	dst.PlacedFootprint.Footprint.Width = 1;
+	dst.PlacedFootprint.Footprint.Height = 1;
+	dst.PlacedFootprint.Footprint.Depth = 1;
+	dst.PlacedFootprint.Footprint.RowPitch = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+
+	const D3D12_BOX box = { (UINT)x, (UINT)y, 0, (UINT)x + 1, (UINT)y + 1, 1 };
+	g_pCmdList->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+
+	TransitionResource(pTarget, D3D12_RESOURCE_STATE_COPY_SOURCE, state);
+
+	// 実行して、GPUの完了を待つ
+	ExecuteAndWaitGpu();
+
+	// 読み取る
+	bool result = false;
+	void* mapped = nullptr;
+	const D3D12_RANGE readRange = { 0, Graphic_FormatBytesPerPixel(info.Format) };
+	if (SUCCEEDED(g_pPixelReadback->Map(0, &readRange, &mapped)) && mapped != nullptr)
+	{
+		ConvertPixelToRgba8(info.Format, (const unsigned char*)mapped, rgba);
+		result = true;
+		const D3D12_RANGE noWrite = { 0, 0 };
+		g_pPixelReadback->Unmap(0, &noWrite);
+	}
+
+	// 描画の途中だった場合は、リストを開き直して、描画先を設定し直す( このあとも、そのまま描画を続けられるように )
+	if (wasOpen) ReopenCommandList(info);
+
+	return result;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画面から画像へのコピー( GetDrawScreenGraph、BltDrawValidGraph の共通処理 )
+//   コピーはコマンドリストに記録するだけで、GPUの完了は待たない( 記録中でなかった場合だけ、実行して待つ )。
+//   画面の状態は、コピーのあとに元へ戻す。
+// ------------------------------------------------------------------------------------------------
+static int CopyScreenToGraph(const DrawTargetInfo& Src, int SrcHandle, int x1, int y1, int x2, int y2, int DestX, int DestY, int DestGrHandle)
+{
+	GraphicHandleData* pDest = GraphicImage_Find(DestGrHandle);
+	if (pDest == nullptr || !pDest->Texture) return -1;
+	if (pDest->TexWidth != 0) return -1;                    // 派生ハンドルへのコピーは未対応
+	if (pDest->Texture.Get() == Src.pResource) return -1;   // 同じ画面どうしのコピーはできない
+	if (Src.Format != pDest->Format) return -1;             // 形式が違うコピーは未対応( MakeGraph は RGBA8 )
+
+	// 領域が不正なら、エラー( 本家と同じ )
+	if (x1 < 0 || x1 >= x2 || y1 < 0 || y1 >= y2 || x2 > Src.Width || y2 > Src.Height) return -1;
+
+	// コピー先が、画像をはみ出す場合は、エラー
+	const int width = x2 - x1;
+	const int height = y2 - y1;
+	if (DestX < 0 || DestY < 0 || pDest->Width < width + DestX || pDest->Height < height + DestY) return -1;
+
+	const bool wasOpen = g_CmdListOpen;
+	if (!wasOpen)
+	{
+		g_pCmdAllocator[g_FrameIndex]->Reset();
+		g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
+		g_CmdListOpen = true;
+	}
+
+	// マルチサンプルの画面なら、コピーの前に通常のテクスチャへ変換する
+	Screen_ResolveIfNeeded(SrcHandle);
+
+	ID3D12Resource* pDestResource = pDest->Texture.Get();
+	const D3D12_RESOURCE_STATES destState = pDest->CurrentState;
+
+	TransitionResource(Src.pResource, Src.State, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	TransitionResource(pDestResource, destState, D3D12_RESOURCE_STATE_COPY_DEST);
+
+	D3D12_TEXTURE_COPY_LOCATION src = {};
+	src.pResource = Src.pResource;
+	src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	src.SubresourceIndex = 0;
+
+	D3D12_TEXTURE_COPY_LOCATION dst = {};
+	dst.pResource = pDestResource;
+	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	dst.SubresourceIndex = 0;
+
+	const D3D12_BOX box = { (UINT)x1, (UINT)y1, 0, (UINT)x2, (UINT)y2, 1 };
+	g_pCmdList->CopyTextureRegion(&dst, (UINT)DestX, (UINT)DestY, 0, &src, &box);
+
+	TransitionResource(pDestResource, D3D12_RESOURCE_STATE_COPY_DEST, destState);
+	TransitionResource(Src.pResource, D3D12_RESOURCE_STATE_COPY_SOURCE, Src.State);
+
+	// 記録中でなかった場合は、ここで実行して、リストを閉じておく
+	if (!wasOpen) ExecuteAndWaitGpu();
+
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 描画先の画面から、指定領域をグラフィックハンドルへコピーする
+// ------------------------------------------------------------------------------------------------
+int GetDrawScreenGraph(int x1, int y1, int x2, int y2, int GrHandle, int UseClientFlag)
+{
+	(void)UseClientFlag;
+
+	GraphicHandleData* pImage = GraphicImage_Find(GrHandle);
+	if (pImage == nullptr) return -1;
+
+	// 取り込みサイズと画像サイズが違う場合は、エラー( 本家と同じ )
+	if (pImage->Width != x2 - x1 || pImage->Height != y2 - y1) return -1;
+
+	// 溜まっている描画を先に出す( コピーに含めるため )
+	FlushCurrentBatch();
+
+	DrawTargetInfo info;
+	if (!GetDrawTargetInfo(&info)) return -1;
+
+	return CopyScreenToGraph(info, g_DrawScreen, x1, y1, x2, y2, 0, 0, GrHandle);
+}
+
+// ------------------------------------------------------------------------------------------------
+// MakeScreen で作った画面から、指定領域を別の画像へコピーする
+// ------------------------------------------------------------------------------------------------
+int BltDrawValidGraph(int TargetDrawValidGrHandle, int x1, int y1, int x2, int y2, int DestX, int DestY, int DestGrHandle)
+{
+	// 溜まっている描画を先に出す( 元の画面が、今の描画先の場合に備える )
+	FlushCurrentBatch();
+
+	GraphicHandleData* pTarget = GraphicImage_Find(TargetDrawValidGrHandle);
+	if (pTarget == nullptr || !pTarget->IsScreen || !pTarget->Texture) return -1;
+
+	DrawTargetInfo info = {};
+	info.pResource = pTarget->Texture.Get();
+	info.State = pTarget->CurrentState;
+	info.RtvHandle = pTarget->ScreenRtvHandle;
+	info.Width = pTarget->Width;
+	info.Height = pTarget->Height;
+	info.Format = pTarget->Format;
+
+	return CopyScreenToGraph(info, TargetDrawValidGrHandle, x1, y1, x2, y2, DestX, DestY, DestGrHandle);
+}

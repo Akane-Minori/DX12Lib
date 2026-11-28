@@ -52,6 +52,24 @@ int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int Refres
 
 
 // ------------------------------------------------------------------------------------------------
+// メッセージ処理（本家の ProcessMessage。本家は DxSystem にある）
+// ------------------------------------------------------------------------------------------------
+int ProcessMessage(void)
+{
+    // ウィンドウのイベントを処理して、終了要求（ウィンドウを閉じる）が出ていたら -1 を返す
+    if (Window_ProcessEvents() != 0)
+    {
+        return -1;
+    }
+
+    // 終了要求が出ていないときは、サウンドの周期的な処理、削除リクエスト、非同期読み込みの依頼を処理する
+    Sound_ProcessPlayFinishDelete();    // 再生が終わった「自動削除」のサウンドハンドルを削除する
+    DeleteRequestHandleDelete(0);
+    AsyncLoader_ProcessMainThreadRequests();
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
 // 指定の時間だけ処理をとめる
 // ------------------------------------------------------------------------------------------------
 int WaitTimer(int WaitTime)
@@ -539,4 +557,4 @@ int SetNotInputFlag(int Flag)
 
 	return 0;
 }
-
+

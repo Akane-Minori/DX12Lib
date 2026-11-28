@@ -2,7 +2,10 @@
 
 #include "clock.h"
 #include "random.h"
+#include "types.h"
 #include "handle/handle.h"
+#include "log/log.h"
+#include "charcode/charcode.h"
 
 // TRUE/FALSEが未定義の場合のみ定義
 #ifndef TRUE
@@ -28,6 +31,10 @@ int DX12Lib_End();
 // ウィンドウサイズの事前設定（DX12Lib_Initより前に呼ぶ）
 int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int RefreshRate = 60);
 
+// メッセージ処理（ウィンドウのイベント、ハンドルの削除、非同期読み込み、サウンドの周期的な処理）
+// ウィンドウが閉じられたら -1 を返す
+int ProcessMessage(void);
+
 // 指定の時間（ミリ秒）だけ処理をとめる（待っている間もメッセージ処理を行う。ウィンドウが閉じられたら、すぐに戻る）
 int WaitTimer(int WaitTime);
 
@@ -45,4 +52,4 @@ int GetNotDrawFlag(void);
 // サウンド機能を使うかどうかのフラグをセットする
 int SetNotSoundFlag(int Flag);
 // 入力状態取得機能を使うかどうかのフラグをセットする
-int SetNotInputFlag(int Flag);
+int SetNotInputFlag(int Flag);

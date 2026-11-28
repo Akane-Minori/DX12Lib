@@ -1,6 +1,48 @@
 #pragma once
 
+#include "input/input.h"
 
 
-// メッセージ処理(DxLib互換、公開関数)
-int ProcessMessage(void);
+
+// フルスクリーン解像度モード
+#define DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW (0) // 仮想フルスクリーン( ボーダーレスウィンドウをデスクトップいっぱいに拡大 )
+#define DX_FSRESOLUTIONMODE_DESKTOP           (1) // モニターの画面モードをデスクトップと同じにして、拡大して表示
+#define DX_FSRESOLUTIONMODE_NATIVE            (2) // モニターの解像度を、画面の解像度に合わせる
+#define DX_FSRESOLUTIONMODE_MAXIMUM           (3) // モニターの解像度を最大にして、拡大して表示
+
+// フルスクリーン拡大モード
+#define DX_FSSCALINGMODE_BILINEAR (0) // バイリニア( 滲む )
+#define DX_FSSCALINGMODE_NEAREST  (1) // 最近点( くっきり )
+
+// メインウインドウのタイトルを変更する( 文字列の形式は SetUseCharCodeFormat。255 単位( UTF-16 )を超える分は切り捨て。DX12Lib_Init の前でも有効 )
+int SetMainWindowText(const char* WindowText);
+// 使用するアイコンのリソース ID をセットする( 0 は標準のアイコン。DX12Lib_Init の前でも有効 )
+int SetWindowIconID(int ID);
+
+// ディスプレイモードの情報
+typedef struct tagDISPLAYMODEDATA
+{
+    int Width;              // 水平解像度
+    int Height;             // 垂直解像度
+    int ColorBitDepth;      // 色ビット深度
+    int RefreshRate;        // リフレッシュレート
+} DISPLAYMODEDATA, *LPDISPLAYMODEDATA;
+
+// ディスプレイの数を取得する
+// ( ディスプレイの情報は、最初に調べた内容を DX12Lib_End まで使う。DX12Lib_Init の中で一度捨てる )
+int GetDisplayNum(void);
+// ディスプレイのデスクトップ上での矩形位置などを取得する( 要らない項目は NULL )
+int GetDisplayInfo(int DisplayIndex, int* DesktopRectX, int* DesktopRectY, int* DesktopSizeX, int* DesktopSizeY, int* IsPrimary, int* DesktopRefreshRate = nullptr);
+// 変更可能なディスプレイモードの数を取得する
+int GetDisplayModeNum(int DisplayIndex = 0);
+// 変更可能なディスプレイモードの情報を取得する( ModeIndex は 0 ～ GetDisplayModeNum の戻り値-1。失敗は全て -1 )
+DISPLAYMODEDATA GetDisplayMode(int ModeIndex, int DisplayIndex = 0);
+// ディスプレイの最大解像度( 面積が最大のモード )を取得する
+int GetDisplayMaxResolution(int* SizeX, int* SizeY, int DisplayIndex = 0);
+
+// フルスクリーンモード時の解像度モードを設定する( 今は、値を保存するだけ )
+int SetFullScreenResolutionMode(int ResolutionMode);
+// フルスクリーンモード時の画面拡大モードを設定する( 今は、値を保存するだけ )
+int SetFullScreenScalingMode(int ScalingMode, int FitScaling = 0);
+// 画面のフルスクリーンアンチエイリアスモードを設定する( DX12Lib_Init の前でのみ有効。今は、値を保存するだけ )
+int SetFullSceneAntiAliasingMode(int Samples, int Quality);

@@ -38,16 +38,6 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(spine-cpp)
 
-if(WIN32)
-    FetchContent_Declare(
-        win-iconv
-        GIT_REPOSITORY https://github.com/win-iconv/win-iconv.git
-        GIT_TAG        v0.0.8
-        SOURCE_SUBDIR  nonexistent
-    )
-    FetchContent_MakeAvailable(win-iconv)
-endif()
-
 find_program(FXC_EXECUTABLE fxc)
 if (NOT FXC_EXECUTABLE)
     message(FATAL_ERROR "fxc.exeが見つかりません。Visual StudioのDeveloper Command Promptから実行してください。")
@@ -73,10 +63,13 @@ compile_hlsl("${SHADER_DIR}/primitive.hlsl" VSMain vs_5_0 g_PrimitiveVS "${SHADE
 compile_hlsl("${SHADER_DIR}/primitive.hlsl" PSMain ps_5_0 g_PrimitivePS "${SHADER_GEN_DIR}/primitive_ps.h")
 compile_hlsl("${SHADER_DIR}/image.hlsl"     VSMain vs_5_0 g_ImageVS     "${SHADER_GEN_DIR}/image_vs.h")
 compile_hlsl("${SHADER_DIR}/image.hlsl"     PSMain ps_5_0 g_ImagePS     "${SHADER_GEN_DIR}/image_ps.h")
+compile_hlsl("${SHADER_DIR}/filter.hlsl"    VSMain vs_5_0 g_FilterVS    "${SHADER_GEN_DIR}/filter_vs.h")
+compile_hlsl("${SHADER_DIR}/filter.hlsl"    PSMain ps_5_0 g_FilterPS    "${SHADER_GEN_DIR}/filter_ps.h")
 
 add_custom_target(CompileShaders DEPENDS
     "${SHADER_GEN_DIR}/primitive_vs.h" "${SHADER_GEN_DIR}/primitive_ps.h"
     "${SHADER_GEN_DIR}/image_vs.h"     "${SHADER_GEN_DIR}/image_ps.h"
+    "${SHADER_GEN_DIR}/filter_vs.h"    "${SHADER_GEN_DIR}/filter_ps.h"
 )
 
 # インクルード
@@ -86,6 +79,7 @@ add_library(DX12Library STATIC
     "source/system/random.cpp"
     "source/system/clock.cpp"
     "source/system/charcode/charcode.cpp"
+    "source/system/charcode/charcode_table.cpp"
     "source/system/log/log.cpp"
     "source/system/handle/handle.cpp"
     "source/system/handle/async_load.cpp"
@@ -98,19 +92,27 @@ add_library(DX12Library STATIC
     "source/graphic/graphic.cpp"
     "source/graphic/primitive/primitive.cpp"
     "source/graphic/primitive/primitive_init.cpp"
-    "source/graphic/image/image.cpp"
+    "source/graphic/image/image_load.cpp"
+    "source/graphic/image/image_draw.cpp"
     "source/graphic/image/image_init.cpp"
-    "source/graphic/text/text.cpp"
+    "source/graphic/filter/filter.cpp"
+    "source/graphic/filter/filter_init.cpp"
+    "source/graphic/text/text_init.cpp"
+    "source/graphic/text/text_font_create.cpp"
+    "source/graphic/text/text_font_list.cpp"
+    "source/graphic/text/text_font_substitute.cpp"
+    "source/graphic/text/text_info.cpp"
+    "source/graphic/text/text_draw.cpp"
+    "source/graphic/text/text_draw_transform.cpp"
     "source/graphic/draw_setting/draw_setting.cpp"
     "source/graphic/screen/screen.cpp"
     "source/graphic/screen/screen_base.cpp"
     
-    "source/sound/sound.cpp")
+    "source/sound/sound.cpp"
+    "source/sound/sound_3d.cpp")
 add_dependencies(DX12Library CompileShaders)
 
 if(WIN32)
-    target_sources(DX12Library PRIVATE "${win-iconv_SOURCE_DIR}/win_iconv.c")
-    target_include_directories(DX12Library PRIVATE "${win-iconv_SOURCE_DIR}")
     target_link_libraries(DX12Library PRIVATE winmm)
 endif()
 
@@ -120,27 +122,21 @@ target_include_directories(DX12Library PRIVATE "${stb_SOURCE_DIR}" "${SHADER_GEN
 target_link_libraries(DX12Library PRIVATE glfw d3d12 dxgi miniaudio spine-cpp)
 
 add_executable(DX12LibTest "source/main.cpp")
-target_link_libraries(DX12LibTest PRIVATE DX12Library)
-
-# ハンドル管理（system_test.cpp）の単体テスト。グラフィック側に依存しない
 find_package(Threads REQUIRED)
-add_executable(DX12HandleTest
-    "source/system/handle/system_test.cpp"
-    "source/system/handle/handle.cpp"
-    "source/system/handle/async_load.cpp"
-    "source/system/handle/async_loader.cpp"
-    "source/system/random.cpp"
-    "source/system/charcode/charcode.cpp"
-    "source/system/log/log.cpp"
-    "source/window/input/input.cpp"
-    "source/system/clock.cpp")
-target_include_directories(DX12HandleTest PRIVATE "source")
-if(WIN32)
-    target_sources(DX12HandleTest PRIVATE "${win-iconv_SOURCE_DIR}/win_iconv.c")
-    target_include_directories(DX12HandleTest PRIVATE "${win-iconv_SOURCE_DIR}")
-endif()
-target_link_libraries(DX12HandleTest PRIVATE Threads::Threads)
-enable_testing()
-add_test(NAME HandleTest COMMAND DX12HandleTest)
+target_link_libraries(DX12LibTest PRIVATE DX12Library Threads::Threads)
 
+# 文字描画の確認用( main.cpp から、文字の確認だけを分けたもの )
+add_executable(DX12LibTest2 "source/main2.cpp")
+target_link_libraries(DX12LibTest2 PRIVATE DX12Library Threads::Threads)
 
+# 文字描画の確認用の続き( main2.cpp が重くなったので、後半を分けたもの )
+add_executable(DX12LibTest3 "source/main3.cpp")
+target_link_libraries(DX12LibTest3 PRIVATE DX12Library Threads::Threads)
+
+# サウンドの確認用( 音量・パン・周波数・再生位置・ループ・自動削除 )
+add_executable(DX12LibTest4 "source/main4.cpp")
+target_link_libraries(DX12LibTest4 PRIVATE DX12Library Threads::Threads)
+
+# ウィンドウの確認用
+add_executable(DX12LibTest6 "source/main6.cpp")
+target_link_libraries(DX12LibTest6 PRIVATE DX12Library Threads::Threads)

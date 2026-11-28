@@ -1,10 +1,13 @@
 #include "graphic_internal.h"
 #include "primitive/primitive_internal.h"
 #include "image/image_internal.h"
+#include "filter/filter_internal.h"
+#include "text/text_internal.h"
 #include "screen/screen_internal.h"
 
 #include "../system/system_internal.h"
 #include "../system/system.h"
+#include "../system/log/log.h"
 
 #include <vector>
 #include <cmath>
@@ -19,16 +22,46 @@ Microsoft::WRL::ComPtr<ID3D12Resource> g_pColorBuffer[FrameCount];
 Microsoft::WRL::ComPtr<ID3D12CommandAllocator> g_pCmdAllocator[FrameCount];
 Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> g_pCmdList;
 Microsoft::WRL::ComPtr<ID3D12Fence> g_pFence;
-UINT64 g_FenceCounter[FrameCount] = {};
+UINT64 g_FenceValue = 0;    // 最後に Signal したフェンスの値(1つのフェンスに対して、単調に増やす)
 HANDLE g_FenceEvent = nullptr;
 UINT g_FrameIndex = 0;
 int g_CurrentTargetWidth = DEFAULT_SCREEN_SIZE_X;
 int g_CurrentTargetHeight = DEFAULT_SCREEN_SIZE_Y;
+ScreenFormat g_CurrentTargetFormat = ScreenFormat_RGBA8;
+int g_CurrentTargetSamples = 1;
+
+DXGI_FORMAT Graphic_FormatToDxgi(ScreenFormat Format)
+{
+	switch (Format)
+	{
+	case ScreenFormat_R8:      return DXGI_FORMAT_R8_UNORM;
+	case ScreenFormat_RG8:     return DXGI_FORMAT_R8G8_UNORM;
+	case ScreenFormat_RGBA16F: return DXGI_FORMAT_R16G16B16A16_FLOAT;
+	case ScreenFormat_R16F:    return DXGI_FORMAT_R16_FLOAT;
+	case ScreenFormat_RG16F:   return DXGI_FORMAT_R16G16_FLOAT;
+	default:                   return DXGI_FORMAT_R8G8B8A8_UNORM;
+	}
+}
+
+UINT Graphic_FormatBytesPerPixel(ScreenFormat Format)
+{
+	switch (Format)
+	{
+	case ScreenFormat_R8:      return 1;
+	case ScreenFormat_RG8:     return 2;
+	case ScreenFormat_RGBA16F: return 8;
+	case ScreenFormat_R16F:    return 2;
+	case ScreenFormat_RG16F:   return 4;
+	default:                   return 4;
+	}
+}
 
 
 BatchKind g_BatchKind = BatchKind::None;
 bool g_BatchUseAlpha = false;
 D3D12_GPU_DESCRIPTOR_HANDLE g_BatchImageSrv = {};
+D3D12_GPU_DESCRIPTOR_HANDLE g_BatchBlendSrv = {};
+UINT g_BatchImageVertexCount = 6;
 
 
 
@@ -38,6 +71,18 @@ D3D12_GPU_DESCRIPTOR_HANDLE g_BatchImageSrv = {};
 // ------------------------------------------------------------------------------------------------
 int DirectX_Init()
 {
+
+#ifdef _DEBUG
+	// デバッグレイヤーを有効にする( 描画の間違いが、出力タブに D3D12 ERROR として出る )
+	// 入っていない PC では失敗するが、そのまま続ける。デバイス作成より前に呼ぶ必要がある
+	{
+		Microsoft::WRL::ComPtr<ID3D12Debug> pDebug;
+		if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&pDebug))))
+		{
+			pDebug->EnableDebugLayer();
+		}
+	}
+#endif
 
 	// デバイス作成
 	HRESULT hr = D3D12CreateDevice(
@@ -167,6 +212,8 @@ int DirectX_Init()
 
 	if (GraphicPrimitive_Init() != 0) return -1;
 	if (GraphicImage_Init() != 0) return -1;
+	if (GraphicFilter_Init() != 0) return -1;
+	if (GraphicText_Init() != 0) return -1;
 
 	return 0;
 }
@@ -174,6 +221,8 @@ int DirectX_Init()
 
 void DirectX_End()
 {
+	GraphicText_End();
+	GraphicFilter_End();
 	GraphicImage_End();
 }
 
@@ -192,8 +241,34 @@ void Graphic_ScreenToNDC(float x, float y, float& ndcX, float& ndcY)
 
 
 
+// 1フレームの容量を超えたときのログを、1フレームに1回だけ出すためのフラグ
+static bool g_FrameBufferOverflowLogged = false;
+
+static void LogFrameBufferOverflow(const char* Message)
+{
+	if (g_FrameBufferOverflowLogged) return;
+	g_FrameBufferOverflowLogged = true;
+	LogFileAdd_Internal(1, Message);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 1フレーム分の頂点バッファの使用量を戻す
+// ------------------------------------------------------------------------------------------------
+unsigned int g_GraphicFrameSerial = 1;
+
+void Graphic_ResetFrameBuffers()
+{
+	g_GraphicFrameSerial++;
+	g_TriangleVBUsed = 0;
+	g_LineVBUsed = 0;
+	g_ImageInstanceVBUsed = 0;
+	g_FrameBufferOverflowLogged = false;
+}
+
 // ------------------------------------------------------------------------------------------------
 // 今溜めているバッチを実際に発行する
+// ( 書き込み位置は、1フレームの間だけずらしていく。同じバッファの先頭に書き直すと、
+//   まだ実行されていない前のバッチの頂点まで書き換わってしまう )
 // ------------------------------------------------------------------------------------------------
 void FlushCurrentBatch()
 {
@@ -202,21 +277,32 @@ void FlushCurrentBatch()
 	case BatchKind::Triangle:
 		if (!g_TriangleVertices.empty())
 		{
+			const UINT count = (UINT)g_TriangleVertices.size();
+			if (g_TriangleVBUsed + count > MaxFrameTriangleVertexCount)
+			{
+				LogFrameBufferOverflow("Draw batch dropped: per-frame triangle buffer is full\n");
+				g_TriangleVertices.clear();
+				break;
+			}
+			const UINT64 offsetBytes = sizeof(ColorVertex2D) * (UINT64)g_TriangleVBUsed;
+			const UINT sizeBytes = (UINT)(sizeof(ColorVertex2D) * count);
+
 			void* mapped = nullptr;
 			g_pTriangleVB->Map(0, nullptr, &mapped);
-			memcpy(mapped, g_TriangleVertices.data(), sizeof(ColorVertex2D) * g_TriangleVertices.size());
+			memcpy((char*)mapped + offsetBytes, g_TriangleVertices.data(), sizeBytes);
 			g_pTriangleVB->Unmap(0, nullptr);
 
 			D3D12_VERTEX_BUFFER_VIEW vbv = {};
-			vbv.BufferLocation = g_pTriangleVB->GetGPUVirtualAddress();
-			vbv.SizeInBytes = (UINT)(sizeof(ColorVertex2D) * g_TriangleVertices.size());
+			vbv.BufferLocation = g_pTriangleVB->GetGPUVirtualAddress() + offsetBytes;
+			vbv.SizeInBytes = sizeBytes;
 			vbv.StrideInBytes = sizeof(ColorVertex2D);
 
 			g_pCmdList->SetGraphicsRootSignature(g_pDrawRootSignature.Get());
-			g_pCmdList->SetPipelineState(g_BatchUseAlpha ? g_pTrianglePSO_Alpha.Get() : g_pTrianglePSO.Get());
+			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(false, g_BatchUseAlpha, g_CurrentTargetFormat, g_CurrentTargetSamples));
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
-			g_pCmdList->DrawInstanced((UINT)g_TriangleVertices.size(), 1, 0, 0);
+			g_pCmdList->DrawInstanced(count, 1, 0, 0);
+			g_TriangleVBUsed += count;
 			g_TriangleVertices.clear();
 		}
 		break;
@@ -224,21 +310,32 @@ void FlushCurrentBatch()
 	case BatchKind::Line:
 		if (!g_LineVertices.empty())
 		{
+			const UINT count = (UINT)g_LineVertices.size();
+			if (g_LineVBUsed + count > MaxFrameLineVertexCount)
+			{
+				LogFrameBufferOverflow("Draw batch dropped: per-frame line buffer is full\n");
+				g_LineVertices.clear();
+				break;
+			}
+			const UINT64 offsetBytes = sizeof(ColorVertex2D) * (UINT64)g_LineVBUsed;
+			const UINT sizeBytes = (UINT)(sizeof(ColorVertex2D) * count);
+
 			void* mapped = nullptr;
 			g_pLineVB->Map(0, nullptr, &mapped);
-			memcpy(mapped, g_LineVertices.data(), sizeof(ColorVertex2D) * g_LineVertices.size());
+			memcpy((char*)mapped + offsetBytes, g_LineVertices.data(), sizeBytes);
 			g_pLineVB->Unmap(0, nullptr);
 
 			D3D12_VERTEX_BUFFER_VIEW vbv = {};
-			vbv.BufferLocation = g_pLineVB->GetGPUVirtualAddress();
-			vbv.SizeInBytes = (UINT)(sizeof(ColorVertex2D) * g_LineVertices.size());
+			vbv.BufferLocation = g_pLineVB->GetGPUVirtualAddress() + offsetBytes;
+			vbv.SizeInBytes = sizeBytes;
 			vbv.StrideInBytes = sizeof(ColorVertex2D);
 
 			g_pCmdList->SetGraphicsRootSignature(g_pDrawRootSignature.Get());
-			g_pCmdList->SetPipelineState(g_BatchUseAlpha ? g_pLinePSO_Alpha.Get() : g_pLinePSO.Get());
+			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(true, g_BatchUseAlpha, g_CurrentTargetFormat, g_CurrentTargetSamples));
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
-			g_pCmdList->DrawInstanced((UINT)g_LineVertices.size(), 1, 0, 0);
+			g_pCmdList->DrawInstanced(count, 1, 0, 0);
+			g_LineVBUsed += count;
 			g_LineVertices.clear();
 		}
 		break;
@@ -246,18 +343,28 @@ void FlushCurrentBatch()
 	case BatchKind::Image:
 		if (!g_ImageInstances.empty())
 		{
+			const UINT count = (UINT)g_ImageInstances.size();
+			if (g_ImageInstanceVBUsed + count > MaxFrameImageInstanceCount)
+			{
+				LogFrameBufferOverflow("Draw batch dropped: per-frame image buffer is full\n");
+				g_ImageInstances.clear();
+				break;
+			}
+			const UINT64 offsetBytes = sizeof(ImageInstanceData) * (UINT64)g_ImageInstanceVBUsed;
+			const UINT sizeBytes = (UINT)(sizeof(ImageInstanceData) * count);
+
 			void* mapped = nullptr;
 			g_pImageInstanceVB->Map(0, nullptr, &mapped);
-			memcpy(mapped, g_ImageInstances.data(), sizeof(ImageInstanceData) * g_ImageInstances.size());
+			memcpy((char*)mapped + offsetBytes, g_ImageInstances.data(), sizeBytes);
 			g_pImageInstanceVB->Unmap(0, nullptr);
 
 			D3D12_VERTEX_BUFFER_VIEW vbv = {};
-			vbv.BufferLocation = g_pImageInstanceVB->GetGPUVirtualAddress();
-			vbv.SizeInBytes = (UINT)(sizeof(ImageInstanceData) * g_ImageInstances.size());
+			vbv.BufferLocation = g_pImageInstanceVB->GetGPUVirtualAddress() + offsetBytes;
+			vbv.SizeInBytes = sizeBytes;
 			vbv.StrideInBytes = sizeof(ImageInstanceData);
 
 			g_pCmdList->SetGraphicsRootSignature(g_pImageRootSignature.Get());
-			g_pCmdList->SetPipelineState(g_BatchUseAlpha ? g_pImagePSO_Alpha.Get() : g_pImagePSO_NoBlend.Get());
+			g_pCmdList->SetPipelineState(GraphicImage_GetPSO(g_BatchUseAlpha, g_CurrentTargetFormat, g_CurrentTargetSamples));
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
 
@@ -267,8 +374,10 @@ void FlushCurrentBatch()
 			ID3D12DescriptorHeap* heaps[] = { GraphicImage_GetSrvHeap() };
 			g_pCmdList->SetDescriptorHeaps(1, heaps);
 			g_pCmdList->SetGraphicsRootDescriptorTable(1, g_BatchImageSrv);
+			g_pCmdList->SetGraphicsRootDescriptorTable(2, g_BatchBlendSrv);
 
-			g_pCmdList->DrawInstanced(6, (UINT)g_ImageInstances.size(), 0, 0);
+			g_pCmdList->DrawInstanced(g_BatchImageVertexCount, count, 0, 0);
+			g_ImageInstanceVBUsed += count;
 			g_ImageInstances.clear();
 		}
 		break;
@@ -279,4 +388,3 @@ void FlushCurrentBatch()
 
 	g_BatchKind = BatchKind::None;
 }
-
