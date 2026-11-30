@@ -23,7 +23,7 @@ struct ImageInstanceData
 	float FlipX, FlipY, Alpha, ExRateY;      // instData2
 	float UvLeft, UvTop, UvWidth, UvHeight;  // instData3( テクスチャ全体を 0〜1 とした割合 )
 	float BrightRed, BrightGreen, BrightBlue, DrawMode; // instData4( 明るさは 0〜1、DrawMode は DX_DRAWMODE_* の値 )
-	float BlendType, BlendParam0, BlendParam1, BlendReserved;          // instData5( BlendType：0 なし、1 通常、2 ワイプ、3 α )
+	float BlendType, BlendParam0, BlendParam1, IgnoreTexAlpha;          // instData5( BlendType：0 なし、1 通常、2 ワイプ、3 α。IgnoreTexAlpha：1 なら、テクスチャのαを無視する )
 	float BlendOriginX, BlendOriginY, BlendWidth, BlendHeight;         // instData6( ブレンド画像の左上の画面座標と、大きさ(px) )
 	float BlendUvLeft, BlendUvTop, BlendUvWidth, BlendUvHeight;        // instData7( ブレンド画像の、テクスチャ内の矩形。0〜1 )
 };
@@ -59,6 +59,9 @@ struct GraphicHandleData
 	bool IsScreen;
 	D3D12_CPU_DESCRIPTOR_HANDLE ScreenRtvHandle;
 	UINT ScreenRtvIndex; // RTVヒープ内のスロット番号(削除時に g_ScreenRtvUsed へ返却する)
+	// Zバッファ( 深度バッファ )。使う設定になったとき、または ClearDrawScreenZBuffer で、初めて作る。作ってあるときだけ有効
+	// ( DSV は、画面用 DSV ヒープの「1 + ScreenRtvIndex」番。サンプル数は、画面と同じ )
+	Microsoft::WRL::ComPtr<ID3D12Resource> DepthTexture;
 	D3D12_RESOURCE_STATES CurrentState;
 };
 
@@ -72,7 +75,7 @@ GraphicHandleData* GraphicImage_Find(int GrHandle);
 // ---- 画像描画用(インスタンシング) ----
 extern Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;
 // 画像描画用の描画設定(PSO)を取得する。形式・サンプル数ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
-ID3D12PipelineState* GraphicImage_GetPSO(bool UseAlpha, ScreenFormat Format, int Samples);
+ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples);
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pImageInstanceVB;
 extern UINT g_ImageInstanceVBUsed;    // 今フレームで使った個数
 
@@ -128,7 +131,7 @@ int GraphicImage_UpdateRegion(int GrHandle, int X, int Y, int Width, int Height,
 //   回転・拡縮・平行移動の計算はCPUでは行わず、頂点シェーダー側でインスタンス単位に行う )
 // ( 同じテクスチャなら、SRV が別のハンドルでも1回の DrawInstanced にまとめる。
 //   uvRect は { 左, 上, 幅, 高さ }( テクスチャ全体を 0〜1 とした割合 ) )
-void Graphic_PushImageQuad(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool useAlpha, float globalAlpha,
+void Graphic_PushImageQuad(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool transFlag, float globalAlpha,
 	float x, float y, float width, float height,
 	bool flipX, bool flipY, float centerX, float centerY, float exRateX, float exRateY, float angle,
 	const float uvRect[4]);
@@ -136,7 +139,7 @@ void Graphic_PushImageQuad(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE
 // 画像描画用のバッチに、自由変形の1枚を積む( image_draw.cpp から呼ぶ )
 // ( 頂点は、左上、右上、右下、左下の順。cells は 1辺のマス数( 1:三角形2枚、それ以上:格子に分けて描く )。
 //   1枚あたりの頂点数が変わるときは、バッチを区切る )
-void Graphic_PushImageModi(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool useAlpha, float globalAlpha,
+void Graphic_PushImageModi(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool transFlag, float globalAlpha,
 	const float xy[8], int cells, const float uvRect[4]);
 
 // 「次に作る画像」に効く作成設定( SetCreate~ 系の関数で保存する。既定値はすべて 0 / FALSE。本家と同じ )
@@ -149,5 +152,7 @@ struct GraphicCreateSetting
 	int DrawValidMSQuality;     // 同 Quality
 };
 const GraphicCreateSetting* GraphicImage_GetCreateSetting();
+
+
 
 

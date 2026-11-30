@@ -69,6 +69,108 @@ void Screen_ApplyScissor()
 }
 
 // ------------------------------------------------------------------------------------------------
+// Zバッファ( 深度バッファ )
+//   描画先ごとに 1 枚。裏画面は 1 枚( 裏画面の大きさ )、MakeScreen の画面は画面ごと( 大きさもサンプル数も画面と同じ )
+//   使う設定になったとき、または ClearDrawScreenZBuffer で、初めて作る。形式は D32_FLOAT
+// ------------------------------------------------------------------------------------------------
+static Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> g_pHeapDSV; // 0 番：裏画面、1 + ScreenRtvIndex 番：MakeScreen の画面
+static Microsoft::WRL::ComPtr<ID3D12Resource> g_pBackDepth;
+static UINT g_DsvDescriptorSize = 0;
+
+static bool EnsureDsvHeap()
+{
+	if (g_pHeapDSV) return true;
+	D3D12_DESCRIPTOR_HEAP_DESC desc = {};
+	desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+	desc.NumDescriptors = MaxScreenCount + 1;
+	desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+	if (FAILED(g_pDevice->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&g_pHeapDSV)))) return false;
+	g_DsvDescriptorSize = g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+	return true;
+}
+
+static D3D12_CPU_DESCRIPTOR_HANDLE DsvHandleAt(UINT Slot)
+{
+	D3D12_CPU_DESCRIPTOR_HANDLE handle = g_pHeapDSV->GetCPUDescriptorHandleForHeapStart();
+	handle.ptr += (SIZE_T)g_DsvDescriptorSize * Slot;
+	return handle;
+}
+
+bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pDsv)
+{
+	Microsoft::WRL::ComPtr<ID3D12Resource>* pDepth = nullptr;
+	UINT slot = 0;
+	int width = 0, height = 0, samples = 1;
+	if (Screen == DX_SCREEN_BACK)
+	{
+		pDepth = &g_pBackDepth;
+		width = g_WindowWidth;
+		height = g_WindowHeight;
+	}
+	else
+	{
+		GraphicHandleData* pScreen = GraphicImage_Find(Screen);
+		if (pScreen == nullptr || !pScreen->IsScreen || !pScreen->Texture) return false;
+		pDepth = &pScreen->DepthTexture;
+		slot = 1 + pScreen->ScreenRtvIndex;
+		width = pScreen->Width;
+		height = pScreen->Height;
+		samples = pScreen->Samples >= 2 ? pScreen->Samples : 1;
+	}
+
+	if (!(*pDepth))
+	{
+		if (!Create) return false;
+		if (!EnsureDsvHeap()) return false;
+
+		DrawSettingZBuffer zSetting;
+		DrawSetting_GetZBuffer(&zSetting);
+
+		D3D12_HEAP_PROPERTIES heapProps = {};
+		heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
+		D3D12_RESOURCE_DESC resDesc = {};
+		resDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+		resDesc.Width = (UINT64)width;
+		resDesc.Height = (UINT)height;
+		resDesc.DepthOrArraySize = 1;
+		resDesc.MipLevels = 1;
+		resDesc.Format = Screen_DepthFormat;
+		resDesc.SampleDesc.Count = (UINT)samples;
+		resDesc.SampleDesc.Quality = 0;
+		resDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+		resDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+		D3D12_CLEAR_VALUE clearValue = {};
+		clearValue.Format = Screen_DepthFormat;
+		clearValue.DepthStencil.Depth = zSetting.ReversedZ ? 0.0f : 1.0f;
+		clearValue.DepthStencil.Stencil = 0;
+		if (FAILED(g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &resDesc,
+			D3D12_RESOURCE_STATE_DEPTH_WRITE, &clearValue, IID_PPV_ARGS(pDepth->GetAddressOf())))) return false;
+		(*pDepth)->SetName(Screen == DX_SCREEN_BACK ? L"DepthBuffer_Back" : L"DepthBuffer_Screen");
+
+		D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
+		dsvDesc.Format = Screen_DepthFormat;
+		dsvDesc.ViewDimension = samples > 1 ? D3D12_DSV_DIMENSION_TEXTURE2DMS : D3D12_DSV_DIMENSION_TEXTURE2D;
+		dsvDesc.Flags = D3D12_DSV_FLAG_NONE;
+		g_pDevice->CreateDepthStencilView(pDepth->Get(), &dsvDesc, DsvHandleAt(slot));
+	}
+
+	if (!EnsureDsvHeap()) return false;
+	*pDsv = DsvHandleAt(slot);
+	return true;
+}
+
+int Screen_ClearDepth(int Screen, bool Create)
+{
+	D3D12_CPU_DESCRIPTOR_HANDLE dsv = {};
+	if (!Screen_GetDepthDSV(Screen, Create, &dsv)) return Create ? -1 : 0;
+
+	DrawSettingZBuffer zSetting;
+	DrawSetting_GetZBuffer(&zSetting);
+	g_pCmdList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, zSetting.ReversedZ ? 0.0f : 1.0f, 0, 0, nullptr);
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
 // 指定した描画先をクリアする(SetDrawScreenで指定している画面が対象)
 // ------------------------------------------------------------------------------------------------
 int ClearDrawScreen(void)
@@ -152,6 +254,9 @@ int ClearDrawScreen(void)
 	DrawSetting_GetBackgroundColor(&backgroundRed, &backgroundGreen, &backgroundBlue, nullptr);
 	const float clearColor[4] = { backgroundRed / 255.0f, backgroundGreen / 255.0f, backgroundBlue / 255.0f, 1.0f };
 	g_pCmdList->ClearRenderTargetView(targetRtvHandle, clearColor, 0, nullptr);
+
+	// 深度バッファもクリアする( 本家と同じ。Zバッファを使う設定なら、まだ無くても作る。使わない設定なら、作ってあるときだけ )
+	Screen_ClearDepth(drawScreen, DrawSetting_UseZBuffer());
 	// ClearRectが指定された場合の部分クリアは、後で対応予定
 
 	return 0;
@@ -354,30 +459,58 @@ void Screen_EndCommands(bool WasOpen)
 // 実際の描画先を、記録中のコマンドリストに設定し直す
 //   ( 別の画面に描いたあと、普段の描画に戻すために呼ぶ。描画先が設定されていなければ、何もしない )
 // ------------------------------------------------------------------------------------------------
+// 実際の描画先の RTV を取得する( 画像として使われたあとなら、描画先の状態へ戻す )。取得できなければ false
+static bool GetBoundTargetRtv(D3D12_CPU_DESCRIPTOR_HANDLE* pRtv)
+{
+	if (g_BoundTargetHandle == DX_SCREEN_BACK)
+	{
+		if (g_BackBufferState != D3D12_RESOURCE_STATE_RENDER_TARGET) return false; // まだ描画先になっていない
+		*pRtv = g_pHeapRTV->GetCPUDescriptorHandleForHeapStart();
+		pRtv->ptr += g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) * g_FrameIndex;
+		return true;
+	}
+
+	GraphicHandleData* pHandle = GraphicImage_Find(g_BoundTargetHandle);
+	if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->Texture) return false;
+	GraphicImage_TransitionScreenToRenderTarget(g_BoundTargetHandle); // 画像として使われたあとなら、描画先の状態へ戻す
+	*pRtv = pHandle->ScreenRtvHandle;
+	return true;
+}
+
 void Screen_RestoreBoundTarget()
 {
 	if (!g_CmdListOpen) return;
 
 	D3D12_CPU_DESCRIPTOR_HANDLE rtv = {};
-	if (g_BoundTargetHandle == DX_SCREEN_BACK)
-	{
-		if (g_BackBufferState != D3D12_RESOURCE_STATE_RENDER_TARGET) return; // まだ描画先になっていない
-		rtv = g_pHeapRTV->GetCPUDescriptorHandleForHeapStart();
-		rtv.ptr += g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) * g_FrameIndex;
-	}
-	else
-	{
-		GraphicHandleData* pHandle = GraphicImage_Find(g_BoundTargetHandle);
-		if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->Texture) return;
-		GraphicImage_TransitionScreenToRenderTarget(g_BoundTargetHandle); // 画像として使われたあとなら、描画先の状態へ戻す
-		rtv = pHandle->ScreenRtvHandle;
-	}
+	if (!GetBoundTargetRtv(&rtv)) return;
 
 	g_pCmdList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
 	D3D12_VIEWPORT viewport = { 0.0f, 0.0f, (float)g_CurrentTargetWidth, (float)g_CurrentTargetHeight, 0.0f, 1.0f };
 	D3D12_RECT scissorRect = Screen_MakeScissorRect(g_CurrentTargetWidth, g_CurrentTargetHeight);
 	g_pCmdList->RSSetViewports(1, &viewport);
 	g_pCmdList->RSSetScissorRects(1, &scissorRect);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 実際の描画先に、深度バッファも一緒に束ねる( ビューポートとシザーは、そのまま )
+// ------------------------------------------------------------------------------------------------
+bool Screen_BindTargetWithDepth()
+{
+	if (!g_CmdListOpen) return false;
+
+	D3D12_CPU_DESCRIPTOR_HANDLE rtv = {};
+	if (!GetBoundTargetRtv(&rtv)) return false;
+
+	D3D12_CPU_DESCRIPTOR_HANDLE dsv = {};
+	if (!Screen_GetDepthDSV(g_BoundTargetHandle, false, &dsv))
+	{
+		// まだ無いので、作ってクリアする( 作ったばかりの深度バッファは、中身が決まっていない )
+		if (Screen_ClearDepth(g_BoundTargetHandle, true) != 0) return false;
+		if (!Screen_GetDepthDSV(g_BoundTargetHandle, false, &dsv)) return false;
+	}
+
+	g_pCmdList->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
+	return true;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -654,3 +787,5 @@ int BltDrawValidGraph(int TargetDrawValidGrHandle, int x1, int y1, int x2, int y
 
 	return CopyScreenToGraph(info, TargetDrawValidGrHandle, x1, y1, x2, y2, DestX, DestY, DestGrHandle);
 }
+
+

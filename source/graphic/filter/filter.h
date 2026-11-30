@@ -93,10 +93,10 @@
 
 // 明るさクリップ( DX_GRAPH_FILTER_BRIGHT_CLIP )の、比較の種類( 本家の値 )
 #ifndef DX_CMP_LESS
-#define DX_CMP_LESS    (2) // 基準より小さい部分
+#define DX_CMP_LESS    2 // 基準より小さい部分
 #endif
 #ifndef DX_CMP_GREATER
-#define DX_CMP_GREATER (5) // 基準より大きい部分
+#define DX_CMP_GREATER 5 // 基準より大きい部分
 #endif
 
 // 画像にフィルター処理を行う( 戻り値 0:成功 -1:失敗 )
@@ -115,3 +115,4 @@ int GraphBlendRectBlt2(int SrcGrHandle, int BlendGrHandle, int DestGrHandle, int
 int SetGraphFilterBltBlendMode(int BlendMode);
 // GraphBlend で、元画像とブレンド画像の大きさが違うときの拡大縮小( TRUE:バイリニア( 既定 ) FALSE:ネアレスト )
 int SetGraphBlendScalingFilterMode(int IsBilinearFilter);
+

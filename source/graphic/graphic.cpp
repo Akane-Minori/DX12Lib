@@ -4,6 +4,7 @@
 #include "filter/filter_internal.h"
 #include "text/text_internal.h"
 #include "screen/screen_internal.h"
+#include "draw_setting/draw_setting_internal.h"
 
 #include "../system/system_internal.h"
 #include "../system/system.h"
@@ -58,7 +59,57 @@ UINT Graphic_FormatBytesPerPixel(ScreenFormat Format)
 
 
 BatchKind g_BatchKind = BatchKind::None;
-bool g_BatchUseAlpha = false;
+int g_BatchBlend = RenderBlend_None;
+int g_BatchAlphaTest = 0;
+
+void Graphic_SetAlphaTestConstants(UINT RootIndex, int Key)
+{
+	const UINT values[2] = { (UINT)(Key >> 8), (UINT)(Key & 255) };
+	g_pCmdList->SetGraphicsRoot32BitConstants(RootIndex, 2, values, 0);
+}
+
+// ------------------------------------------------------------------------------------------------
+// ブレンドの種類に対応する、出力先のブレンド設定( 本家の g_DefaultBlendDescArray と同じ。ALPHA のα側だけ今までのまま )
+// ------------------------------------------------------------------------------------------------
+D3D12_RENDER_TARGET_BLEND_DESC Graphic_MakeBlendDesc(int Blend)
+{
+	D3D12_RENDER_TARGET_BLEND_DESC d = {};
+	d.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+	d.BlendOp = D3D12_BLEND_OP_ADD;
+	d.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+	switch (Blend)
+	{
+	case RenderBlend_Alpha:
+		d.BlendEnable = TRUE;
+		d.SrcBlend = D3D12_BLEND_SRC_ALPHA;      d.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+		d.SrcBlendAlpha = D3D12_BLEND_ONE;       d.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+		break;
+	case RenderBlend_Add:
+		d.BlendEnable = TRUE;
+		d.SrcBlend = D3D12_BLEND_SRC_ALPHA;      d.DestBlend = D3D12_BLEND_ONE;
+		d.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA; d.DestBlendAlpha = D3D12_BLEND_ONE;
+		break;
+	case RenderBlend_Sub:
+		// 本家は DX_BLENDMODE_SUB を、描画準備で DX_BLENDMODE_SUB1( REV_SUBTRACT )に置き換える
+		d.BlendEnable = TRUE;
+		d.SrcBlend = D3D12_BLEND_SRC_ALPHA;      d.DestBlend = D3D12_BLEND_ONE;       d.BlendOp = D3D12_BLEND_OP_REV_SUBTRACT;
+		d.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA; d.DestBlendAlpha = D3D12_BLEND_ONE;  d.BlendOpAlpha = D3D12_BLEND_OP_REV_SUBTRACT;
+		break;
+	case RenderBlend_Mul:
+		d.BlendEnable = TRUE;
+		d.SrcBlend = D3D12_BLEND_ZERO;           d.DestBlend = D3D12_BLEND_SRC_COLOR;
+		d.SrcBlendAlpha = D3D12_BLEND_ZERO;      d.DestBlendAlpha = D3D12_BLEND_SRC_ALPHA;
+		break;
+	case RenderBlend_DestColor:
+		d.BlendEnable = TRUE;
+		d.SrcBlend = D3D12_BLEND_ZERO;           d.DestBlend = D3D12_BLEND_ONE;
+		d.SrcBlendAlpha = D3D12_BLEND_ZERO;      d.DestBlendAlpha = D3D12_BLEND_ONE;
+		break;
+	default:
+		break;  // RenderBlend_None：ブレンドしない
+	}
+	return d;
+}
 D3D12_GPU_DESCRIPTOR_HANDLE g_BatchImageSrv = {};
 D3D12_GPU_DESCRIPTOR_HANDLE g_BatchBlendSrv = {};
 UINT g_BatchImageVertexCount = 6;
@@ -298,10 +349,18 @@ void FlushCurrentBatch()
 			vbv.StrideInBytes = sizeof(ColorVertex2D);
 
 			g_pCmdList->SetGraphicsRootSignature(g_pDrawRootSignature.Get());
-			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(false, g_BatchUseAlpha, g_CurrentTargetFormat, g_CurrentTargetSamples));
+			// Zバッファを使う設定なら、深度バッファも描画先に束ねる( 描き終わったら、深度なしに戻す )
+			DrawSettingZBuffer zSetting;
+			DrawSetting_GetZBuffer(&zSetting);
+			const unsigned long long zKey = DrawSetting_GetZKey2D();
+			const bool useDepth = zKey != 0 && Screen_BindTargetWithDepth();
+			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(false, g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0));
+			Graphic_SetAlphaTestConstants(0, g_BatchAlphaTest);
+			g_pCmdList->SetGraphicsRoot32BitConstants(1, 1, &zSetting.DrawZ, 0);
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
 			g_pCmdList->DrawInstanced(count, 1, 0, 0);
+			if (useDepth) Screen_RestoreBoundTarget();
 			g_TriangleVBUsed += count;
 			g_TriangleVertices.clear();
 		}
@@ -331,10 +390,18 @@ void FlushCurrentBatch()
 			vbv.StrideInBytes = sizeof(ColorVertex2D);
 
 			g_pCmdList->SetGraphicsRootSignature(g_pDrawRootSignature.Get());
-			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(true, g_BatchUseAlpha, g_CurrentTargetFormat, g_CurrentTargetSamples));
+			// Zバッファを使う設定なら、深度バッファも描画先に束ねる( 描き終わったら、深度なしに戻す )
+			DrawSettingZBuffer zSetting;
+			DrawSetting_GetZBuffer(&zSetting);
+			const unsigned long long zKey = DrawSetting_GetZKey2D();
+			const bool useDepth = zKey != 0 && Screen_BindTargetWithDepth();
+			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(true, g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0));
+			Graphic_SetAlphaTestConstants(0, g_BatchAlphaTest);
+			g_pCmdList->SetGraphicsRoot32BitConstants(1, 1, &zSetting.DrawZ, 0);
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
 			g_pCmdList->DrawInstanced(count, 1, 0, 0);
+			if (useDepth) Screen_RestoreBoundTarget();
 			g_LineVBUsed += count;
 			g_LineVertices.clear();
 		}
@@ -364,12 +431,13 @@ void FlushCurrentBatch()
 			vbv.StrideInBytes = sizeof(ImageInstanceData);
 
 			g_pCmdList->SetGraphicsRootSignature(g_pImageRootSignature.Get());
-			g_pCmdList->SetPipelineState(GraphicImage_GetPSO(g_BatchUseAlpha, g_CurrentTargetFormat, g_CurrentTargetSamples));
+			g_pCmdList->SetPipelineState(GraphicImage_GetPSO(g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples));
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
 
 			float screenSize[2] = { (float)g_CurrentTargetWidth, (float)g_CurrentTargetHeight };
 			g_pCmdList->SetGraphicsRoot32BitConstants(0, 2, screenSize, 0);
+			Graphic_SetAlphaTestConstants(3, g_BatchAlphaTest);
 
 			ID3D12DescriptorHeap* heaps[] = { GraphicImage_GetSrvHeap() };
 			g_pCmdList->SetDescriptorHeaps(1, heaps);
@@ -388,3 +456,5 @@ void FlushCurrentBatch()
 
 	g_BatchKind = BatchKind::None;
 }
+
+

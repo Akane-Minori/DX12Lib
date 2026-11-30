@@ -58,7 +58,24 @@ UINT Graphic_FormatBytesPerPixel(ScreenFormat Format);
 // 今溜めているバッチの種類(異なる種類の描画に切り替わる瞬間にそれまでの分を発行する)
 enum class BatchKind { None, Triangle, Line, Image };
 extern BatchKind g_BatchKind;
-extern bool g_BatchUseAlpha;
+// 実際に使うブレンドの種類( パイプラインの番号。DrawSetting_GetRenderBlend が決める )
+enum RenderBlend
+{
+	RenderBlend_None = 0,   // ブレンドしない
+	RenderBlend_Alpha,      // DX_BLENDMODE_ALPHA
+	RenderBlend_Add,        // DX_BLENDMODE_ADD
+	RenderBlend_Sub,        // DX_BLENDMODE_SUB
+	RenderBlend_Mul,        // DX_BLENDMODE_MUL
+	RenderBlend_DestColor,  // DX_BLENDMODE_DESTCOLOR( 色は更新されない )
+	RenderBlend_Count
+};
+// ブレンドの種類に対応する、出力先のブレンド設定を作る( 本家の D3D11 の表と同じ。範囲外は RenderBlend_None )
+D3D12_RENDER_TARGET_BLEND_DESC Graphic_MakeBlendDesc(int Blend);
+extern int g_BatchBlend;
+// 溜めている描画のアルファテスト( 0：なし、それ以外：( モード << 8 ) | 値 )
+extern int g_BatchAlphaTest;
+// アルファテストの状態を、ルート定数( 2個：モード、値 )として、ピクセルシェーダーに渡す
+void Graphic_SetAlphaTestConstants(UINT RootIndex, int Key);
 extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchImageSrv;
 extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchBlendSrv; // 画像バッチのブレンド画像の SRV( ブレンド画像を使わないときは、g_BatchImageSrv と同じ )
 extern UINT g_BatchImageVertexCount; // 画像バッチの、1枚あたりの頂点数( 通常は 6。自由変形の格子では 6 の倍数 )
@@ -83,4 +100,5 @@ extern unsigned int g_GraphicFrameSerial;
 
 // スクリーン座標→NDC座標変換(現在の描画先のサイズを基準にする、共通処理)
 void Graphic_ScreenToNDC(float x, float y, float& ndcX, float& ndcY);
+
 

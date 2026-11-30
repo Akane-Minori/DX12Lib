@@ -5,6 +5,28 @@
 int DrawSetting_GetBlendMode();
 // 現在のブレンドパラメータ(0~255)を取得する(内部専用)
 int DrawSetting_GetBlendParam();
+// 実際に使うブレンドの種類( RenderBlend_* )を決める( 内部専用 )。SrcHasAlpha：描く元にαがある( 画像の TransFlag など )
+int DrawSetting_GetRenderBlend(bool SrcHasAlpha);
+// 頂点のα値( 0〜1 )を取得する( 内部専用 )。NOBLEND 以外は BlendParam / 255、NOBLEND は 1
+float DrawSetting_GetBlendAlpha();
+// アルファテストの状態を取得する( 内部専用 )。0：テストしない、それ以外：( モード << 8 ) | 値
+int DrawSetting_GetAlphaTestKey();
+
+// Zバッファの設定( 内部専用 )
+struct DrawSettingZBuffer
+{
+	int Enable2D, Write2D, CmpType2D, Bias2D;
+	int Enable3D, Write3D, CmpType3D, Bias3D;
+	float DrawZ;
+	int ReversedZ;
+};
+void DrawSetting_GetZBuffer(DrawSettingZBuffer* Setting);
+// Zバッファを使う設定になっているか( 有効か書き込みが、2D か 3D のどちらかで TRUE )。深度バッファを作るかの判断に使う
+bool DrawSetting_UseZBuffer();
+// 2D描画のZバッファの状態を、1 つの値にまとめる( 0：使わない。有効が FALSE のときも 0 )。PSO を選ぶのに使う
+unsigned long long DrawSetting_GetZKey2D();
+// まとめた値を戻す( 比較モードが範囲外なら LESSEQUAL )
+void DrawSetting_DecodeZKey(unsigned long long Key, bool* Write, int* CmpType, int* Bias);
 
 // 背景色を取得する(内部専用、ClearDrawScreen から呼ぶ。不要な値には nullptr を渡せる)
 void DrawSetting_GetBackgroundColor(int* Red, int* Green, int* Blue, int* Alpha);
@@ -34,4 +56,6 @@ bool DrawSetting_GetBlendGraph(BlendGraphSetting* Setting);
 // 設定を、そのまま入れ替える( DrawBlendGraph が、描いたあとに元へ戻すために使う )
 void DrawSetting_GetBlendGraphRaw(BlendGraphSetting* Setting);
 void DrawSetting_SetBlendGraphRaw(const BlendGraphSetting& Setting);
+
+
 

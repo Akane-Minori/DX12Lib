@@ -8,6 +8,14 @@
 
 static int g_BlendMode = DX_BLENDMODE_NOBLEND;
 static int g_BlendParam = 0;
+static int g_AlphaTestMode = -1;   // SetDrawAlphaTest の TestMode( -1：テストしない )
+static int g_AlphaTestParam = 0;   // SetDrawAlphaTest の TestParam( 0〜255 )
+
+// Zバッファの設定( 2D と 3D は別々に持つ。値は、渡されたまま持つ )
+static int g_ZEnable2D = FALSE, g_ZWrite2D = FALSE, g_ZCmpType2D = DX_CMP_LESSEQUAL, g_ZBias2D = 0;
+static int g_ZEnable3D = FALSE, g_ZWrite3D = FALSE, g_ZCmpType3D = DX_CMP_LESSEQUAL, g_ZBias3D = 0;
+static float g_DrawZ = 0.2f;
+static int g_ReversedZ = FALSE;
 
 // 明るさ( 既定は 255 )
 static int g_BrightRed = 255;
@@ -40,9 +48,152 @@ static int ClampInt(int Value, int Min, int Max)
 // ------------------------------------------------------------------------------------------------
 int SetDrawBlendMode(int BlendMode, int BlendParam)
 {
+	// 本家と同じ：モードの範囲は確かめない。BlendParam は 0〜255 に丸める
 	g_BlendMode = BlendMode;
-	g_BlendParam = BlendParam;
+	g_BlendParam = ClampInt(BlendParam, 0, 255);
 	return 0;
+}
+
+// 描画時のアルファテストを設定する( 本家と同じ：前と同じ値なら何もしない。モードは確かめずに保存、TestParam は 0〜255 に丸める )
+int SetDrawAlphaTest(int TestMode, int TestParam)
+{
+	if (g_AlphaTestMode == TestMode && g_AlphaTestParam == TestParam) return 0;
+	g_AlphaTestMode = TestMode;
+	g_AlphaTestParam = ClampInt(TestParam, 0, 255);
+	return 0;
+}
+
+// 描画時のアルファテストの設定を取得する( NULL の引数は飛ばす )
+int GetDrawAlphaTest(int* TestMode, int* TestParam)
+{
+	if (TestMode != nullptr) *TestMode = g_AlphaTestMode;
+	if (TestParam != nullptr) *TestParam = g_AlphaTestParam;
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Zバッファの設定( 本家と同じ：前と同じ値なら何もしない。変えるときは、溜まっている描画を先に出す )
+// ------------------------------------------------------------------------------------------------
+int SetUseZBufferFlag(int Flag)
+{
+	if (g_ZEnable2D == Flag && g_ZEnable3D == Flag) return 0;
+	FlushCurrentBatch();
+	g_ZEnable2D = Flag;
+	g_ZEnable3D = Flag;
+	return 0;
+}
+
+int SetWriteZBufferFlag(int Flag)
+{
+	if (g_ZWrite2D == Flag && g_ZWrite3D == Flag) return 0;
+	FlushCurrentBatch();
+	g_ZWrite2D = Flag;
+	g_ZWrite3D = Flag;
+	return 0;
+}
+
+int SetZBufferCmpType(int CmpType)
+{
+	if (g_ZCmpType2D == CmpType && g_ZCmpType3D == CmpType) return 0;
+	FlushCurrentBatch();
+	g_ZCmpType2D = CmpType;
+	g_ZCmpType3D = CmpType;
+	return 0;
+}
+
+int SetZBias(int Bias)
+{
+	if (g_ZBias2D == Bias && g_ZBias3D == Bias) return 0;
+	FlushCurrentBatch();
+	g_ZBias2D = Bias;
+	g_ZBias3D = Bias;
+	return 0;
+}
+
+int SetUseZBuffer3D(int Flag)
+{
+	if (g_ZEnable3D == Flag) return 0;
+	FlushCurrentBatch();
+	g_ZEnable3D = Flag;
+	return 0;
+}
+
+int SetWriteZBuffer3D(int Flag)
+{
+	if (g_ZWrite3D == Flag) return 0;
+	FlushCurrentBatch();
+	g_ZWrite3D = Flag;
+	return 0;
+}
+
+int SetZBufferCmpType3D(int CmpType)
+{
+	if (g_ZCmpType3D == CmpType) return 0;
+	FlushCurrentBatch();
+	g_ZCmpType3D = CmpType;
+	return 0;
+}
+
+int SetZBias3D(int Bias)
+{
+	if (g_ZBias3D == Bias) return 0;
+	FlushCurrentBatch();
+	g_ZBias3D = Bias;
+	return 0;
+}
+
+// 2D描画のZ値( 本家と同じ：確かめずに保存する )
+int SetDrawZ(float Z)
+{
+	// 本家と同じ：確かめずに保存する。変えるときは、溜めている描画を、今の Z 値のまま先に出す
+	if (g_DrawZ != Z)
+	{
+		FlushCurrentBatch();
+		g_DrawZ = Z;
+	}
+	return 0;
+}
+
+// リバースZ( 初期化前のみ有効 )。本家は、初期化のときに、比較モードの既定値を、この設定で決める
+int SetUseReversedZ(int Flag)
+{
+	if (g_pDevice != nullptr) return -1;
+	g_ReversedZ = Flag;
+	g_ZCmpType2D = Flag ? DX_CMP_GREATEREQUAL : DX_CMP_LESSEQUAL;
+	g_ZCmpType3D = g_ZCmpType2D;
+	return 0;
+}
+
+void DrawSetting_GetZBuffer(DrawSettingZBuffer* Setting)
+{
+	Setting->Enable2D = g_ZEnable2D;  Setting->Write2D = g_ZWrite2D;
+	Setting->CmpType2D = g_ZCmpType2D; Setting->Bias2D = g_ZBias2D;
+	Setting->Enable3D = g_ZEnable3D;  Setting->Write3D = g_ZWrite3D;
+	Setting->CmpType3D = g_ZCmpType3D; Setting->Bias3D = g_ZBias3D;
+	Setting->DrawZ = g_DrawZ;
+	Setting->ReversedZ = g_ReversedZ;
+}
+
+// 2D描画のZバッファの状態を、1 つの値にまとめる( 0：使わない )
+// 本家と同じ：有効が FALSE なら、書き込みも比較もしない( 書き込みが TRUE でも、書かない )
+// bit0：有効、bit1：書き込み、bit2〜5：比較モード、bit8〜39：バイアス
+unsigned long long DrawSetting_GetZKey2D()
+{
+	if (!g_ZEnable2D) return 0;
+	return 1ULL | (g_ZWrite2D ? 2ULL : 0ULL) | ((unsigned long long)(g_ZCmpType2D & 15) << 2) | ((unsigned long long)(unsigned int)g_ZBias2D << 8);
+}
+
+void DrawSetting_DecodeZKey(unsigned long long Key, bool* Write, int* CmpType, int* Bias)
+{
+	*Write = (Key & 2ULL) != 0;
+	const int cmp = (int)((Key >> 2) & 15ULL);
+	*CmpType = (cmp >= 1 && cmp <= 8) ? cmp : DX_CMP_LESSEQUAL; // 範囲外は、LESSEQUAL とみなす
+	*Bias = (int)(unsigned int)((Key >> 8) & 0xFFFFFFFFULL);
+}
+
+bool DrawSetting_UseZBuffer()
+{
+	return g_ZEnable2D || g_ZWrite2D || g_ZEnable3D || g_ZWrite3D;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -122,6 +273,35 @@ unsigned int GetColor(int Red, int Green, int Blue)
 // ------------------------------------------------------------------------------------------------
 int DrawSetting_GetBlendMode() { return g_BlendMode; }
 int DrawSetting_GetBlendParam() { return g_BlendParam; }
+
+// 実際に使うブレンドの種類を決める( 本家の描画準備と同じ：NOBLEND は、描く元にαがあるときだけ ALPHA にする。対応していないモードはブレンドしない )
+int DrawSetting_GetRenderBlend(bool SrcHasAlpha)
+{
+	switch (g_BlendMode)
+	{
+	case DX_BLENDMODE_ALPHA:     return RenderBlend_Alpha;
+	case DX_BLENDMODE_ADD:       return RenderBlend_Add;
+	case DX_BLENDMODE_SUB:       return RenderBlend_Sub;
+	case DX_BLENDMODE_MUL:       return RenderBlend_Mul;
+	case DX_BLENDMODE_DESTCOLOR: return RenderBlend_DestColor;
+	case DX_BLENDMODE_NOBLEND:   return SrcHasAlpha ? RenderBlend_Alpha : RenderBlend_None;
+	}
+	return RenderBlend_None;
+}
+
+// 頂点のα値( 0〜1 )。本家の GetDiffuseColor と同じ：NOBLEND 以外は BlendParam、NOBLEND は 1
+float DrawSetting_GetBlendAlpha()
+{
+	return g_BlendMode != DX_BLENDMODE_NOBLEND ? g_BlendParam / 255.0f : 1.0f;
+}
+
+// アルファテストの状態( バッチの区切りと、シェーダーへの受け渡しに使う )。0：テストしない、それ以外：( モード << 8 ) | 値
+// モードが DX_CMP_NEVER〜DX_CMP_ALWAYS の範囲外のときは、テストしない
+int DrawSetting_GetAlphaTestKey()
+{
+	if (g_AlphaTestMode < DX_CMP_NEVER || g_AlphaTestMode > DX_CMP_ALWAYS) return 0;
+	return (g_AlphaTestMode << 8) | g_AlphaTestParam;
+}
 
 void DrawSetting_GetBackgroundColor(int* Red, int* Green, int* Blue, int* Alpha)
 {
@@ -220,3 +400,5 @@ bool DrawSetting_GetBlendGraph(BlendGraphSetting* Setting)
 
 void DrawSetting_GetBlendGraphRaw(BlendGraphSetting* Setting) { *Setting = g_BlendGraph; }
 void DrawSetting_SetBlendGraphRaw(const BlendGraphSetting& Setting) { g_BlendGraph = Setting; }
+
+

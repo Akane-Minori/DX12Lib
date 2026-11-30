@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 
 static const char* TEST_WAV = "main4_test.wav";
@@ -112,6 +113,34 @@ static void CheckVolumePan()
 
 	Check("sound volume", "SetVolumeSoundMem( invalid handle )", SetVolumeSoundMem(8000, -1), -1);
 	Check("sound pan", "GetPanSoundMem( invalid handle )", GetPanSoundMem(-1), -1);
+	DeleteSoundMem(h);
+}
+
+
+// 1b. 音量の計算式（SetUseOldVolumeCalcFlag：新式は係数 50、旧式は係数 10）
+static void CheckOldVolumeCalc()
+{
+	const int h = NewSound();
+	if (h == -1) { Check("sound load", "LoadSoundMem( valid handle = 1 )", 0, 1); return; }
+
+	ChangeVolumeSoundMem(128, h);
+	Check("sound oldvol", "new formula: Change 128 -> Get", GetVolumeSoundMem(h), 8504);
+	ChangePanSoundMem(128, h);
+	Check("sound oldvol", "new formula: ChangePan 128 -> Get", GetPanSoundMem(h), 1513);
+
+	Check("sound oldvol", "SetUseOldVolumeCalcFlag( TRUE ) return", SetUseOldVolumeCalcFlag(TRUE), 0);
+	ChangeVolumeSoundMem(128, h);
+	Check("sound oldvol", "old formula: Change 128 -> Get", GetVolumeSoundMem(h), 9701);
+	Check("sound oldvol", "old formula: Change 128 -> Get2", GetVolumeSoundMem2(h), 128);
+	ChangePanSoundMem(128, h);
+	Check("sound oldvol", "old formula: ChangePan 128 -> Get", GetPanSoundMem(h), 302);
+	ChangePanSoundMem(-128, h);
+	Check("sound oldvol", "old formula: ChangePan -128 -> Get", GetPanSoundMem(h), -302);
+
+	Check("sound oldvol", "SetUseOldVolumeCalcFlag( FALSE ) return", SetUseOldVolumeCalcFlag(FALSE), 0);
+	ChangeVolumeSoundMem(128, h);
+	Check("sound oldvol", "back to new formula: Change 128 -> Get", GetVolumeSoundMem(h), 8504);
+	Check("sound oldvol", "back to new formula: Change 128 -> Get2", GetVolumeSoundMem2(h), 128);
 	DeleteSoundMem(h);
 }
 
@@ -389,6 +418,321 @@ static void CheckLoadApi()
 }
 
 
+// ストリーム再生の確認（ファイルを順に読んで再生する）
+static void CheckStreamApi()
+{
+	// AddSoundData と AddStreamSoundMemToFile
+	int h = AddSoundData();
+	Check("sound stream", "AddSoundData( valid handle = 1 )", h != -1 ? 1 : 0, 1);
+	Check("sound stream", "AddStreamSoundMemToFile( 1st ) return", AddStreamSoundMemToFile(TEST_WAV, 0, h, 0), 0);
+	Check("sound stream", "GetSoundTotalSample after 1 file", GetSoundTotalSample(h), TEST_FRAMES);
+	Check("sound stream", "AddStreamSoundMemToFile( 2nd ) return", AddStreamSoundMemToFile(TEST_WAV, -1, h, 0), 0);
+	Check("sound stream", "GetSoundTotalSample after 2 files", GetSoundTotalSample(h), TEST_FRAMES * 2);
+	Check("sound stream", "AddStreamSoundMemToFile( not found )", AddStreamSoundMemToFile("main4_not_found.wav", 0, h, 0), -1);
+	Check("sound stream", "AddStreamSoundMemToFile( invalid handle )", AddStreamSoundMemToFile(TEST_WAV, 0, -1, 0), -1);
+	Check("sound stream", "SetupStreamSoundMem return", SetupStreamSoundMem(h), 0);
+
+	// 普通に読みこんだハンドルには足せない
+	const int normal = LoadSoundMem(TEST_WAV, 1);
+	Check("sound stream", "AddStreamSoundMemToFile( normal handle )", AddStreamSoundMemToFile(TEST_WAV, 0, normal, 0), -1);
+	DeleteSoundMem(normal);
+
+	// 再生・確認・停止
+	Check("sound stream", "CheckStreamSoundMem( default )", CheckStreamSoundMem(h), 0);
+	Check("sound stream", "GetStreamSoundCurrentPosition( default )", GetStreamSoundCurrentPosition(h), 0);
+	Check("sound stream", "PlayStreamSoundMem( loop ) return", PlayStreamSoundMem(h, DX_PLAYTYPE_LOOP), 0);
+	Check("sound stream", "CheckStreamSoundMem after Play", CheckStreamSoundMem(h), 1);
+	Check("sound stream", "CheckSoundMem after Play ( same )", CheckSoundMem(h), 1);
+	Check("sound stream", "PlayStreamSoundMem( playing, no top ) return", PlayStreamSoundMem(h, DX_PLAYTYPE_LOOP, FALSE), -1);
+	Check("sound stream", "StopStreamSoundMem( next loop end ) return", StopStreamSoundMem(h, TRUE), 0);
+	Check("sound stream", "CheckStreamSoundMem after next loop end", CheckStreamSoundMem(h), 1);
+	Check("sound stream", "StopStreamSoundMem return", StopStreamSoundMem(h, FALSE), 0);
+	Check("sound stream", "CheckStreamSoundMem after Stop", CheckStreamSoundMem(h), 0);
+	Check("sound stream", "PlaySoundMem( stream handle ) return", PlaySoundMem(h, DX_PLAYTYPE_BACK), 0);
+	Check("sound stream", "CheckSoundMem after PlaySoundMem", CheckSoundMem(h), 1);
+	Check("sound stream", "StopSoundMem( stream handle ) return", StopSoundMem(h, FALSE), 0);
+	Check("sound stream", "CheckSoundMem after StopSoundMem", CheckSoundMem(h), 0);
+	Check("sound stream", "ProcessStreamSoundMem return", ProcessStreamSoundMem(h), 0);
+	Check("sound stream", "ProcessStreamSoundMemAll return", ProcessStreamSoundMemAll(), 0);
+	Check("sound stream", "DuplicateSoundMem( stream handle )", DuplicateSoundMem(h, 1), -1);
+	DeleteSoundMem(h);
+
+	// 位置（ファイルが 1 つのハンドル）
+	h = AddSoundData();
+	AddStreamSoundMemToFile(TEST_WAV, 0, h, 0);
+	Check("sound stream", "SetStreamSoundCurrentPosition( 4000 ) return", SetStreamSoundCurrentPosition(4000, h), 0);
+	Check("sound stream", "GetStreamSoundCurrentPosition ( byte )", GetStreamSoundCurrentPosition(h), 4000);
+	Check("sound stream", "GetSoundCurrentPosition ( same )", GetSoundCurrentPosition(h), 4000);
+	Check("sound stream", "SetStreamSoundCurrentTime( 500 ) return", SetStreamSoundCurrentTime(500, h), 0);
+	Check("sound stream", "GetStreamSoundCurrentTime ( ms )", GetStreamSoundCurrentTime(h), 500);
+	Check("sound stream", "GetSoundCurrentTime ( same )", GetSoundCurrentTime(h), 500);
+	Check("sound stream", "SetStreamSoundCurrentPosition( over total ) return", SetStreamSoundCurrentPosition((long long)(TEST_FRAMES + 1) * TEST_BLOCK, h), -1);
+	Check("sound stream", "SetStreamSoundCurrentPosition( invalid handle )", SetStreamSoundCurrentPosition(0, -1), -1);
+	DeleteSoundMem(h);
+
+	// ファイルが 2 つのハンドルは、位置を設定できない（本家と同じ）
+	h = AddSoundData();
+	AddStreamSoundMemToFile(TEST_WAV, 0, h, 0);
+	AddStreamSoundMemToFile(TEST_WAV, -1, h, 0);
+	Check("sound stream", "SetStreamSoundCurrentPosition( 2 files ) return", SetStreamSoundCurrentPosition(4000, h), -1);
+	DeleteSoundMem(h);
+
+	// LoadSoundMem2
+	h = LoadSoundMem2(TEST_WAV, TEST_WAV);
+	Check("sound stream", "LoadSoundMem2( valid handle = 1 )", h != -1 ? 1 : 0, 1);
+	if (h != -1)
+	{
+		Check("sound stream", "LoadSoundMem2: total sample", GetSoundTotalSample(h), TEST_FRAMES * 2);
+		Check("sound stream", "LoadSoundMem2: PlayStreamSoundMem return", PlayStreamSoundMem(h, DX_PLAYTYPE_BACK), 0);
+		Check("sound stream", "LoadSoundMem2: CheckStreamSoundMem", CheckStreamSoundMem(h), 1);
+		StopStreamSoundMem(h, FALSE);
+		DeleteSoundMem(h);
+	}
+	Check("sound stream", "LoadSoundMem2( 1st not found )", LoadSoundMem2("main4_not_found.wav", TEST_WAV), -1);
+	Check("sound stream", "LoadSoundMem2( 2nd not found )", LoadSoundMem2(TEST_WAV, "main4_not_found.wav"), -1);
+
+	// 無効なハンドル
+	Check("sound stream", "CheckStreamSoundMem( invalid handle )", CheckStreamSoundMem(-1), -1);
+	Check("sound stream", "PlayStreamSoundMem( invalid handle )", PlayStreamSoundMem(-1), -1);
+	Check("sound stream", "StopStreamSoundMem( invalid handle )", StopStreamSoundMem(-1), -1);
+	Check("sound stream", "GetStreamSoundCurrentPosition( invalid handle )", GetStreamSoundCurrentPosition(-1), -1);
+	Check("sound stream", "GetStreamSoundCurrentTime( invalid handle )", GetStreamSoundCurrentTime(-1), -1);
+}
+
+
+// 10. 文字列の長さを渡す版（WithStrLen）
+//   ・長さ分だけが使われること（後ろに文字が続いていても、長さで切る）、長さが足りなければ失敗、NULL は -1
+static void CheckStrLenApi()
+{
+	const size_t len = std::strlen(TEST_WAV);
+	const std::string longer = std::string(TEST_WAV) + "XXXX";     // 後ろに余分な文字が続く
+
+	int h = LoadSoundMemBaseWithStrLen(longer.c_str(), len, 2);
+	Check("sound strlen", "LoadSoundMemBaseWithStrLen( cut by length )", h != -1 ? 1 : 0, 1);
+	if (h != -1)
+	{
+		Check("sound strlen", "LoadSoundMemBaseWithStrLen: total sample", GetSoundTotalSample(h), TEST_FRAMES);
+		DeleteSoundMem(h);
+	}
+	Check("sound strlen", "LoadSoundMemBaseWithStrLen( too short )", LoadSoundMemBaseWithStrLen(TEST_WAV, len - 1, 2), -1);
+	Check("sound strlen", "LoadSoundMemBaseWithStrLen( NULL )", LoadSoundMemBaseWithStrLen(nullptr, 0, 2), -1);
+
+	h = LoadSoundMemWithStrLen(longer.c_str(), len);
+	Check("sound strlen", "LoadSoundMemWithStrLen( valid handle = 1 )", h != -1 ? 1 : 0, 1);
+	if (h != -1) DeleteSoundMem(h);
+	Check("sound strlen", "LoadSoundMemWithStrLen( NULL )", LoadSoundMemWithStrLen(nullptr, 0), -1);
+
+	h = LoadSoundMemToBufNumSiteiWithStrLen(longer.c_str(), len, 4);
+	Check("sound strlen", "LoadSoundMemToBufNumSiteiWithStrLen( valid handle = 1 )", h != -1 ? 1 : 0, 1);
+	if (h != -1) DeleteSoundMem(h);
+	Check("sound strlen", "LoadSoundMemToBufNumSiteiWithStrLen( NULL )", LoadSoundMemToBufNumSiteiWithStrLen(nullptr, 0, 4), -1);
+
+	h = LoadBGMWithStrLen(longer.c_str(), len);
+	Check("sound strlen", "LoadBGMWithStrLen( valid handle = 1 )", h != -1 ? 1 : 0, 1);
+	if (h != -1) DeleteSoundMem(h);
+	Check("sound strlen", "LoadBGMWithStrLen( NULL )", LoadBGMWithStrLen(nullptr, 0), -1);
+
+	h = LoadSoundMem2WithStrLen(longer.c_str(), len, longer.c_str(), len);
+	Check("sound strlen", "LoadSoundMem2WithStrLen( valid handle = 1 )", h != -1 ? 1 : 0, 1);
+	if (h != -1)
+	{
+		Check("sound strlen", "LoadSoundMem2WithStrLen: total sample", GetSoundTotalSample(h), TEST_FRAMES * 2);
+		DeleteSoundMem(h);
+	}
+	Check("sound strlen", "LoadSoundMem2WithStrLen( 1st NULL )", LoadSoundMem2WithStrLen(nullptr, 0, TEST_WAV, len), -1);
+	Check("sound strlen", "LoadSoundMem2WithStrLen( 2nd NULL )", LoadSoundMem2WithStrLen(TEST_WAV, len, nullptr, 0), -1);
+
+	h = AddSoundData();
+	Check("sound strlen", "AddStreamSoundMemToFileWithStrLen return", AddStreamSoundMemToFileWithStrLen(longer.c_str(), len, 0, h, 0), 0);
+	Check("sound strlen", "AddStreamSoundMemToFileWithStrLen: total sample", GetSoundTotalSample(h), TEST_FRAMES);
+	Check("sound strlen", "AddStreamSoundMemToFileWithStrLen( NULL )", AddStreamSoundMemToFileWithStrLen(nullptr, 0, 0, h, 0), -1);
+	DeleteSoundMem(h);
+
+	Check("sound strlen", "PlaySoundFileWithStrLen return", PlaySoundFileWithStrLen(longer.c_str(), len, DX_PLAYTYPE_LOOP), 0);
+	Check("sound strlen", "CheckSoundFile after PlaySoundFileWithStrLen", CheckSoundFile(), 1);
+	StopSoundFile();
+	Check("sound strlen", "PlaySoundWithStrLen return", PlaySoundWithStrLen(longer.c_str(), len, DX_PLAYTYPE_LOOP), 0);
+	StopSoundFile();
+	Check("sound strlen", "PlaySoundDXWithStrLen return", PlaySoundDXWithStrLen(longer.c_str(), len, DX_PLAYTYPE_LOOP), 0);
+	StopSoundFile();
+	Check("sound strlen", "PlaySoundFileWithStrLen( too short )", PlaySoundFileWithStrLen(TEST_WAV, len - 1, DX_PLAYTYPE_LOOP), -1);
+	Check("sound strlen", "PlaySoundFileWithStrLen( NULL )", PlaySoundFileWithStrLen(nullptr, 0, DX_PLAYTYPE_LOOP), -1);
+	Check("sound strlen", "PlaySoundWithStrLen( NULL )", PlaySoundWithStrLen(nullptr, 0, DX_PLAYTYPE_LOOP), -1);
+	Check("sound strlen", "PlaySoundDXWithStrLen( NULL )", PlaySoundDXWithStrLen(nullptr, 0, DX_PLAYTYPE_LOOP), -1);
+}
+
+
+// 11. Ogg のコメント情報（Ogg Vorbis のみ）
+//   ・失敗する場合を、数値で確認する（確認用の Ogg は作れないので、main4_test.ogg があるときだけ、中身を表示する）
+//   ・WAV は、開けるが Ogg ではない（GetOggComment は 0 でバッファが空、GetOggCommentNum は -1）
+static void CheckOggCommentApi()
+{
+	const size_t len = std::strlen(TEST_WAV);
+	const std::string longer = std::string(TEST_WAV) + "XXXX";
+	char name[64];
+	char value[64];
+
+	Check("sound ogg", "GetOggCommentNum( not found )", GetOggCommentNum("main4_not_found.ogg"), -1);
+	Check("sound ogg", "GetOggCommentNum( NULL )", GetOggCommentNum(nullptr), -1);
+	Check("sound ogg", "GetOggCommentNum( not ogg )", GetOggCommentNum(TEST_WAV), -1);
+
+	std::strcpy(name, "x");
+	std::strcpy(value, "x");
+	Check("sound ogg", "GetOggComment( not found )", GetOggComment("main4_not_found.ogg", 0, name, sizeof(name), value, sizeof(value)), -1);
+	Check("sound ogg", "GetOggComment( not ogg ) return", GetOggComment(TEST_WAV, 0, name, sizeof(name), value, sizeof(value)), 0);
+	Check("sound ogg", "GetOggComment( not ogg ) name empty", name[0] == '\0' ? 1 : 0, 1);
+	Check("sound ogg", "GetOggComment( not ogg ) value empty", value[0] == '\0' ? 1 : 0, 1);
+	Check("sound ogg", "GetOggComment( NULL buffers ) return", GetOggComment(TEST_WAV, 0, nullptr, 0, nullptr, 0), 0);
+
+	Check("sound ogg", "GetOggCommentNumWithStrLen( NULL )", GetOggCommentNumWithStrLen(nullptr, 0), -1);
+	Check("sound ogg", "GetOggCommentNumWithStrLen( not ogg )", GetOggCommentNumWithStrLen(longer.c_str(), len), -1);
+	Check("sound ogg", "GetOggCommentWithStrLen( cut by length )", GetOggCommentWithStrLen(longer.c_str(), len, 0, name, sizeof(name), value, sizeof(value)), 0);
+	Check("sound ogg", "GetOggCommentWithStrLen( too short )", GetOggCommentWithStrLen(TEST_WAV, len - 1, 0, name, sizeof(name), value, sizeof(value)), -1);
+	Check("sound ogg", "GetOggCommentWithStrLen( NULL )", GetOggCommentWithStrLen(nullptr, 0, 0, name, sizeof(name), value, sizeof(value)), -1);
+
+	// main4_test.ogg があるときだけ、中身を表示する（数値は確認しない。目で見る）
+	const int num = GetOggCommentNum("main4_test.ogg");
+	if (num >= 0)
+	{
+		printf("sound ogg: main4_test.ogg comment num = %d\n", num);
+		for (int i = 0; i < num; i++)
+		{
+			if (GetOggComment("main4_test.ogg", i, name, sizeof(name), value, sizeof(value)) == 0)
+			{
+				printf("sound ogg: [%d] %s = %s\n", i, name, value);
+			}
+		}
+		Check("sound ogg", "GetOggComment( index out of range ) value empty", GetOggComment("main4_test.ogg", num, name, sizeof(name), value, sizeof(value)) == 0 && value[0] == '\0' ? 1 : 0, 1);
+	}
+}
+
+
+// 12. ビープ音（SetBeepFrequency / PlayBeep / StopBeep）
+//   ・戻り値だけを確認する（実際に鳴るかは、耳で確かめる）
+static void CheckBeepApi()
+{
+	Check("sound beep", "StopBeep( not playing )", StopBeep(), 0);
+	Check("sound beep", "SetBeepFrequency( 0 )", SetBeepFrequency(0), -1);
+	Check("sound beep", "SetBeepFrequency( -1 )", SetBeepFrequency(-1), -1);
+	Check("sound beep", "SetBeepFrequency( 22051 )", SetBeepFrequency(22051), -1);
+	Check("sound beep", "SetBeepFrequency( 22050 )", SetBeepFrequency(22050), 0);
+	Check("sound beep", "SetBeepFrequency( 1500 )", SetBeepFrequency(1500), 0);
+	Check("sound beep", "SetBeepFrequency( 1500 again )", SetBeepFrequency(1500), 0);
+	Check("sound beep", "PlayBeep", PlayBeep(), 0);
+	Check("sound beep", "PlayBeep( already playing )", PlayBeep(), 0);
+	Check("sound beep", "SetBeepFrequency( 880, while playing )", SetBeepFrequency(880), 0);
+	Check("sound beep", "StopBeep", StopBeep(), 0);
+	Check("sound beep", "StopBeep( already stopped )", StopBeep(), 0);
+	Check("sound beep", "PlayBeep( again after stop )", PlayBeep(), 0);
+	Check("sound beep", "StopBeep( after replay )", StopBeep(), 0);
+}
+
+// 13. MIDI・音楽再生（LoadMusicMem / PlayMusicMem / PlayMusic など）
+//   ・確認用の MIDI（ドミソ、1.5 秒）を、確認の中で作る
+//   ・戻り値だけを確認する（実際に鳴るかは、耳で確かめる。Windows 以外は soundfont.sf2 が要る）
+//   ・DX_PLAYTYPE_NORMAL は、終わるまで戻らないので、確認しない
+static const char* TEST_MID = "main4_test.mid";
+
+static bool WriteTestMid()
+{
+	unsigned char track[64];
+	int n = 0;
+	const unsigned char head[] = { 0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20, 0x00, 0xC0, 0x00 };    // テンポ 120、音色 0
+	for (unsigned char b : head) track[n++] = b;
+	const unsigned char keys[3] = { 60, 64, 67 };
+	for (unsigned char k : keys)
+	{
+		track[n++] = 0x00; track[n++] = 0x90; track[n++] = k; track[n++] = 0x64;    // ノートオン
+		track[n++] = 0x83; track[n++] = 0x60; track[n++] = 0x80; track[n++] = k; track[n++] = 0x40;    // 480 ティック後にノートオフ
+	}
+	track[n++] = 0x00; track[n++] = 0xFF; track[n++] = 0x2F; track[n++] = 0x00;     // 終わり
+
+	FILE* fp = fopen(TEST_MID, "wb");
+	if (fp == nullptr) return false;
+	const unsigned char header[] = { 'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0 };
+	fwrite(header, 1, sizeof(header), fp);
+	fwrite("MTrk", 1, 4, fp);
+	unsigned char len[4] = { 0, 0, 0, (unsigned char)n };
+	fwrite(len, 1, 4, fp);
+	fwrite(track, 1, (size_t)n, fp);
+	fclose(fp);
+	return true;
+}
+
+static void CheckMusicApi()
+{
+	if (!WriteTestMid())
+	{
+		Check("sound music", "write test mid", 0, 1);
+		return;
+	}
+
+	// ハンドルを作る
+	int h = LoadMusicMem(TEST_MID);
+	Check("sound music", "LoadMusicMem( valid handle = 1 )", h != -1 ? 1 : 0, 1);
+	Check("sound music", "LoadMusicMem( not found )", LoadMusicMem("main4_not_found.mid"), -1);
+	Check("sound music", "LoadMusicMem( NULL )", LoadMusicMem(nullptr), -1);
+	const std::string longer = std::string(TEST_MID) + "xxx";
+	const size_t len = std::strlen(TEST_MID);
+	const int h2 = LoadMusicMemWithStrLen(longer.c_str(), len);
+	Check("sound music", "LoadMusicMemWithStrLen( cut by length )", h2 != -1 ? 1 : 0, 1);
+	Check("sound music", "LoadMusicMemWithStrLen( too short )", LoadMusicMemWithStrLen(TEST_MID, len - 1), -1);
+	Check("sound music", "LoadMusicMemWithStrLen( NULL )", LoadMusicMemWithStrLen(nullptr, 0), -1);
+	Check("sound music", "DeleteMusicMem( 2nd )", DeleteMusicMem(h2), 0);
+
+	// 演奏
+	Check("sound music", "CheckMusicMem( before play )", CheckMusicMem(h), 0);
+	Check("sound music", "PlayMusicMem( back ) return", PlayMusicMem(h, DX_PLAYTYPE_BACK), 0);
+	Check("sound music", "CheckMusicMem after play", CheckMusicMem(h), 1);
+	Check("sound music", "GetMusicMemPosition( >= 0 )", GetMusicMemPosition(h) >= 0 ? 1 : 0, 1);
+	Check("sound music", "SetVolumeMusicMem( 128 ) return", SetVolumeMusicMem(128, h), 0);
+	Check("sound music", "ProcessMusicMem return", ProcessMusicMem(), 0);
+	Check("sound music", "StopMusicMem return", StopMusicMem(h), 0);
+	Check("sound music", "CheckMusicMem after stop", CheckMusicMem(h), 0);
+	Check("sound music", "PlayMusicMem( loop ) return", PlayMusicMem(h, DX_PLAYTYPE_LOOP), 0);
+	Check("sound music", "CheckMusicMem after loop play", CheckMusicMem(h), 1);
+	Check("sound music", "StopMusicMem( after loop ) return", StopMusicMem(h), 0);
+	Check("sound music", "SetVolumeMusicMem( 255 ) return", SetVolumeMusicMem(255, h), 0);
+
+	// 無効なハンドル
+	Check("sound music", "PlayMusicMem( invalid handle )", PlayMusicMem(-1, DX_PLAYTYPE_BACK), -1);
+	Check("sound music", "StopMusicMem( invalid handle )", StopMusicMem(-1), -1);
+	Check("sound music", "CheckMusicMem( invalid handle )", CheckMusicMem(-1), -1);
+	Check("sound music", "SetVolumeMusicMem( invalid handle )", SetVolumeMusicMem(128, -1), -1);
+	Check("sound music", "GetMusicMemPosition( invalid handle )", GetMusicMemPosition(-1), -1);
+	Check("sound music", "DeleteMusicMem( invalid handle )", DeleteMusicMem(-1), -1);
+
+	// ファイル名で演奏（既定のハンドル）
+	Check("sound music", "CheckMusic( before play )", CheckMusic(), 0);
+	Check("sound music", "StopMusic( not playing )", StopMusic(), 0);
+	Check("sound music", "GetMusicPosition( not playing )", GetMusicPosition(), -1);
+	Check("sound music", "PlayMusic( back ) return", PlayMusic(TEST_MID, DX_PLAYTYPE_BACK), 0);
+	Check("sound music", "CheckMusic after PlayMusic", CheckMusic(), 1);
+	Check("sound music", "GetMusicPosition( >= 0 )", GetMusicPosition() >= 0 ? 1 : 0, 1);
+	Check("sound music", "SetVolumeMusic( 100 ) return", SetVolumeMusic(100), 0);
+	Check("sound music", "StopMusic return", StopMusic(), 0);
+	Check("sound music", "CheckMusic after StopMusic", CheckMusic(), 0);
+	Check("sound music", "PlayMusicWithStrLen( cut by length )", PlayMusicWithStrLen(longer.c_str(), len, DX_PLAYTYPE_BACK), 0);
+	Check("sound music", "StopMusic( after WithStrLen )", StopMusic(), 0);
+	Check("sound music", "PlayMusicWithStrLen( NULL )", PlayMusicWithStrLen(nullptr, 0, DX_PLAYTYPE_BACK), -1);
+	Check("sound music", "PlayMusic( not found )", PlayMusic("main4_not_found.mid", DX_PLAYTYPE_BACK), -1);
+	Check("sound music", "PlayMusic( NULL )", PlayMusic(nullptr, DX_PLAYTYPE_BACK), -1);
+
+	// MIDI ではないファイル（WAV）は、音声として再生される
+	Check("sound music", "PlayMusic( wav, not midi ) return", PlayMusic(TEST_WAV, DX_PLAYTYPE_BACK), 0);
+	Check("sound music", "CheckMusic after PlayMusic( wav )", CheckMusic(), 1);
+	Check("sound music", "StopMusic( wav ) return", StopMusic(), 0);
+	Check("sound music", "CheckMusic after StopMusic( wav )", CheckMusic(), 0);
+
+	// 削除
+	Check("sound music", "DeleteMusicMem return", DeleteMusicMem(h), 0);
+	Check("sound music", "CheckMusicMem after delete", CheckMusicMem(h), -1);
+	const int h3 = LoadMusicMem(TEST_MID);
+	Check("sound music", "InitMusicMem return", InitMusicMem(), 0);
+	Check("sound music", "CheckMusicMem after InitMusicMem", CheckMusicMem(h3), -1);
+	std::remove(TEST_MID);
+}
+
 int main()
 {
 	SetGraphMode(1280, 720, 32);
@@ -420,6 +764,7 @@ int main()
 			else
 			{
 				CheckVolumePan();
+				CheckOldVolumeCalc();
 				CheckChannelVolume();
 				CheckNextPlay();
 				CheckFrequency();
@@ -428,6 +773,11 @@ int main()
 				CheckPlayFinishDelete();
 				CheckSoundFileApi();
 				CheckLoadApi();
+				CheckStreamApi();
+				CheckStrLenApi();
+				CheckOggCommentApi();
+				CheckBeepApi();
+				CheckMusicApi();
 				std::remove(TEST_WAV);
 			}
 			printf("sound summary: NG count = %d (expected 0)\n", g_NgCount);

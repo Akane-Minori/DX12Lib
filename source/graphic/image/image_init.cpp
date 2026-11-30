@@ -4,7 +4,7 @@
 
 
 Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;
-static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_ImagePsoCache[2][ScreenFormat_Count][GraphicSampleIndexCount]; // [アルファか][形式][サンプル数]
+static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_ImagePsoCache[RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount]; // [ブレンドの種類][形式][サンプル数]
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pImageInstanceVB;
 UINT g_ImageInstanceVBUsed = 0;
 
@@ -22,7 +22,7 @@ std::vector<ImageInstanceData> g_ImageInstances;
 static int CreateImageRootSignatureAndPSO()
 {
 	// ルート定数(b0): ScreenSize(2個、NDC変換に使う)
-	D3D12_ROOT_PARAMETER rootParams[3] = {};
+	D3D12_ROOT_PARAMETER rootParams[4] = {};
 	rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
 	rootParams[0].Constants.ShaderRegister = 0;
 	rootParams[0].Constants.RegisterSpace = 0;
@@ -48,6 +48,13 @@ static int CreateImageRootSignatureAndPSO()
 	rootParams[2].DescriptorTable.pDescriptorRanges = &blendRange;
 	rootParams[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
+	// ルート定数(b1)：アルファテスト( モード、値 )。ピクセルシェーダーで使う
+	rootParams[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	rootParams[3].Constants.ShaderRegister = 1;
+	rootParams[3].Constants.RegisterSpace = 0;
+	rootParams[3].Constants.Num32BitValues = 2;
+	rootParams[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
 	// 静的サンプラーは3つ( s0:点、s1:線形、s2:異方性 )。ピクセルシェーダーが、描画モードで選ぶ
 	D3D12_STATIC_SAMPLER_DESC samplers[3] = {};
 	const D3D12_FILTER filters[3] = { D3D12_FILTER_MIN_MAG_MIP_POINT, D3D12_FILTER_MIN_MAG_MIP_LINEAR, D3D12_FILTER_ANISOTROPIC };
@@ -64,7 +71,7 @@ static int CreateImageRootSignatureAndPSO()
 	}
 
 	D3D12_ROOT_SIGNATURE_DESC rsDesc = {};
-	rsDesc.NumParameters = 3;
+	rsDesc.NumParameters = 4;
 	rsDesc.pParameters = rootParams;
 	rsDesc.NumStaticSamplers = 3;
 	rsDesc.pStaticSamplers = samplers;
@@ -83,8 +90,9 @@ static int CreateImageRootSignatureAndPSO()
 		IID_PPV_ARGS(&g_pImageRootSignature));
 	if (FAILED(hr)) return -1;
 
-	// 裏画面用( RGBA8 )の2つは、ここで作っておく( 失敗をすぐ知るため )。ほかの形式は、使うときに作る
-	if (GraphicImage_GetPSO(false, ScreenFormat_RGBA8, 1) == nullptr || GraphicImage_GetPSO(true, ScreenFormat_RGBA8, 1) == nullptr) return -1;
+	// 裏画面用( RGBA8 )は、ブレンドの種類ごとに、ここで作っておく( 失敗をすぐ知るため )。ほかの形式は、使うときに作る
+	for (int blend = 0; blend < RenderBlend_Count; blend++)
+		if (GraphicImage_GetPSO(blend, ScreenFormat_RGBA8, 1) == nullptr) return -1;
 
 	D3D12_HEAP_PROPERTIES heapProps = {};
 	heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -123,6 +131,7 @@ static int GraphicHandle_Terminate(HandleInfo* Info)
 	GraphicHandleData* data = (GraphicHandleData*)Info;
 	data->Texture.Reset();
 	data->MsTexture.Reset();
+	data->DepthTexture.Reset();
 
 	// MakeScreenで使っていた RTV スロットを返す
 	if (data->IsScreen)
@@ -199,11 +208,11 @@ static const D3D12_INPUT_ELEMENT_DESC g_ImageInputLayout[] = {
 	{ "TEXCOORD", 7, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 112, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
 };
 
-ID3D12PipelineState* GraphicImage_GetPSO(bool UseAlpha, ScreenFormat Format, int Samples)
+ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
-	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0) return nullptr;
-	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = g_ImagePsoCache[UseAlpha ? 1 : 0][Format][sampleIndex];
+	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count) return nullptr;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = g_ImagePsoCache[Blend][Format][sampleIndex];
 	if (slot) return slot.Get();
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
@@ -221,19 +230,7 @@ ID3D12PipelineState* GraphicImage_GetPSO(bool UseAlpha, ScreenFormat Format, int
 	psoDesc.DepthStencilState.DepthEnable = FALSE;
 	psoDesc.DepthStencilState.StencilEnable = FALSE;
 
-	D3D12_RENDER_TARGET_BLEND_DESC rtBlend = {};
-	rtBlend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-	if (UseAlpha)
-	{
-		rtBlend.BlendEnable = TRUE;
-		rtBlend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-		rtBlend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-		rtBlend.BlendOp = D3D12_BLEND_OP_ADD;
-		rtBlend.SrcBlendAlpha = D3D12_BLEND_ONE;
-		rtBlend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-		rtBlend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
-	}
-	psoDesc.BlendState.RenderTarget[0] = rtBlend;
+	psoDesc.BlendState.RenderTarget[0] = Graphic_MakeBlendDesc(Blend);
 
 	const HRESULT hr = g_pDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&slot));
 	if (FAILED(hr))
@@ -243,3 +240,5 @@ ID3D12PipelineState* GraphicImage_GetPSO(bool UseAlpha, ScreenFormat Format, int
 	}
 	return slot.Get();
 }
+
+

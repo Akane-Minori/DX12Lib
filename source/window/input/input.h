@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stddef.h>
+
 
 
 // CheckHitKeyAll で調べる入力タイプ
@@ -27,6 +29,36 @@
 #define DX_INPUT_PAD15 0x000f // パッド１５入力
 #define DX_INPUT_PAD16 0x0010 // パッド１６入力
 #define DX_INPUT_KEY 0x1000 // キー入力
+
+// 入力文字列の色の種類
+#define DX_KEYINPSTRCOLOR_NORMAL_STR 0
+#define DX_KEYINPSTRCOLOR_NORMAL_STR_EDGE 1
+#define DX_KEYINPSTRCOLOR_NORMAL_CURSOR 2
+#define DX_KEYINPSTRCOLOR_SELECT_STR 3
+#define DX_KEYINPSTRCOLOR_SELECT_STR_EDGE 4
+#define DX_KEYINPSTRCOLOR_SELECT_STR_BACK 5
+#define DX_KEYINPSTRCOLOR_IME_STR 6
+#define DX_KEYINPSTRCOLOR_IME_STR_EDGE 7
+#define DX_KEYINPSTRCOLOR_IME_STR_BACK 8
+#define DX_KEYINPSTRCOLOR_IME_CURSOR 9
+#define DX_KEYINPSTRCOLOR_IME_LINE 10
+#define DX_KEYINPSTRCOLOR_IME_SELECT_STR 11
+#define DX_KEYINPSTRCOLOR_IME_SELECT_STR_EDGE 12
+#define DX_KEYINPSTRCOLOR_IME_SELECT_STR_BACK 13
+#define DX_KEYINPSTRCOLOR_IME_CONV_WIN_STR 14
+#define DX_KEYINPSTRCOLOR_IME_CONV_WIN_STR_EDGE 15
+#define DX_KEYINPSTRCOLOR_IME_CONV_WIN_SELECT_STR 16
+#define DX_KEYINPSTRCOLOR_IME_CONV_WIN_SELECT_STR_EDGE 17
+#define DX_KEYINPSTRCOLOR_IME_CONV_WIN_SELECT_STR_BACK 18
+#define DX_KEYINPSTRCOLOR_IME_CONV_WIN_EDGE 19
+#define DX_KEYINPSTRCOLOR_IME_CONV_WIN_BACK 20
+#define DX_KEYINPSTRCOLOR_IME_MODE_STR 21
+#define DX_KEYINPSTRCOLOR_IME_MODE_STR_EDGE 22
+#define DX_KEYINPSTRCOLOR_NUM 23
+
+// 文字数が限界のときに、末尾で入力した場合の処理
+#define DX_KEYINPSTR_ENDCHARAMODE_OVERWRITE 0 // 最後の文字を上書き（既定）
+#define DX_KEYINPSTR_ENDCHARAMODE_NOTCHANGE 1 // 何も変えない
 
 // ゲームコントローラータイプ
 #define DX_PADTYPE_OTHER 0 
@@ -306,6 +338,102 @@ float GetMouseHWheelRotVolF(int CounterReset = 1);              // 水平ホイ�
 int SetMouseDispIgnoreMenuFlag(int IgnoreMenuFlag);             // メニューの表示状態を無視するか（メニューが無いので、表示状態は変わらない）
 int SetMouseDispFlag(int DispFlag);                             // マウスカーソルの表示（1:表示 0:非表示 -1:変更せず現状を反映）
 
+// XInput のジョイパッド入力情報
+typedef struct tagXINPUT_STATE
+{
+    unsigned char Buttons[16];      // 添字は XINPUT_BUTTON_*（0:押されていない 1:押されている）
+    unsigned char LeftTrigger;      // 左トリガー（0 ～ 255）
+    unsigned char RightTrigger;     // 右トリガー（0 ～ 255）
+    short ThumbLX;                  // 左スティックの横軸（-32768 ～ 32767）
+    short ThumbLY;                  // 左スティックの縦軸（-32768 ～ 32767。上が正）
+    short ThumbRX;                  // 右スティックの横軸（-32768 ～ 32767）
+    short ThumbRY;                  // 右スティックの縦軸（-32768 ～ 32767。上が正）
+} XINPUT_STATE;
+
+// DirectInput 形式のジョイパッド入力情報
+typedef struct tagDINPUT_JOYSTATE
+{
+    int X;                          // スティックの X 軸（-1000 ～ 1000）
+    int Y;                          // スティックの Y 軸（-1000 ～ 1000）
+    int Z;                          // スティックの Z 軸（-1000 ～ 1000）
+    int Rx;                         // スティックの X 軸回転（-1000 ～ 1000）
+    int Ry;                         // スティックの Y 軸回転（-1000 ～ 1000）
+    int Rz;                         // スティックの Z 軸回転（-1000 ～ 1000）
+    int Slider[2];                  // スライダー（0 ～ 65535）
+    unsigned int POV[4];            // ハット（0xffffffff:入力なし 0:上 9000:右 18000:下 27000:左。斜めは中間の値）
+    unsigned char Buttons[32];      // ボタン（押されていれば 128）
+} DINPUT_JOYSTATE;
+
+// ジョイパッド（InputType は DX_INPUT_PAD1 ～ DX_INPUT_PAD16。番号は XInput のパッドが先）
+int GetJoypadNum(void);                                         // 接続されている数
+int GetJoypadButtonNum(int InputType);                          // ボタンの数（XInput は 16）。番号が範囲外なら -1
+int CheckJoypadXInput(int InputType);                           // XInput のパッドなら TRUE、違えば FALSE。番号が範囲外なら -1
+int GetJoypadType(int InputType);                               // DX_PADTYPE_*（XInput は DX_PADTYPE_XBOX_ONE）。番号が範囲外なら -1
+int GetJoypadXInputState(int InputType, XINPUT_STATE* XInputState);     // XInput の生の値。XInput でなければ -1（取得先は 0 で埋める）
+int ReSetupJoypad(void);                                        // ジョイパッドを調べ直す（接続が変わると ProcessMessage の中で自動で行う）
+int GetJoypadDirectInputState(int InputType, DINPUT_JOYSTATE* DInputState);  // DirectInput 形式の値。番号が範囲外か、取得先が NULL なら -1
+int GetJoypadInputState(int InputType);                         // 方向とボタンの状態（PAD_INPUT_* のビット）。DX_INPUT_KEY を付けるとキーも反映する
+int GetJoypadAnalogInput(int* XBuf, int* YBuf, int InputType);          // 左スティック（-1000 ～ 1000）
+int GetJoypadAnalogInputRight(int* XBuf, int* YBuf, int InputType);     // 右スティック（XInput は Rx、Ry。他は Z、Rz）
+int GetJoypadPOVState(int InputType, int POVNumber);            // ハットの角度（入力なし、エラーは -1）
+// PadInput（PAD_INPUT_* のビット）に対応するキーを設定する（使わない所は -1）
+int SetJoypadInputToKeyInput(int InputType, int PadInput, int KeyInput1, int KeyInput2 = -1, int KeyInput3 = -1, int KeyInput4 = -1);
+
+// ジョイパッドのデッドゾーン（方向入力の無効範囲。0.0 ～ 1.0 で、範囲外の値は収める。既定値は 0.35）
+int SetJoypadDeadZone(int InputType, double Zone);              // 番号が範囲外でも 0
+double GetJoypadDeadZone(int InputType);                        // 番号が範囲外なら -1.0
+int SetJoypadDefaultDeadZoneAll(double Zone);                   // 全体の既定値。個別に変更したパッドは変えない
+double GetJoypadDefaultDeadZoneAll(void);                       // 一度も設定されていなければ 0.0
+
 // 待ち
 int WaitKey(void);                                              // キー入力待ち（押されたキーのコード）
+
+// 文字入力（文字コード形式は SetUseCharCodeFormat。2バイト以上の文字は、1バイトずつ返る）
+// 本家と同じく、1文字分のバイトの後に 0 が 1 回返る。0 は「文字がない」と同じ値
+char GetInputChar(int DeleteFlag);                              // 1バイト取り出す（なければ 0）
+char GetInputCharWait(int DeleteFlag);                          // 0 以外が取れるまで待つ（終了要求が出たら 0）
+// 1文字分を CharBuffer に取り出し、バイト数を返す（なければ 0。CharBuffer が NULL なら -1）。CharBuffer は 16 バイト以上
+// 本家と同じ動き：2バイト以上の文字は、バイト数に末尾の 0 を含み、DeleteFlag が FALSE でなければ全部を取り除く。
+// 1バイトの文字は 1 を返し、末尾に 0 は書かない。取り除いた後に 0 が残り、GetInputChar(TRUE) で取り除くまで 0 を返し続ける
+int GetOneChar(char* CharBuffer, int DeleteFlag);
+int GetOneCharWait(char* CharBuffer, int DeleteFlag);           // 取れるまで待つ（終了要求が出たら 0）
+int ClearInputCharBuf(void);                                    // たまっている文字を捨てる
+int StockInputChar(char CharCode);                              // 文字を1バイトずつ追加する（満杯なら捨てる。戻り値は常に 0）
+int GetCtrlCodeCmp(char Char);                                  // 矢印、DEL、HOME、END、PAGE UP / DOWN の制御コードなら 1
+
+// 文字列の入力ハンドル（入力の編集と描画は、まだ無い）
+// 文字列の形式は SetUseCharCodeFormat。位置も、その形式で数える。最大の長さは UTF-16 の単位。無効なハンドルは -1
+int InitKeyInput(void);                                         // 全部のハンドルを消す
+int MakeKeyInput(size_t MaxStrLength, int CancelValidFlag, int SingleCharOnlyFlag, int NumCharOnlyFlag,
+                 int DoubleCharOnlyFlag = 0, int EnableNewLineFlag = 0);
+int DeleteKeyInput(int InputHandle);
+int SetActiveKeyInput(int InputHandle);                         // 負の値で、アクティブをなくす
+int GetActiveKeyInput(void);                                    // 無ければ -1
+int CheckKeyInput(int InputHandle);                             // 0:入力中 1:終了 2:キャンセル
+int ReStartKeyInput(int InputHandle);                           // 終了した入力を、入力中に戻す
+int ProcessActKeyInput(void);                                   // アクティブな入力の編集（ProcessMessage が呼ぶ）
+
+int SetKeyInputString(const char* String, int InputHandle);
+int SetKeyInputStringWithStrLen(const char* String, size_t StringLength, int InputHandle);
+int GetKeyInputString(char* StrBuffer, int InputHandle);
+int SetKeyInputNumberToFloat(float Number, int InputHandle);    // 小数点以下 6 桁の文字列にする
+float GetKeyInputNumberToFloat(int InputHandle);
+
+int SetKeyInputSelectArea(int SelectStart, int SelectEnd, int InputHandle);     // 両方 -1 で解除
+int GetKeyInputSelectArea(int* SelectStart, int* SelectEnd, int InputHandle);   // 選択していないときは 0
+int SetKeyInputDrawStartPos(int DrawStartPos, int InputHandle);                 // 戻り値は、収めた後の位置
+int GetKeyInputDrawStartPos(int InputHandle);
+int SetKeyInputCursorPosition(int Position, int InputHandle);
+int GetKeyInputCursorPosition(int InputHandle);
+
+// 次の設定は、描画の関数ができるまで、覚えるだけ
+int SetKeyInputDrawArea(int x1, int y1, int x2, int y2, int InputHandle);
+int SetKeyInputCursorBrinkTime(int Time);
+int SetKeyInputCursorBrinkFlag(int Flag);
+int SetKeyInputStringEndCharaMode(int EndCharaMode);            // DX_KEYINPSTR_ENDCHARAMODE_*
+int SetKeyInputStringColor2(int TargetColor, unsigned int Color);   // DX_KEYINPSTRCOLOR_*
+int ResetKeyInputStringColor2(int TargetColor);
+
+
+
 

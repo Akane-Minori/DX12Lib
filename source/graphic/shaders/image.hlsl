@@ -107,6 +107,30 @@ SamplerState g_SamplerPoint : register(s0);  // DX_DRAWMODE_NEAREST
 SamplerState g_SamplerLinear : register(s1); // DX_DRAWMODE_BILINEAR
 SamplerState g_SamplerAniso : register(s2);  // DX_DRAWMODE_ANISOTROPIC
 
+// アルファテスト：モードが 0 ならテストしない。そうでなければ、α( 0〜255 に丸める )を基準値と比べて、通らなければ捨てる
+// モード：1 NEVER、2 LESS、3 EQUAL、4 LESSEQUAL、5 GREATER、6 NOTEQUAL、7 GREATEREQUAL、8 ALWAYS( DX_CMP_* と同じ )
+cbuffer AlphaTestConstants : register(b1)
+{
+	uint g_AlphaTestMode;
+	uint g_AlphaTestRef;
+};
+
+void AlphaTest(float a)
+{
+	if (g_AlphaTestMode == 0) return;
+	const int v = (int)(saturate(a) * 255.0f + 0.5f);
+	const int r = (int)g_AlphaTestRef;
+	bool passed = true;
+	if (g_AlphaTestMode == 1) passed = false;
+	else if (g_AlphaTestMode == 2) passed = v < r;
+	else if (g_AlphaTestMode == 3) passed = v == r;
+	else if (g_AlphaTestMode == 4) passed = v <= r;
+	else if (g_AlphaTestMode == 5) passed = v > r;
+	else if (g_AlphaTestMode == 6) passed = v != r;
+	else if (g_AlphaTestMode == 7) passed = v >= r;
+	if (!passed) discard;
+}
+
 float4 PSMain(PSInput input) : SV_TARGET
 {
 	// 3つとも読んで、描画モードで選ぶ( 分岐の中で Sample を使わないため )
@@ -115,6 +139,7 @@ float4 PSMain(PSInput input) : SV_TARGET
 	float4 colorAniso = g_Texture.Sample(g_SamplerAniso, input.uv);
 	float4 texColor = input.drawMode < 0.5f ? colorPoint : (input.drawMode < 1.5f ? colorLinear : colorAniso);
 
+	if (input.blendInfo.w > 0.5f) texColor.a = 1.0f; // テクスチャのαを無視する( TransFlag 偽 )
 	texColor.rgb *= input.bright;
 	texColor.a *= input.alpha;
 
@@ -143,5 +168,8 @@ float4 PSMain(PSInput input) : SV_TARGET
 			texColor.a *= blend.a;
 		}
 	}
+	AlphaTest(texColor.a);
 	return texColor;
 }
+
+

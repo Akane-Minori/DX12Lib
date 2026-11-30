@@ -1,12 +1,17 @@
 #pragma once
 
 #include "../system/types.h"
+#include <stddef.h>
 
 // サウンド関係の公開関数（DXライブラリ互換）
 // 文字列は UTF-8
 
 #ifndef DX_HANDLETYPE_SOUND
 #define DX_HANDLETYPE_SOUND 3 // サウンドハンドル（本家と同じ値）
+#endif
+
+#ifndef DX_HANDLETYPE_MUSIC
+#define DX_HANDLETYPE_MUSIC 5 // ミュージックハンドル（本家と同じ値）
 #endif
 
 // ３Ｄサウンドリバーブエフェクトのプリセット
@@ -82,6 +87,22 @@ int LoadSoundMem(const char* FileName, int BufferNum = 3, int UnionHandle = -1);
 // サウンドファイルからサウンドハンドルを作成する（LoadSoundMem の本体。LoadSoundMem は別名）
 int LoadSoundMemBase(const char* FileName, int BufferNum, int UnionHandle = -1);
 
+// ストリーム再生（ファイルを順に読んで再生する。本家の DX_SOUNDTYPE_STREAMSTYLE）
+//   本家の先読み（ProcessStreamSoundMem）は miniaudio が行うので、ProcessStreamSoundMem(All) は何もしない
+int AddSoundData(int Handle = -1);                                                                          // サウンドハンドルを作成する
+int AddStreamSoundMemToFile(const char* WaveFile, int LoopNum, int SoundHandle, int StreamDataType, int UnionHandle = -1);   // 再生するファイルを足す（LoopNum：0 は 1 回、-1 は無限ループ）
+int SetupStreamSoundMem(int SoundHandle);                                                                   // 再生準備（何もしない）
+int PlayStreamSoundMem(int SoundHandle, int PlayType = DX_PLAYTYPE_LOOP, int TopPositionFlag = 1);          // 再生を開始する
+int CheckStreamSoundMem(int SoundHandle);                                                                   // 再生中か（1:再生中 0:停止中 -1:エラー）
+int StopStreamSoundMem(int SoundHandle, int IsNextLoopEnd = 0);                                             // 再生を停止する
+int SetStreamSoundCurrentPosition(long long Byte, int SoundHandle);                                         // 再生位置をバイト単位で設定する
+long long GetStreamSoundCurrentPosition(int SoundHandle);                                                   // 再生位置をバイト単位で取得する
+int SetStreamSoundCurrentTime(long long Time, int SoundHandle);                                             // 再生位置をミリ秒単位で設定する
+long long GetStreamSoundCurrentTime(int SoundHandle);                                                       // 再生位置をミリ秒単位で取得する
+int ProcessStreamSoundMem(int SoundHandle);                                                                 // 周期的な処理（何もしない）
+int ProcessStreamSoundMemAll(void);                                                                         // 全ハンドルの周期的な処理（何もしない）
+int LoadSoundMem2(const char* FileName1, const char* FileName2);                                            // 前奏部とループ部に分かれたファイルを読みこむ
+
 // 同時再生数指定型（LoadSoundMem を使うこと）
 int LoadSoundMemToBufNumSitei(const char* FileName, int BufferNum);
 
@@ -135,6 +156,9 @@ int ChangePanSoundMem(int PanPal, int SoundHandle);
 int ChangeNextPlayVolumeSoundMem(int VolumePal, int SoundHandle);
 int ChangeNextPlayPanSoundMem(int PanPal, int SoundHandle);
 
+// 音量の計算式を、Ver3.10c 以前のものにするか（TRUE：旧式  FALSE：新式（既定））。音量・パンの変換と、GetChannelVolumeSoundMem2 などに効く
+int SetUseOldVolumeCalcFlag(int Flag);
+
 // 再生周波数を設定する（-1 または 0 で、元の周波数）
 int SetFrequencySoundMem(int FrequencyPal, int SoundHandle);
 int GetFrequencySoundMem(int SoundHandle);
@@ -175,6 +199,23 @@ long long GetSoundCurrentTime(int SoundHandle);
 long long GetSoundTotalSample(int SoundHandle);
 long long GetSoundTotalTime(int SoundHandle);
 int SetPlayFinishDeleteSoundMem(int DeleteFlag, int SoundHandle);
+
+// 文字列の長さを渡す版（本家と同じ。長さ分だけを使う。文字列が NULL なら -1）
+int LoadSoundMemBaseWithStrLen(const char* FileName, size_t FileNameLength, int BufferNum, int UnionHandle = -1);
+int LoadSoundMemWithStrLen(const char* FileName, size_t FileNameLength, int BufferNum = 3, int UnionHandle = -1);
+int LoadSoundMemToBufNumSiteiWithStrLen(const char* FileName, size_t FileNameLength, int BufferNum);
+int LoadBGMWithStrLen(const char* FileName, size_t FileNameLength);
+int LoadSoundMem2WithStrLen(const char* FileName1, size_t FileName1Length, const char* FileName2, size_t FileName2Length);
+int AddStreamSoundMemToFileWithStrLen(const char* WaveFile, size_t WaveFilePathLength, int LoopNum, int SoundHandle, int StreamDataType, int UnionHandle = -1);
+int PlaySoundFileWithStrLen(const char* FileName, size_t FileNameLength, int PlayType);
+int PlaySoundWithStrLen(const char* FileName, size_t FileNameLength, int PlayType);
+int PlaySoundDXWithStrLen(const char* FileName, size_t FileNameLength, int PlayType);
+
+// Ogg ファイルのコメント情報（Ogg Vorbis のみ。sound_tag.cpp。文字列は UTF-8）
+int GetOggCommentNum(const char* FileName);                                                         // コメントの数（開けない、Ogg Vorbis でないときは -1）
+int GetOggComment(const char* FileName, int CommentIndex, char* CommentNameBuffer, size_t CommentNameBufferBytes, char* CommentBuffer, size_t CommentBufferBytes);   // ファイルが開ければ 0
+int GetOggCommentNumWithStrLen(const char* FileName, size_t FileNameLength);
+int GetOggCommentWithStrLen(const char* FileName, size_t FileNameLength, int CommentIndex, char* CommentNameBuffer, size_t CommentNameBufferBytes, char* CommentBuffer, size_t CommentBufferBytes);
 
 // ------------------------------------------------------------------------------------------------
 // ３Ｄサウンド（本家の、XAudio を使わない（既定の）方式の動き）
@@ -217,6 +258,29 @@ int Get3DPresetReverbParamSoundMem(SOUND3D_REVERB_PARAM* ParamBuffer, int Preset
 int Set3DReverbParamSoundMemAll(const SOUND3D_REVERB_PARAM* Param, int PlaySoundOnly = 0);
 int Set3DPresetReverbParamSoundMemAll(int PresetNo, int PlaySoundOnly = 0);
 int Get3DReverbParamSoundMem(SOUND3D_REVERB_PARAM* ParamBuffer, int SoundHandle);
+
+// ＭＩＤＩ・音楽再生（Windows は MSGS を MCI で、それ以外は TinySoundFont で鳴らす。sound_music.cpp）
+int LoadMusicMem(const char* FileName);                                 // ＭＩＤＩファイルを読み込みＭＩＤＩハンドルを作成する
+int LoadMusicMemWithStrLen(const char* FileName, size_t FileNameLength);
+int DeleteMusicMem(int MusicHandle);                                    // ＭＩＤＩハンドルを削除する
+int InitMusicMem(void);                                                 // ＭＩＤＩハンドルをすべて削除する
+int PlayMusicMem(int MusicHandle, int PlayType);                        // ＭＩＤＩハンドルの演奏を開始する
+int StopMusicMem(int MusicHandle);                                      // ＭＩＤＩハンドルの演奏を停止する
+int CheckMusicMem(int MusicHandle);                                     // ＭＩＤＩハンドルが演奏中かどうかを取得する( TRUE:演奏中  FALSE:停止中 )
+int SetVolumeMusicMem(int Volume, int MusicHandle);                     // ＭＩＤＩハンドルの再生音量をセットする
+int GetMusicMemPosition(int MusicHandle);                               // ＭＩＤＩハンドルの現在の再生位置を取得する( ミリ秒 )
+int ProcessMusicMem(void);                                              // ＭＩＤＩハンドルの周期的処理( 内部で呼ばれます )
+int PlayMusic(const char* FileName, int PlayType);                      // ＭＩＤＩ又はＭＰ３ファイルを演奏(再生)する
+int PlayMusicWithStrLen(const char* FileName, size_t FileNameLength, int PlayType);
+int CheckMusic(void);                                                   // ＭＩＤＩ又はＭＰ３ファイルが演奏(再生)中かの情報を取得する
+int StopMusic(void);                                                    // ＭＩＤＩ又はＭＰ３ファイルの演奏(再生)停止
+int SetVolumeMusic(int Volume);                                         // ＭＩＤＩ又はＭＰ３ファイルの演奏(再生)の音量を設定する
+int GetMusicPosition(void);                                             // ＭＩＤＩの現在の再生位置を取得する( ミリ秒 )
+
+// ビープ音
+int SetBeepFrequency(int Freq);    // ビープ音周波数設定関数（0 以下と 22050 より大きい値は -1）
+int PlayBeep(void);                 // ビープ音を再生する（周波数が未設定なら 1500Hz）
+int StopBeep(void);                 // ビープ音を止める
 
 // ------------------------------------------------------------------------------------------------
 // miniaudio のエンジン（本家にはない、この実装独自の関数）

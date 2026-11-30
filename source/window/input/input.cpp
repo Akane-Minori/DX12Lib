@@ -83,7 +83,15 @@ int CheckHitKeyAll(int CheckType)
         }
     }
 
-    // ジョイパッドは未対応
+    // ジョイパッド
+    if (CheckType & DX_CHECKINPUT_PAD)
+    {
+        const int PadNum = GetJoypadNum();
+        for (int i = 0; i < PadNum; i++)
+        {
+            if (GetJoypadInputState(i + 1) != 0) return -1;
+        }
+    }
 
     // マウスボタン（ウィンドウがアクティブで、カーソルがウィンドウ内のときだけ）
     if ((CheckType & DX_CHECKINPUT_MOUSE) && g_Backend.GetMouseButtons != nullptr)
@@ -331,4 +339,5 @@ int GetMouseInputLog2(int* Button, int* ClickX, int* ClickY, int* LogType, int L
     }
     return 0;
 }
+
 

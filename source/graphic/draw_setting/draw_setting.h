@@ -3,12 +3,33 @@
 // ブレンドモード定数(DxLib互換の一部のみ、必要に応じて追加)
 #define DX_BLENDMODE_NOBLEND 0  // 通常(不透明)
 #define DX_BLENDMODE_ALPHA   1  // 半透明合成
-
+#define DX_BLENDMODE_ADD 2       // 加算ブレンド
+#define DX_BLENDMODE_SUB 3       // 減算ブレンド
+#define DX_BLENDMODE_MUL 4       // 乗算ブレンド
+#define DX_BLENDMODE_DESTCOLOR 8 // カラーは更新されない( ZBuffer への描画で使う )
 
 #define DX_NONE_GRAPH 0xfffffffb // グラフィックなしハンドル
 
-// 現在のブレンドモードを設定する(以後のDrawGraph等に影響)
+// 現在のブレンドモードを設定する(以後のDrawGraph等に影響。NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR に対応。それ以外の値は保存するだけで、ブレンドしない。BlendParam は 0〜255 に丸める。常に 0 を返す)
 int SetDrawBlendMode(int BlendMode, int BlendParam);
+
+// 比較の種類( 本家の値 )
+#ifndef DX_CMP_NEVER
+#define DX_CMP_NEVER        1  // FALSE
+#define DX_CMP_LESS         2  // Src < Dest
+#define DX_CMP_EQUAL        3  // Src == Dest
+#define DX_CMP_LESSEQUAL    4  // Src <= Dest
+#define DX_CMP_GREATER      5  // Src > Dest
+#define DX_CMP_NOTEQUAL     6  // Src != Dest
+#define DX_CMP_GREATEREQUAL 7  // Src >= Dest
+#define DX_CMP_ALWAYS       8  // TRUE
+#endif
+
+// 描画時のアルファテストを設定する( TestMode：DX_CMP_GREATER 等( -1：テストしない( 既定 ) )、TestParam：描く画素のα( 0〜255 )と比べる値。
+// 比べて通らない画素は描かない。TestMode は範囲を確かめずに保存する( 範囲外は、テストしない )。TestParam は 0〜255 に丸める。常に 0 を返す )
+int SetDrawAlphaTest(int TestMode, int TestParam);
+// 描画時のアルファテストの設定を取得する( NULL の引数は飛ばす。常に 0 を返す )
+int GetDrawAlphaTest(int* TestMode, int* TestParam);
 
 // 色コード( 0xRRGGBB )を取得する( 各値は 0〜255 に丸める )
 unsigned int GetColor(int Red, int Green, int Blue);
@@ -18,6 +39,22 @@ int SetBackgroundColor(int Red, int Green, int Blue, int Alpha = 0);
 
 // 描画可能領域を設定する( 範囲の外には描かれない。x2、y2 は範囲に含まない )
 int SetDrawArea(int x1, int y1, int x2, int y2);
+
+// ---- Zバッファ ----
+// Zバッファの設定( 2D描画と3D描画の両方に反映する。前と同じ値なら何もしない )
+int SetUseZBufferFlag(int Flag);      // Zバッファを有効にするか( 既定 FALSE )
+int SetWriteZBufferFlag(int Flag);    // Zバッファに書き込むか( 既定 FALSE )
+int SetZBufferCmpType(int CmpType);   // Z値の比較モード( DX_CMP_* 。既定 DX_CMP_LESSEQUAL )
+int SetZBias(int Bias);               // Zバイアス( 既定 0 )
+// 3D描画だけに反映する版
+int SetUseZBuffer3D(int Flag);
+int SetWriteZBuffer3D(int Flag);
+int SetZBufferCmpType3D(int CmpType);
+int SetZBias3D(int Bias);
+// 2D描画のZ値( 既定 0.2 )
+int SetDrawZ(float Z);
+// Z値を反転した方式( リバースZ )にするか( 初期化前のみ有効。初期化後は -1。既定 FALSE )
+int SetUseReversedZ(int Flag);
 
 // 描画モード( 画像を描くときの補間方法 )
 #define DX_DRAWMODE_NEAREST     (0) // ネアレストネイバー法( 既定 )
@@ -51,3 +88,5 @@ int SetDrawBright(int RedBright, int GreenBright, int BlueBright);
 
 // 画像を描くときの補間方法を設定する( DX_DRAWMODE_NEAREST、BILINEAR、ANISOTROPIC のどれか。範囲外は -1 )
 int SetDrawMode(int DrawMode);
+
+

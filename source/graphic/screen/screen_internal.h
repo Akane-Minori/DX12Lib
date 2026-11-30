@@ -42,3 +42,17 @@ bool Screen_BeginCommands();
 void Screen_EndCommands(bool WasOpen);
 // 実際の描画先( ClearDrawScreen で設定したもの )を、記録中のコマンドリストに設定し直す( 別の画面に描いたあとに呼ぶ )
 void Screen_RestoreBoundTarget();
+
+// 描画先( DX_SCREEN_BACK か、MakeScreen の画面 )の深度バッファの DSV を取得する。成功なら true
+// Create が true なら、まだ無いときに作る。false なら、作ってあるときだけ取得する( 無ければ false )
+// 深度バッファの形式
+const DXGI_FORMAT Screen_DepthFormat = DXGI_FORMAT_D32_FLOAT;
+
+bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pDsv);
+// 描画先の深度バッファをクリアする( リバースZなら 0.0、そうでなければ 1.0 )。記録中のコマンドリストに積む
+// Create が false なら、作ってあるときだけクリアする( 作ってなければ何もせず 0 )。作れなかったら -1
+int Screen_ClearDepth(int Screen, bool Create);
+// 実際の描画先に、深度バッファも一緒に束ねる( 深度バッファが無ければ、作ってクリアする )。成功なら true
+// 束ねたあとは、描く前に PSO の深度の設定が、これと合っている必要がある。描き終わったら、Screen_RestoreBoundTarget で、深度なしに戻す
+bool Screen_BindTargetWithDepth();
+

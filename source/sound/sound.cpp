@@ -25,292 +25,12 @@ ma_engine g_SoundEngine;
 // 既定のままだと、音がエンジンのサンプルレート（48000 など）に変換されて読み込まれる。
 // 本家は元ファイルのレートのまま持つので、レートを変えない設定（decodedSampleRate = 0）にする
 static ma_resource_manager g_SoundResourceManager;
-static int g_EngineInitialized = 0;
+int g_EngineInitialized = 0;
 // 再生が終わったら削除するハンドルのリスト（本家の PlayFinishDeleteSoundListFirst）
 static std::vector<int> g_PlayFinishDeleteList;
 static std::mutex g_PlayFinishDeleteListMutex;
 static int g_PlayWavSoundHandle = -1;   // PlaySoundFile 専用のサウンドハンドル（本家の PlayWavSoundHandle）
 
-
-// ------------------------------------------------------------------------------------------------
-// ストリーム再生（本家の DX_SOUNDTYPE_STREAMSTYLE）
-//   「データの並び」（ファイルのパスと LoopNum）を順に読む ma_data_source を作り、ma_sound を 1 つだけ作る（同時再生数 1）。
-//   本家のリングバッファへの先読み（ProcessStreamSoundMem）は、miniaudio が引き取る。
-// ------------------------------------------------------------------------------------------------
-struct SoundStreamFile
-{
-    std::string Path;
-    int LoopNum;                    // 0 は 1 回だけ、-1 は無限ループ（本家の STREAMFILEDATA::LoopNum）
-    long long TotalSample;
-};
-
-struct SoundStream
-{
-    ma_data_source_base Base;       // 必ず先頭
-    int BaseInitialized;
-    std::mutex Mutex;               // 音のスレッドと、呼んだスレッドの両方から触るので守る
-
-    std::vector<SoundStreamFile> Files;
-    ma_uint32 Channels;             // 1 つ目のファイルのフォーマット（2 つ目以降が違えば足せない）
-    ma_uint32 SampleRate;
-    long long TotalSample;          // 全ファイルのサンプル数の合計（本家の Stream.TotalSample）
-
-    ma_decoder Decoder;             // 今読んでいるファイル
-    int DecoderOpen;
-    int DecoderFile;                // Decoder が開いているファイル番号
-
-    int FileActive;                 // 今のファイル番号（本家の FileActive）
-    int FileLoopCount;              // 今のファイルを何回読み終えたか（本家の FileLoopCount）
-    int PlayType;                   // 最後の再生の PlayType（本家の Sound->PlayType）
-    int IsNextLoopEndStop;          // 今のループの終わりで止める（本家の IsNextLoopEndStop）
-    int AllPlayFlag;                // 並びを最後まで読んだか（本家の AllPlayFlag）
-    ma_uint64 PlayedFrame;          // 再生済みサンプル数（本家の CompPlayWaveLength をサンプルで持つ。ループで数え直す）
-};
-
-// 今のファイルを開く（開いているものがあれば閉じる）。成功で 0
-static int Stream_OpenDecoder(SoundStream* s, int Index)
-{
-    if (s->DecoderOpen != 0)
-    {
-        ma_decoder_uninit(&s->Decoder);
-        s->DecoderOpen = 0;
-        s->DecoderFile = -1;
-    }
-    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);     // チャンネル数・レートは元のまま
-    if (ma_decoder_init_file(s->Files[(size_t)Index].Path.c_str(), &config, &s->Decoder) != MA_SUCCESS) return -1;
-    s->DecoderOpen = 1;
-    s->DecoderFile = Index;
-    return 0;
-}
-
-// 先頭に戻す（読む位置、回数、再生済み数）。Mutex を取っている間に呼ぶ
-static void Stream_Rewind(SoundStream* s)
-{
-    s->FileActive = 0;
-    s->FileLoopCount = 0;
-    s->AllPlayFlag = 0;
-    s->PlayedFrame = 0;
-    s->DecoderFile = -1;            // 次に読むとき、ファイルを開き直す
-}
-
-static ma_result Stream_OnRead(ma_data_source* pDataSource, void* pFramesOut, ma_uint64 FrameCount, ma_uint64* pFramesRead)
-{
-    SoundStream* s = (SoundStream*)pDataSource;
-    std::lock_guard<std::mutex> lock(s->Mutex);
-
-    const size_t frameSize = (size_t)s->Channels * sizeof(float);
-    ma_uint64 total = 0;
-    int emptyPass = 0;
-
-    while (total < FrameCount)
-    {
-        if (s->FileActive >= (int)s->Files.size()) break;       // 並びの最後まで読んだ
-
-        if (s->DecoderOpen == 0 || s->DecoderFile != s->FileActive)
-        {
-            if (Stream_OpenDecoder(s, s->FileActive) != 0)
-            {
-                *pFramesRead = total;
-                return total > 0 ? MA_SUCCESS : MA_ERROR;
-            }
-        }
-
-        ma_uint64 read = 0;
-        const ma_result result = ma_decoder_read_pcm_frames(&s->Decoder, (char*)pFramesOut + (size_t)total * frameSize, FrameCount - total, &read);
-        total += read;
-        s->PlayedFrame += read;
-        if (result != MA_SUCCESS && result != MA_AT_END)
-        {
-            *pFramesRead = total;
-            return total > 0 ? MA_SUCCESS : result;
-        }
-        if (total >= FrameCount) break;
-
-        // ファイルの終わり（本家の StreamSoundNextData）
-        emptyPass = (read == 0) ? emptyPass + 1 : 0;
-        if (emptyPass >= 2) break;                              // 空のファイルでループし続けないように
-
-        s->FileLoopCount++;
-        const int loopNum = s->Files[(size_t)s->FileActive].LoopNum;
-        if (s->IsNextLoopEndStop == 0 && loopNum == -1)
-        {
-            // 無限ループ：同じファイルの先頭に戻る（再生済みも先頭から数え直す）
-            ma_decoder_seek_to_pcm_frame(&s->Decoder, 0);
-            s->PlayedFrame = 0;
-        }
-        else if (s->IsNextLoopEndStop != 0 || s->FileLoopCount > loopNum)
-        {
-            // 規定の回数を読み終えた：次のファイルへ
-            s->FileLoopCount = 0;
-            s->FileActive++;
-            if (s->FileActive == (int)s->Files.size())
-            {
-                s->AllPlayFlag = 1;
-                if (s->PlayType == DX_PLAYTYPE_LOOP)
-                {
-                    s->FileActive = 0;                          // 並び全体のループ
-                    s->PlayedFrame = 0;
-                }
-                else
-                {
-                    break;                                      // 終わり
-                }
-            }
-        }
-        else
-        {
-            ma_decoder_seek_to_pcm_frame(&s->Decoder, 0);       // 同じファイルをもう一度
-        }
-    }
-
-    *pFramesRead = total;
-    if (total < FrameCount && total == 0 && s->FileActive >= (int)s->Files.size()) return MA_AT_END;
-    if (total < FrameCount && s->FileActive >= (int)s->Files.size())
-    {
-        // 残りは無音にして、次の読みで終わりを返す
-        memset((char*)pFramesOut + (size_t)total * frameSize, 0, (size_t)(FrameCount - total) * frameSize);
-    }
-    return MA_SUCCESS;
-}
-
-// 位置の設定（ファイルが 1 つのときだけ。本家と同じ。0 は、並びの先頭に戻す）
-static ma_result Stream_OnSeek(ma_data_source* pDataSource, ma_uint64 FrameIndex)
-{
-    SoundStream* s = (SoundStream*)pDataSource;
-    std::lock_guard<std::mutex> lock(s->Mutex);
-
-    if (s->Files.size() > 1 && FrameIndex != 0) return MA_INVALID_OPERATION;
-
-    Stream_Rewind(s);
-    if (FrameIndex != 0)
-    {
-        if (Stream_OpenDecoder(s, 0) != 0) return MA_ERROR;
-        if (ma_decoder_seek_to_pcm_frame(&s->Decoder, FrameIndex) != MA_SUCCESS) return MA_ERROR;
-        s->PlayedFrame = FrameIndex;
-    }
-    return MA_SUCCESS;
-}
-
-static ma_result Stream_OnGetDataFormat(ma_data_source* pDataSource, ma_format* pFormat, ma_uint32* pChannels, ma_uint32* pSampleRate, ma_channel* pChannelMap, size_t ChannelMapCap)
-{
-    SoundStream* s = (SoundStream*)pDataSource;
-    *pFormat = ma_format_f32;
-    *pChannels = s->Channels;
-    *pSampleRate = s->SampleRate;
-    if (pChannelMap != NULL) ma_channel_map_init_standard(ma_standard_channel_map_default, pChannelMap, ChannelMapCap, s->Channels);
-    return MA_SUCCESS;
-}
-
-static ma_result Stream_OnGetCursor(ma_data_source* pDataSource, ma_uint64* pCursor)
-{
-    SoundStream* s = (SoundStream*)pDataSource;
-    *pCursor = s->PlayedFrame;
-    return MA_SUCCESS;
-}
-
-static ma_result Stream_OnGetLength(ma_data_source* pDataSource, ma_uint64* pLength)
-{
-    SoundStream* s = (SoundStream*)pDataSource;
-    *pLength = (ma_uint64)s->TotalSample;
-    return MA_SUCCESS;
-}
-
-static ma_data_source_vtable g_StreamVTable =
-{
-    Stream_OnRead,
-    Stream_OnSeek,
-    Stream_OnGetDataFormat,
-    Stream_OnGetCursor,
-    Stream_OnGetLength,
-    NULL,                           // onSetLooping（ループは自分で処理する）
-    0
-};
-
-static void Stream_Destroy(SoundStream* s)
-{
-    if (s == nullptr) return;
-    if (s->DecoderOpen != 0) ma_decoder_uninit(&s->Decoder);
-    if (s->BaseInitialized != 0) ma_data_source_uninit(&s->Base);
-    delete s;
-}
-
-// ファイルのフォーマットと長さを調べる。成功で 0
-static int Stream_Probe(const char* Path, ma_uint32* pChannels, ma_uint32* pSampleRate, ma_uint64* pLength)
-{
-    ma_decoder decoder;
-    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
-    if (ma_decoder_init_file(Path, &config, &decoder) != MA_SUCCESS) return -1;
-    ma_decoder_get_data_format(&decoder, NULL, pChannels, pSampleRate, NULL, 0);
-    *pLength = 0;
-    ma_decoder_get_length_in_pcm_frames(&decoder, pLength);
-    ma_decoder_uninit(&decoder);
-    return 0;
-}
-
-// 並びにファイルを足す（本家の AddStreamSoundMem_UseGParam の中身）。成功で 0、失敗で -1
-//   ・1 つ目：ストリームを作り、ma_sound を 1 つ作る
-//   ・2 つ目以降：フォーマット（レート・チャンネル数）が 1 つ目と違えば -1
-//   ・再生中のハンドルへの追加は -1
-static int Stream_AddFile(SoundHandleData* Data, const char* Path, int LoopNum)
-{
-    if (Data == nullptr || Path == nullptr) return -1;
-
-    ma_uint32 channels = 0, rate = 0;
-    ma_uint64 length = 0;
-    if (Stream_Probe(Path, &channels, &rate, &length) != 0) return -1;
-
-    if (Data->Stream != nullptr)
-    {
-        SoundStream* s = Data->Stream;
-        if (Data->Sounds != nullptr && ma_sound_is_playing(&Data->Sounds[0])) return -1;
-        if (s->Channels != channels || s->SampleRate != rate) return -1;
-
-        std::lock_guard<std::mutex> lock(s->Mutex);
-        SoundStreamFile file = { Path, LoopNum, (long long)length };
-        s->Files.push_back(file);
-        s->TotalSample += (long long)length;
-        return 0;
-    }
-
-    // 普通に読みこんだハンドルには足せない
-    if (Data->Sounds != nullptr) return -1;
-
-    SoundStream* s = new SoundStream();
-    s->Channels = channels;
-    s->SampleRate = rate;
-    s->DecoderFile = -1;
-    SoundStreamFile file = { Path, LoopNum, (long long)length };
-    s->Files.push_back(file);
-    s->TotalSample = (long long)length;
-
-    ma_data_source_config sourceConfig = ma_data_source_config_init();
-    sourceConfig.vtable = &g_StreamVTable;
-    if (ma_data_source_init(&sourceConfig, &s->Base) != MA_SUCCESS)
-    {
-        Stream_Destroy(s);
-        return -1;
-    }
-    s->BaseInitialized = 1;
-
-    Data->Sounds = (ma_sound*)std::calloc(1, sizeof(ma_sound));
-    if (Data->Sounds == nullptr)
-    {
-        Stream_Destroy(s);
-        return -1;
-    }
-    if (ma_sound_init_from_data_source(&g_SoundEngine, &s->Base, 0, NULL, &Data->Sounds[0]) != MA_SUCCESS)
-    {
-        std::free(Data->Sounds);
-        Data->Sounds = nullptr;
-        Stream_Destroy(s);
-        return -1;
-    }
-    Data->BufferNum = 1;
-    Data->InitializedNum = 1;
-    Data->Stream = s;
-    Data->IsStream = 1;
-    return 0;
-}
 
 // ------------------------------------------------------------------------------------------------
 // サウンドハンドル
@@ -466,14 +186,14 @@ void Sound_SetBufferVolumePan(SoundHandleData* Data, int Index, int Volume, int 
 }
 
 // 1 チャンネルだけ音量を変える（本家の SoundBuffer_SetVolume）
-static void Sound_SetBufferChannelVolume(SoundHandleData* Data, int Index, int Channel, int Volume)
+void Sound_SetBufferChannelVolume(SoundHandleData* Data, int Index, int Channel, int Volume)
 {
     Data->BufferVolume[Index][Channel] = Volume;
     Sound_RefreshBufferVolume(Data, Index);
 }
 
 // パンだけ変える（本家の SoundBuffer_SetPan）
-static void Sound_SetBufferPan(SoundHandleData* Data, int Index, int Pan)
+void Sound_SetBufferPan(SoundHandleData* Data, int Index, int Pan)
 {
     if (Pan < -10000) Pan = -10000;
     if (Pan > 10000) Pan = 10000;
@@ -482,7 +202,7 @@ static void Sound_SetBufferPan(SoundHandleData* Data, int Index, int Pan)
 }
 
 // 周波数を、バッファに反映する（0 は元の周波数。本家は、元の周波数との比で設定する）
-static void Sound_SetBufferFrequency(SoundHandleData* data, int Index, int Frequency)
+void Sound_SetBufferFrequency(SoundHandleData* data, int Index, int Frequency)
 {
     float ratio = 1.0f;
     if (Frequency > 0)
@@ -496,7 +216,7 @@ static void Sound_SetBufferFrequency(SoundHandleData* data, int Index, int Frequ
 }
 
 // 元の周波数（サンプリングレート）を調べる。調べられなければ 0
-static int Sound_GetOriginalFrequency(SoundHandleData* data)
+int Sound_GetOriginalFrequency(SoundHandleData* data)
 {
     ma_uint32 sampleRate = 0;
     ma_sound_get_data_format(&data->Sounds[0], NULL, NULL, &sampleRate, NULL, 0);
@@ -542,6 +262,7 @@ int Sound_Init()
     }
 
     Sound3D_Init();
+    Music_Init();
     g_PlayWavSoundHandle = -1;
     g_EngineInitialized = 1;
     return 0;
@@ -559,9 +280,13 @@ int Sound_End()
         return 0;
     }
 
+    // MIDI は、音のハンドルを使うことがあるので、先に止めて消す
+    Music_End();
+
     // 音のデータは、エンジンより先に消す
     HandleTable_Terminate(Sound_GetTable());
     Sound3D_End();
+    Beep_End();         // ビープ音（エンジンより先に消す）
 
     ma_engine_uninit(&g_SoundEngine);
     ma_resource_manager_uninit(&g_SoundResourceManager);   // エンジンのあとに解放する
@@ -614,7 +339,7 @@ static int LoadSoundMem_Static(int SoundHandle, const char* FileName, int Buffer
 // 音を読みこむ（本家の LoadSoundMemBase_UseGParam）。成功でハンドル、失敗で -1
 //   ASyncLoadFlag : 非同期で読みこむか
 //   ASyncThread   : 非同期のワーカーから呼んでいるか（内部用。公開関数からは FALSE）
-static int LoadSoundMemBase_UseGParam(const char* FileName, int BufferNum, int UnionHandle, int ASyncLoadFlag, int ASyncThread)
+int LoadSoundMemBase_UseGParam(const char* FileName, int BufferNum, int UnionHandle, int ASyncLoadFlag, int ASyncThread)
 {
     (void)UnionHandle; // 未対応
     if (g_EngineInitialized == 0 || FileName == nullptr) return -1;
@@ -701,6 +426,7 @@ int DuplicateSoundMem(int SrcSoundHandle, int BufferNum)
 {
     SoundHandleData* src = Sound_Check(SrcSoundHandle);
     if (src == nullptr) return -1;
+    if (src->IsStream != 0) return -1;      // ストリーム再生用のハンドルは複製できない（本家と同じ）
 
     if (BufferNum > MAX_BUFFER_NUM) BufferNum = MAX_BUFFER_NUM;
     if (BufferNum < 1) return -1;
@@ -814,6 +540,7 @@ int PlaySoundMem(int SoundHandle, int PlayType, int TopPositionFlag)
 {
     SoundHandleData* data = Sound_Check(SoundHandle);
     if (data == nullptr) return -1;
+    if (data->IsStream != 0) return PlayStreamSoundMem(SoundHandle, PlayType, TopPositionFlag);
 
     // ---- 再生準備（本家の _PlaySetupSoundMem）----
     // 前回再生したバッファの再生位置を覚えておく（TopPositionFlag が FALSE のとき、次のバッファに引き継ぐ）
@@ -879,6 +606,7 @@ int CheckSoundMem(int SoundHandle)
 {
     SoundHandleData* data = Sound_Check(SoundHandle);
     if (data == nullptr) return -1;
+    if (data->IsStream != 0) return CheckStreamSoundMem(SoundHandle);
 
     for (int i = 0; i < data->BufferNum; i++)
     {
@@ -894,6 +622,7 @@ int StopSoundMem(int SoundHandle, int IsNextLoopEnd)
 {
     SoundHandleData* data = Sound_Check(SoundHandle);
     if (data == nullptr) return -1;
+    if (data->IsStream != 0) return StopStreamSoundMem(SoundHandle, IsNextLoopEnd);
 
     for (int i = 0; i < data->BufferNum; i++)
     {
@@ -926,584 +655,6 @@ int InitSoundMem(void)
 {
     if (g_EngineInitialized == 0) return -1;
     return HandleTable_SubAll(Sound_GetTable(), nullptr);
-}
-
-// ------------------------------------------------------------------------------------------------
-// 音量・パン（0〜255 を、100分の1デシベルにする計算は、本家と同じ）
-// ------------------------------------------------------------------------------------------------
-static int Sound_VolumeToHundredthDB(int VolumePal)
-{
-    if (VolumePal < 0) VolumePal = 0;
-    if (VolumePal == 0) return DX_DSBVOLUME_MIN;
-    int vol = (int)(std::log10(VolumePal / 255.0) * 50.0 * 100.0);
-    if (vol < DX_DSBVOLUME_MIN) vol = DX_DSBVOLUME_MIN;
-    return vol;
-}
-
-static int Sound_PanToHundredthDB(int PanPal)
-{
-    if (PanPal > 255) PanPal = 255;
-    if (PanPal < -255) PanPal = -255;
-    if (PanPal == 0) return 0;
-
-    int pan;
-    if (PanPal > 0)
-    {
-        if (PanPal == 255) return 10000;
-        pan = -(int)(std::log10((255 - PanPal) / 255.0) * 50.0 * 100.0);
-        if (pan > 10000) pan = 10000;
-    }
-    else
-    {
-        if (PanPal == -255) return -10000;
-        pan = (int)(std::log10((255 + PanPal) / 255.0) * 50.0 * 100.0);
-        if (pan < -10000) pan = -10000;
-    }
-    return pan;
-}
-
-// 再生中のものも含めて、全バッファに音量・パンを反映する
-static void Sound_ApplyVolumePanAll(SoundHandleData* data)
-{
-    for (int i = 0; i < data->BufferNum; i++)
-    {
-        for (int ch = 0; ch < MAX_CHANNEL_NUM; ch++) data->BufferVolume[i][ch] = data->BaseVolume[ch];
-        Sound_SetBufferPan(data, i, data->BasePan);
-    }
-}
-
-int ChangeVolumeSoundMem(int VolumePal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    const int volume = Sound_VolumeToHundredthDB(VolumePal);
-    for (int ch = 0; ch < MAX_CHANNEL_NUM; ch++) data->BaseVolume[ch] = volume;
-    Sound_ApplyVolumePanAll(data);
-    return 0;
-}
-
-int ChangePanSoundMem(int PanPal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    // 本家どおり、パンだけを全バッファに反映する（音量には触らない）
-    const int pan = Sound_PanToHundredthDB(PanPal);
-    for (int i = 0; i < data->BufferNum; i++) Sound_SetBufferPan(data, i, pan);
-    data->BasePan = pan;
-    return 0;
-}
-
-// 次の再生にだけ使う設定（反映は、次の PlaySoundMem のとき）
-int ChangeNextPlayVolumeSoundMem(int VolumePal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    if (VolumePal > 255) VolumePal = 255;   // 本家は、0 ～ 255 に丸めてから変換する
-    else if (VolumePal < 0) VolumePal = 0;
-    const int volume = Sound_VolumeToHundredthDB(VolumePal);
-    for (int ch = 0; ch < MAX_CHANNEL_NUM; ch++)
-    {
-        data->NextPlayVolume[ch] = volume;
-        data->ValidNextPlayVolume[ch] = 1;
-    }
-    return 0;
-}
-
-int ChangeNextPlayPanSoundMem(int PanPal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    data->NextPlayPan = Sound_PanToHundredthDB(PanPal);
-    data->ValidNextPlayPan = 1;
-    return 0;
-}
-
-// 本家の SetPanSoundMem / SetVolumeSoundMem（100分の1デシベル単位）
-//   パンだけ、音量だけを、全バッファに反映する。覚えている値は、そのまま返すために、丸めたものを持つ
-int SetPanSoundMem(int PanPal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    if (PanPal > 10000) PanPal = 10000;
-    if (PanPal < -10000) PanPal = -10000;
-    for (int i = 0; i < data->BufferNum; i++)
-    {
-        Sound_SetBufferPan(data, i, PanPal);
-    }
-    data->BasePan = PanPal;
-    return 0;
-}
-
-int SetVolumeSoundMem(int VolumePal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    VolumePal -= 10000;     // 本家は、上限（0）では丸めない
-    if (VolumePal < -10000) VolumePal = -10000;
-    for (int i = 0; i < data->BufferNum; i++)
-    {
-        Sound_SetBufferVolumePan(data, i, VolumePal, data->BufferPan[i]);
-    }
-    for (int ch = 0; ch < MAX_CHANNEL_NUM; ch++) data->BaseVolume[ch] = VolumePal;
-    return 0;
-}
-
-// 最後に再生したバッファの値を返す（本家と同じ）
-int GetPanSoundMem(int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    return data->BufferPan[data->BackPlayBufferNo];
-}
-
-int GetVolumeSoundMem(int SoundHandle)
-{
-    return GetChannelVolumeSoundMem(0, SoundHandle);
-}
-
-int GetVolumeSoundMem2(int SoundHandle)
-{
-    return GetChannelVolumeSoundMem2(0, SoundHandle);
-}
-
-int SetNextPlayPanSoundMem(int PanPal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    if (PanPal > 10000) PanPal = 10000;
-    if (PanPal < -10000) PanPal = -10000;
-    data->NextPlayPan = PanPal;
-    data->ValidNextPlayPan = 1;
-    return 0;
-}
-
-int SetNextPlayVolumeSoundMem(int VolumePal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    VolumePal -= 10000;
-    if (VolumePal > 0) VolumePal = 0;
-    if (VolumePal < -10000) VolumePal = -10000;
-    for (int ch = 0; ch < MAX_CHANNEL_NUM; ch++)
-    {
-        data->NextPlayVolume[ch] = VolumePal;
-        data->ValidNextPlayVolume[ch] = 1;
-    }
-    return 0;
-}
-
-// ------------------------------------------------------------------------------------------------
-// チャンネルごとの音量（音への反映は、チャンネル 0 だけ。本家の既定の方式と同じ）
-// ------------------------------------------------------------------------------------------------
-int SetChannelVolumeSoundMem(int Channel, int VolumePal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-    if (Channel < 0 || Channel >= MAX_CHANNEL_NUM) return -1;
-
-    VolumePal -= 10000;     // 本家は、上限（0）では丸めない
-    if (VolumePal < -10000) VolumePal = -10000;
-    for (int i = 0; i < data->BufferNum; i++)
-    {
-        Sound_SetBufferChannelVolume(data, i, Channel, VolumePal);
-    }
-    data->BaseVolume[Channel] = VolumePal;
-    return 0;
-}
-
-int ChangeChannelVolumeSoundMem(int Channel, int VolumePal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-    if (Channel < 0 || Channel >= MAX_CHANNEL_NUM) return -1;
-
-    const int volume = Sound_VolumeToHundredthDB(VolumePal);
-    for (int i = 0; i < data->BufferNum; i++)
-    {
-        Sound_SetBufferChannelVolume(data, i, Channel, volume);
-    }
-    data->BaseVolume[Channel] = volume;
-    return 0;
-}
-
-int GetChannelVolumeSoundMem(int Channel, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-    if (Channel < 0 || Channel >= MAX_CHANNEL_NUM) return -1;
-
-    return data->BufferVolume[data->BackPlayBufferNo][Channel] + 10000;
-}
-
-int GetChannelVolumeSoundMem2(int Channel, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-    if (Channel < 0 || Channel >= MAX_CHANNEL_NUM) return -1;
-
-    const int result = data->BufferVolume[data->BackPlayBufferNo][Channel];
-    const double Min = 0.0000000001;
-    const double Max = 1.0;
-    return (int)((std::pow(10.0f, result / 50.0f / 100.0f) / (Max - Min)) * 255);
-}
-
-// 本家は、チャンネル番号を検査せず、範囲外に書き込む。ここでは -1 を返す
-int SetNextPlayChannelVolumeSoundMem(int Channel, int VolumePal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-    if (Channel < 0 || Channel >= MAX_CHANNEL_NUM) return -1;
-
-    VolumePal -= 10000;
-    if (VolumePal > 0) VolumePal = 0;
-    if (VolumePal < -10000) VolumePal = -10000;
-    data->NextPlayVolume[Channel] = VolumePal;
-    data->ValidNextPlayVolume[Channel] = 1;
-    return 0;
-}
-
-int ChangeNextPlayChannelVolumeSoundMem(int Channel, int VolumePal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-    if (Channel < 0 || Channel >= MAX_CHANNEL_NUM) return -1;
-
-    if (VolumePal > 255) VolumePal = 255;
-    else if (VolumePal < 0) VolumePal = 0;
-    data->NextPlayVolume[Channel] = Sound_VolumeToHundredthDB(VolumePal);
-    data->ValidNextPlayVolume[Channel] = 1;
-    return 0;
-}
-
-// ------------------------------------------------------------------------------------------------
-// 周波数
-// ------------------------------------------------------------------------------------------------
-int SetFrequencySoundMem(int FrequencyPal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    if (FrequencyPal == -1) FrequencyPal = 0; // 本家と同じ（-1 は元の周波数）
-    for (int i = 0; i < data->BufferNum; i++)
-    {
-        Sound_SetBufferFrequency(data, i, FrequencyPal);
-    }
-    data->BaseFrequency = FrequencyPal;
-    return 0;
-}
-
-// 最後に再生したバッファの周波数を返す（元の周波数のときは、元の周波数。本家の XAudio 方式と同じ）
-int GetFrequencySoundMem(int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    const int frequency = data->BufferFrequency[data->BackPlayBufferNo];
-    if (frequency <= 0) return Sound_GetOriginalFrequency(data);
-    return frequency;
-}
-
-// 元の周波数を設定し直す
-int ResetFrequencySoundMem(int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    return SetFrequencySoundMem(Sound_GetOriginalFrequency(data), SoundHandle);
-}
-
-int SetNextPlayFrequencySoundMem(int FrequencyPal, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    if (FrequencyPal == -1) FrequencyPal = 0;
-    data->NextPlayFrequency = FrequencyPal;
-    data->ValidNextPlayFrequency = 1;
-    return 0;
-}
-
-// ------------------------------------------------------------------------------------------------
-// 再生位置とループ位置
-// ------------------------------------------------------------------------------------------------
-int SetCurrentPositionSoundMem(long long SamplePosition, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    // 本家と同じく、最後に再生したバッファの位置を変える
-    if (ma_sound_seek_to_pcm_frame(&data->Sounds[data->BackPlayBufferNo], (ma_uint64)SamplePosition) != MA_SUCCESS) return -1;
-    return 0;
-}
-
-// ミリ秒とサンプルの変換（本家の MilliSecPositionToSamplePosition / SamplePositionToMilliSecPosition。切り捨て）
-//   a * b / c を、掛け算であふれないように計算する（本家は 128bit で計算する）
-static long long Sound_MulDiv(long long a, long long b, long long c)
-{
-    return (a / c) * b + ((a % c) * b) / c;
-}
-
-static long long Sound_MilliSecToSample(int SamplesPerSec, long long MilliSec)
-{
-    return Sound_MulDiv(MilliSec, SamplesPerSec, 1000);
-}
-
-static long long Sound_SampleToMilliSec(int SamplesPerSec, long long Sample)
-{
-    return Sound_MulDiv(Sample, 1000, SamplesPerSec);
-}
-
-// 全長（サンプル）
-static long long Sound_GetTotalSample(SoundHandleData* data)
-{
-    ma_uint64 total = 0;
-    ma_sound_get_length_in_pcm_frames(&data->Sounds[0], &total);
-    return (long long)total;
-}
-
-// 1 サンプル（全チャンネル）のバイト数（本家の BufferFormat.nBlockAlign）。本家は 16bit PCM にして持つので、チャンネル数 × 2
-static int Sound_GetBlockAlign(SoundHandleData* data)
-{
-    ma_uint32 channels = 0;
-    ma_sound_get_data_format(&data->Sounds[0], NULL, &channels, NULL, NULL, 0);
-    return (int)channels * 2;
-}
-
-// 元の周波数（サンプリングレート）。取得できなければ 0
-static int Sound_GetSamplesPerSec(SoundHandleData* data)
-{
-    return Sound_GetOriginalFrequency(data);
-}
-
-// 最後に再生したバッファの再生位置（サンプル）
-static long long Sound_GetCurrentSample(SoundHandleData* data)
-{
-    ma_uint64 cursor = 0;
-    ma_sound_get_cursor_in_pcm_frames(&data->Sounds[data->BackPlayBufferNo], &cursor);
-    return (long long)cursor;
-}
-
-// ------------------------------------------------------------------------------------------------
-// 再生位置と長さ（バイト単位は、16bit PCM として数える）
-// ------------------------------------------------------------------------------------------------
-long long GetSoundTotalSample(int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    return Sound_GetTotalSample(data);
-}
-
-long long GetSoundTotalTime(int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    const int rate = Sound_GetSamplesPerSec(data);
-    if (rate <= 0) return -1;
-    return Sound_SampleToMilliSec(rate, Sound_GetTotalSample(data));
-}
-
-long long GetSoundCurrentPosition(int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    return Sound_GetCurrentSample(data) * Sound_GetBlockAlign(data);
-}
-
-long long GetCurrentPositionSoundMem(int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    return Sound_GetCurrentSample(data);
-}
-
-long long GetSoundCurrentTime(int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    const int rate = Sound_GetSamplesPerSec(data);
-    if (rate <= 0) return -1;
-    return Sound_SampleToMilliSec(rate, Sound_GetCurrentSample(data));
-}
-
-// バイト位置を変える。範囲の外ならエラー（本家の SoundBuffer_SetCurrentPosition と同じ。位置は DWORD に切り詰める）
-static int Sound_SetCurrentByte(SoundHandleData* data, long long Byte)
-{
-    const int blockAlign = Sound_GetBlockAlign(data);
-    if (blockAlign <= 0) return -1;
-
-    const unsigned int newPos = (unsigned int)Byte;
-    const long long sample = (long long)(newPos / (unsigned int)blockAlign);
-    if (sample >= Sound_GetTotalSample(data)) return -1;
-
-    if (ma_sound_seek_to_pcm_frame(&data->Sounds[data->BackPlayBufferNo], (ma_uint64)sample) != MA_SUCCESS) return -1;
-    return 0;
-}
-
-int SetSoundCurrentPosition(long long Byte, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    return Sound_SetCurrentByte(data, Byte);
-}
-
-int SetSoundCurrentTime(long long Time, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    const int rate = Sound_GetSamplesPerSec(data);
-    if (rate <= 0) return -1;
-    return Sound_SetCurrentByte(data, Sound_MilliSecToSample(rate, Time) * Sound_GetBlockAlign(data));
-}
-
-// ------------------------------------------------------------------------------------------------
-// ループ位置
-//   本家は、ループ位置を設定するとストリーム再生に変える。こちらは変えずに、miniaudio のループ点で再現する
-// ------------------------------------------------------------------------------------------------
-// 覚えているループ位置を、全バッファに反映する（戻る位置〜戻り始める位置）
-static void Sound_ApplyLoopPoint(SoundHandleData* data)
-{
-    const long long total = Sound_GetTotalSample(data);
-    const long long begin = data->LoopSamplePosition;
-    const long long end = data->LoopStartSamplePosition > 0 ? data->LoopStartSamplePosition : total;
-    if (begin >= end) return;
-
-    for (int i = 0; i < data->BufferNum; i++)
-    {
-        ma_data_source_set_loop_point_in_pcm_frames(ma_sound_get_data_source(&data->Sounds[i]), (ma_uint64)begin, (ma_uint64)end);
-    }
-}
-
-// 初めて設定するときに、ストリーム再生に変える代わりの準備（本家は、変えるときに終端を -1 にする）
-static void Sound_SetupLoop(SoundHandleData* data)
-{
-    if (data->LoopConverted != 0) return;
-    data->LoopConverted = 1;
-    data->LoopStartSamplePosition = -1;
-}
-
-// ループ位置（戻る位置）をサンプル単位で設定する。-1 で解除
-int SetLoopSamplePosSoundMem(long long LoopSamplePosition, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    // 音の長さ以上の位置は設定できない（本家と同じ）
-    if (Sound_GetTotalSample(data) <= LoopSamplePosition) return -1;
-
-    if (LoopSamplePosition == -1)
-    {
-        data->LoopSamplePosition = 0;
-    }
-    else
-    {
-        Sound_SetupLoop(data);
-        data->LoopSamplePosition = LoopSamplePosition;
-    }
-    Sound_ApplyLoopPoint(data);
-    return 0;
-}
-
-// ループ位置（戻り始める位置）をサンプル単位で設定する。-1 で解除
-int SetLoopStartSamplePosSoundMem(long long LoopStartSamplePosition, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    if (Sound_GetTotalSample(data) <= LoopStartSamplePosition) return -1;
-
-    if (LoopStartSamplePosition == -1)
-    {
-        data->LoopStartSamplePosition = -1;
-    }
-    else
-    {
-        Sound_SetupLoop(data);
-        data->LoopStartSamplePosition = LoopStartSamplePosition;
-    }
-    Sound_ApplyLoopPoint(data);
-    return 0;
-}
-
-// ループ位置をミリ秒で設定する。-1 で解除
-int SetLoopTimePosSoundMem(long long LoopTime, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    const int rate = Sound_GetSamplesPerSec(data);
-    return SetLoopSamplePosSoundMem(LoopTime == -1 ? -1 : Sound_MilliSecToSample(rate, LoopTime), SoundHandle);
-}
-
-int SetLoopPosSoundMem(long long LoopTime, int SoundHandle)
-{
-    return SetLoopTimePosSoundMem(LoopTime, SoundHandle);   // 本家も同じ
-}
-
-int SetLoopStartTimePosSoundMem(long long LoopStartTime, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    const int rate = Sound_GetSamplesPerSec(data);
-    return SetLoopStartSamplePosSoundMem(LoopStartTime == -1 ? -1 : Sound_MilliSecToSample(rate, LoopStartTime), SoundHandle);
-}
-
-int SetLoopAreaSamplePosSoundMem(long long LoopStartSamplePosition, long long LoopEndSamplePosition, int SoundHandle)
-{
-    if (LoopStartSamplePosition >= LoopEndSamplePosition) return -1;
-    if (SetLoopSamplePosSoundMem(LoopStartSamplePosition, SoundHandle) < 0) return -1;
-    if (SetLoopStartSamplePosSoundMem(LoopEndSamplePosition, SoundHandle) < 0) return -1;
-    return 0;
-}
-
-int SetLoopAreaTimePosSoundMem(long long LoopStartTime, long long LoopEndTime, int SoundHandle)
-{
-    if (LoopStartTime >= LoopEndTime) return -1;
-    if (SetLoopTimePosSoundMem(LoopStartTime, SoundHandle) < 0) return -1;
-    if (SetLoopStartTimePosSoundMem(LoopEndTime, SoundHandle) < 0) return -1;
-    return 0;
-}
-
-int GetLoopAreaSamplePosSoundMem(long long* LoopStartSamplePosition, long long* LoopEndSamplePosition, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    if (LoopStartSamplePosition != nullptr) *LoopStartSamplePosition = data->LoopSamplePosition;
-    if (LoopEndSamplePosition != nullptr) *LoopEndSamplePosition = data->LoopStartSamplePosition;
-    return 0;
-}
-
-int GetLoopAreaTimePosSoundMem(long long* LoopStartTime, long long* LoopEndTime, int SoundHandle)
-{
-    SoundHandleData* data = Sound_Check(SoundHandle);
-    if (data == nullptr) return -1;
-
-    long long start = 0;
-    long long end = 0;
-    if (GetLoopAreaSamplePosSoundMem(&start, &end, SoundHandle) < 0) return -1;
-
-    const int rate = Sound_GetSamplesPerSec(data);
-    if (rate <= 0) return -1;
-    if (LoopStartTime != nullptr) *LoopStartTime = Sound_SampleToMilliSec(rate, start);
-    if (LoopEndTime != nullptr) *LoopEndTime = Sound_SampleToMilliSec(rate, end);
-    return 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1550,6 +701,80 @@ int Sound_ProcessPlayFinishDelete()
     {
         if (CheckSoundMem(list[i]) == 0) DeleteSoundMem(list[i]);   // 削除すると、リストからも外れる
     }
+    Music_Process();    // MIDI の周期的処理（本家の ProcessMusicMem）
     return 0;
 }
 
+// ------------------------------------------------------------------------------------------------
+// 文字列の長さを渡す版（WithStrLen）
+//   本家と同じく、長さ分だけを切り出して、終わりに 0 を付けた複製を作り、本体を呼ぶ。文字列が NULL なら -1
+// ------------------------------------------------------------------------------------------------
+static int Sound_CopyWithStrLen(const char* Str, size_t Length, std::string* Out)
+{
+    if (Str == nullptr) return -1;
+    Out->assign(Str, Length);
+    return 0;
+}
+
+int LoadSoundMemBaseWithStrLen(const char* FileName, size_t FileNameLength, int BufferNum, int UnionHandle)
+{
+    std::string name;
+    if (Sound_CopyWithStrLen(FileName, FileNameLength, &name) != 0) return -1;
+    return LoadSoundMemBase(name.c_str(), BufferNum, UnionHandle);
+}
+
+int LoadSoundMemWithStrLen(const char* FileName, size_t FileNameLength, int BufferNum, int UnionHandle)
+{
+    std::string name;
+    if (Sound_CopyWithStrLen(FileName, FileNameLength, &name) != 0) return -1;
+    return LoadSoundMem(name.c_str(), BufferNum, UnionHandle);
+}
+
+int LoadSoundMemToBufNumSiteiWithStrLen(const char* FileName, size_t FileNameLength, int BufferNum)
+{
+    std::string name;
+    if (Sound_CopyWithStrLen(FileName, FileNameLength, &name) != 0) return -1;
+    return LoadSoundMemToBufNumSitei(name.c_str(), BufferNum);
+}
+
+int LoadBGMWithStrLen(const char* FileName, size_t FileNameLength)
+{
+    std::string name;
+    if (Sound_CopyWithStrLen(FileName, FileNameLength, &name) != 0) return -1;
+    return LoadBGM(name.c_str());
+}
+
+int LoadSoundMem2WithStrLen(const char* FileName1, size_t FileName1Length, const char* FileName2, size_t FileName2Length)
+{
+    std::string name1;
+    std::string name2;
+    if (Sound_CopyWithStrLen(FileName1, FileName1Length, &name1) != 0) return -1;
+    if (Sound_CopyWithStrLen(FileName2, FileName2Length, &name2) != 0) return -1;
+    return LoadSoundMem2(name1.c_str(), name2.c_str());
+}
+
+int AddStreamSoundMemToFileWithStrLen(const char* WaveFile, size_t WaveFileLength, int LoopNum, int SoundHandle, int StreamDataType, int UnionHandle)
+{
+    std::string name;
+    if (Sound_CopyWithStrLen(WaveFile, WaveFileLength, &name) != 0) return -1;
+    return AddStreamSoundMemToFile(name.c_str(), LoopNum, SoundHandle, StreamDataType, UnionHandle);
+}
+
+int PlaySoundFileWithStrLen(const char* FileName, size_t FileNameLength, int PlayType)
+{
+    std::string name;
+    if (Sound_CopyWithStrLen(FileName, FileNameLength, &name) != 0) return -1;
+    return PlaySoundFile(name.c_str(), PlayType);
+}
+
+int PlaySoundWithStrLen(const char* FileName, size_t FileNameLength, int PlayType)
+{
+    return PlaySoundDXWithStrLen(FileName, FileNameLength, PlayType);
+}
+
+int PlaySoundDXWithStrLen(const char* FileName, size_t FileNameLength, int PlayType)
+{
+    std::string name;
+    if (Sound_CopyWithStrLen(FileName, FileNameLength, &name) != 0) return -1;
+    return PlaySoundDX(name.c_str(), PlayType);
+}

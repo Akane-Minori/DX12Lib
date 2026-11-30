@@ -19,34 +19,36 @@ static void ColorToFloat4(unsigned int Color, float out[4])
 	out[0] = ((Color >> 16) & 0xFF) / 255.0f * (brightRed / 255.0f);
 	out[1] = ((Color >> 8) & 0xFF) / 255.0f * (brightGreen / 255.0f);
 	out[2] = (Color & 0xFF) / 255.0f * (brightBlue / 255.0f);
-	out[3] = 1.0f;
-	if (DrawSetting_GetBlendMode() == DX_BLENDMODE_ALPHA)
-		out[3] = DrawSetting_GetBlendParam() / 255.0f;
+	out[3] = DrawSetting_GetBlendAlpha();
 }
 
 
 // ------------------------------------------------------------------------------------------------
 // 図形バッチに頂点を積む
 // ------------------------------------------------------------------------------------------------
-void GraphicPrimitive_PushTriangles(const ColorVertex2D* vertices, size_t vertexCount, bool useAlpha)
+void GraphicPrimitive_PushTriangles(const ColorVertex2D* vertices, size_t vertexCount, int blend)
 {
-	bool needFlush = (g_BatchKind != BatchKind::Triangle) || (g_BatchUseAlpha != useAlpha)
+	const int alphaTest = DrawSetting_GetAlphaTestKey();
+	bool needFlush = (g_BatchKind != BatchKind::Triangle) || (g_BatchBlend != blend) || (g_BatchAlphaTest != alphaTest)
 		|| (g_TriangleVertices.size() + vertexCount > MaxPrimitiveVertexCount);
 	if (needFlush) FlushCurrentBatch();
 
 	g_BatchKind = BatchKind::Triangle;
-	g_BatchUseAlpha = useAlpha;
+	g_BatchBlend = blend;
+	g_BatchAlphaTest = alphaTest;
 	g_TriangleVertices.insert(g_TriangleVertices.end(), vertices, vertices + vertexCount);
 }
 
-void GraphicPrimitive_PushLines(const ColorVertex2D* vertices, size_t vertexCount, bool useAlpha)
+void GraphicPrimitive_PushLines(const ColorVertex2D* vertices, size_t vertexCount, int blend)
 {
-	bool needFlush = (g_BatchKind != BatchKind::Line) || (g_BatchUseAlpha != useAlpha)
+	const int alphaTest = DrawSetting_GetAlphaTestKey();
+	bool needFlush = (g_BatchKind != BatchKind::Line) || (g_BatchBlend != blend) || (g_BatchAlphaTest != alphaTest)
 		|| (g_LineVertices.size() + vertexCount > MaxPrimitiveVertexCount);
 	if (needFlush) FlushCurrentBatch();
 
 	g_BatchKind = BatchKind::Line;
-	g_BatchUseAlpha = useAlpha;
+	g_BatchBlend = blend;
+	g_BatchAlphaTest = alphaTest;
 	g_LineVertices.insert(g_LineVertices.end(), vertices, vertices + vertexCount);
 }
 
@@ -61,12 +63,12 @@ int DrawLine(int x1, int y1, int x2, int y2, unsigned int Color, int Thickness)
 	Graphic_ScreenToNDC((float)x1, (float)y1, nx1, ny1);
 	Graphic_ScreenToNDC((float)x2, (float)y2, nx2, ny2);
 
-	bool useAlpha = (DrawSetting_GetBlendMode() == DX_BLENDMODE_ALPHA);
+	const int blend = DrawSetting_GetRenderBlend(false);
 	ColorVertex2D verts[2] = {
 		{ nx1, ny1, c[0], c[1], c[2], c[3] },
 		{ nx2, ny2, c[0], c[1], c[2], c[3] },
 	};
-	GraphicPrimitive_PushLines(verts, 2, useAlpha);
+	GraphicPrimitive_PushLines(verts, 2, blend);
 	// Thicknessは未対応(常に1px)
 	return 0;
 }
@@ -83,7 +85,7 @@ int DrawBox(int x1, int y1, int x2, int y2, unsigned int Color, int FillFlag, in
 		Graphic_ScreenToNDC((float)x1, (float)y1, nx1, ny1);
 		Graphic_ScreenToNDC((float)x2, (float)y2, nx2, ny2);
 
-		bool useAlpha = (DrawSetting_GetBlendMode() == DX_BLENDMODE_ALPHA);
+		const int blend = DrawSetting_GetRenderBlend(false);
 		ColorVertex2D verts[6] = {
 			{ nx1, ny1, c[0], c[1], c[2], c[3] },
 			{ nx2, ny1, c[0], c[1], c[2], c[3] },
@@ -92,7 +94,7 @@ int DrawBox(int x1, int y1, int x2, int y2, unsigned int Color, int FillFlag, in
 			{ nx2, ny2, c[0], c[1], c[2], c[3] },
 			{ nx1, ny2, c[0], c[1], c[2], c[3] },
 		};
-		GraphicPrimitive_PushTriangles(verts, 6, useAlpha);
+		GraphicPrimitive_PushTriangles(verts, 6, blend);
 	}
 	else
 	{
@@ -125,13 +127,13 @@ int DrawTriangle(int x1, int y1, int x2, int y2, int x3, int y3, unsigned int Co
 		Graphic_ScreenToNDC((float)x2, (float)y2, n2x, n2y);
 		Graphic_ScreenToNDC((float)x3, (float)y3, n3x, n3y);
 
-		bool useAlpha = (DrawSetting_GetBlendMode() == DX_BLENDMODE_ALPHA);
+		const int blend = DrawSetting_GetRenderBlend(false);
 		ColorVertex2D verts[3] = {
 			{ n1x, n1y, c[0], c[1], c[2], c[3] },
 			{ n2x, n2y, c[0], c[1], c[2], c[3] },
 			{ n3x, n3y, c[0], c[1], c[2], c[3] },
 		};
-		GraphicPrimitive_PushTriangles(verts, 3, useAlpha);
+		GraphicPrimitive_PushTriangles(verts, 3, blend);
 	}
 	else
 	{
@@ -382,7 +384,7 @@ static void AA_Emit(const AAVerts& v, unsigned int Color)
 		const ColorVertex2D cv = { nx, ny, c[0], c[1], c[2], c[3] * v[i].a };
 		verts[i] = cv;
 	}
-	GraphicPrimitive_PushTriangles(verts.data(), verts.size(), true);
+	GraphicPrimitive_PushTriangles(verts.data(), verts.size(), DrawSetting_GetRenderBlend(true)); // アンチエイリアスの縁は、NOBLEND でもαで混ぜる
 }
 
 static int AA_ClampPosnum(int posnum)
@@ -546,3 +548,4 @@ unsigned int GetPixel(int x, int y)
 	if (!Screen_ReadPixel(x, y, rgba)) return 0xffffffff;
 	return 0xff000000u | ((unsigned int)rgba[0] << 16) | ((unsigned int)rgba[1] << 8) | (unsigned int)rgba[2];
 }
+

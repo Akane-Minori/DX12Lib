@@ -225,6 +225,7 @@ int Screen_MakeWithFormat(int SizeX, int SizeY, int UseAlphaChannel, ScreenForma
 	HRESULT hr = g_pDevice->CreateCommittedResource(&defaultHeapProps, D3D12_HEAP_FLAG_NONE,
 		&texDesc, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, samples > 1 ? nullptr : &clearValue, IID_PPV_ARGS(&texture));
 	if (FAILED(hr)) return -1;
+	texture->SetName(L"ScreenTexture");
 
 	// マルチサンプルの描画用テクスチャ( 描画先。常にレンダーターゲット状態 )
 	Microsoft::WRL::ComPtr<ID3D12Resource> msTexture;
@@ -236,6 +237,7 @@ int Screen_MakeWithFormat(int SizeX, int SizeY, int UseAlphaChannel, ScreenForma
 		hr = g_pDevice->CreateCommittedResource(&defaultHeapProps, D3D12_HEAP_FLAG_NONE,
 			&msDesc, D3D12_RESOURCE_STATE_RENDER_TARGET, &clearValue, IID_PPV_ARGS(&msTexture));
 		if (FAILED(hr)) return -1;
+		msTexture->SetName(L"ScreenMsTexture");
 	}
 
 	// ハンドルを作る(作れなければ、RTV を消費する前に終了する)
@@ -297,10 +299,15 @@ int GetScreenState(int* SizeX, int* SizeY, int* ColorBitDepth)
 }
 
 // ------------------------------------------------------------------------------------------------
-// 深度バッファをクリアする( 深度バッファは、3D描画の実装時に作る )
+// 深度バッファをクリアする( 本家と同じ：ClearRect は使わず、描画先全体をクリアする。無ければ作る )
 // ------------------------------------------------------------------------------------------------
 int ClearDrawScreenZBuffer(const RECT* ClearRect)
 {
 	(void)ClearRect;
-	return 0;
+	// 溜まっている描画を出し、記録中でなければ開く( ClearDrawScreen と同じく、開いたままにする )
+	if (g_CmdListOpen) FlushCurrentBatch();
+	Screen_BeginCommands();
+	return Screen_ClearDepth(g_DrawScreen, true);
 }
+
+

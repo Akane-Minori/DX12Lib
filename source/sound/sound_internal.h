@@ -89,6 +89,76 @@ int Sound_IsBufferPlaying(SoundHandleData* Data, int Index);
 void Sound_SetBufferVolumePan(SoundHandleData* Data, int Index, int Volume, int Pan);   // 音量とパンを覚えて、反映する
 void Sound_RefreshBufferVolume(SoundHandleData* Data, int Index);                       // 覚えている音量とパンを、3D の計算結果も入れて反映し直す
 
+// ---- sound.cpp が、sound_param.cpp / sound_position.cpp / sound_stream.cpp にも提供する ----
+extern int g_EngineInitialized;
+int Sound_GetOriginalFrequency(SoundHandleData* data);
+void Sound_SetBufferChannelVolume(SoundHandleData* Data, int Index, int Channel, int Volume);
+void Sound_SetBufferPan(SoundHandleData* Data, int Index, int Pan);
+void Sound_SetBufferFrequency(SoundHandleData* data, int Index, int Frequency);
+
+// ---- sound_position.cpp が、sound_stream.cpp にも提供する ----
+long long Sound_GetTotalSample(SoundHandleData* data);
+int Sound_GetBlockAlign(SoundHandleData* data);
+int Sound_GetSamplesPerSec(SoundHandleData* data);
+long long Sound_MilliSecToSample(int SamplesPerSec, long long MilliSec);
+long long Sound_SampleToMilliSec(int SamplesPerSec, long long Sample);
+
+// ---- sound_stream.cpp が提供する ----
+void Stream_Destroy(SoundStream* s);
+
+// ---- sound.cpp が、sound_music.cpp にも提供する ----
+int LoadSoundMemBase_UseGParam(const char* FileName, int BufferNum, int UnionHandle, int ASyncLoadFlag, int ASyncThread);
+
+// ------------------------------------------------------------------------------------------------
+// ミュージックハンドル（MIDI。sound_music.cpp）
+//   本家の MIDIHANDLEDATA / MIDISYSTEMDATA と同じ構成。環境ごとの処理（MusicPF_...）は
+//   Windows が sound_midi_win.cpp（MCI）、それ以外が sound_midi_tsf.cpp（TinySoundFont）
+// ------------------------------------------------------------------------------------------------
+const int MAX_MUSIC_NUM = 256;          // 本家の MAX_MUSIC_NUM
+
+struct MusicHandleData
+{
+    HandleInfo Info;                // 必ず先頭
+    void* DataImage;                // MIDI ファイルの中身（コピー）
+    size_t DataSize;
+    int Volume;                     // 0〜255（既定 255）
+    int PlayFlag;                   // 演奏中か
+    int PlayStartFlag;              // 演奏が始まったか
+    int StartTime;                  // 演奏を始めた時間
+};
+
+struct MidiSystemData
+{
+    int PlayFlag;                   // 演奏中フラグ
+    int PlayHandle;                 // 演奏中のハンドル
+    int LoopFlag;                   // ループ演奏か
+    int StartTime;
+    int MemImagePlayFlag;           // 一時ファイルから演奏しているか
+    int DefaultHandle;              // PlayMusic などで使うハンドル
+    int DefaultHandleToSoundHandleFlag; // DefaultHandle は、サウンドハンドルか
+};
+extern MidiSystemData g_Midi;
+
+int Music_Init();                   // Sound_Init から呼ぶ
+int Music_End();                    // Sound_End から、エンジンを消す前に呼ぶ
+int Music_Process();                // Sound_ProcessPlayFinishDelete から呼ぶ（ProcessMusicMem）
+
+// ---- 環境ごとの処理（sound_midi_win.cpp / sound_midi_tsf.cpp が提供する。本家の ..._PF）----
+int MusicPF_Init();
+int MusicPF_End();
+int MusicPF_Load(MusicHandleData* Data);                // 読み込みの環境依存処理
+int MusicPF_Terminate(MusicHandleData* Data);
+int MusicPF_Play(MusicHandleData* Data, int PlayType);  // 失敗は -1
+int MusicPF_Stop(MusicHandleData* Data);
+int MusicPF_Check(MusicHandleData* Data);
+int MusicPF_Process(MusicHandleData* Data);
+int MusicPF_GetMemPosition(MusicHandleData* Data);
+int MusicPF_SetVolume(int Volume);
+int MusicPF_GetPosition();
+
+// ---- sound_beep.cpp が提供する ----
+void Beep_End();                                                    // ビープ音の後始末（Sound_End から、エンジンを消す前に呼ぶ）
+
 // ---- sound_3d.cpp が提供する ----
 int Sound3D_Init();
 int Sound3D_End();

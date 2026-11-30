@@ -217,6 +217,8 @@ int Window_ProcessEvents()
     {
         return -1;
     }
+
+    Input_ProcessJoypadChange();        // 接続が変わっていたら、ジョイパッドを調べ直す
     return 0;
 }
 
@@ -362,3 +364,4 @@ int SetFullSceneAntiAliasingMode(int Samples, int Quality)
     g_FSAAQuality = Quality;
     return 0;
 }
+

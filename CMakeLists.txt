@@ -88,6 +88,12 @@ add_library(DX12Library STATIC
     "source/window/window.cpp"
     "source/window/input/input.cpp"
     "source/window/input/input_glfw.cpp"
+    "source/window/input/input_joypad.cpp"
+    "source/window/input/input_joypad_axis_win.cpp"
+    "source/window/input/input_key_handle.cpp"
+    "source/window/input/input_key_handle_edit.cpp"
+    "source/window/input/input_string.cpp"
+    "source/window/input/input_string_win.cpp"
 
     "source/graphic/graphic.cpp"
     "source/graphic/primitive/primitive.cpp"
@@ -109,7 +115,16 @@ add_library(DX12Library STATIC
     "source/graphic/screen/screen_base.cpp"
     
     "source/sound/sound.cpp"
-    "source/sound/sound_3d.cpp")
+    "source/sound/sound_3d.cpp"
+    "source/sound/sound_param.cpp"
+    "source/sound/sound_position.cpp"
+    "source/sound/sound_stream.cpp"
+    "source/sound/sound_tag.cpp"
+    "source/sound/sound_vorbis.cpp"
+    "source/sound/sound_beep.cpp"
+    "source/sound/sound_music.cpp"
+    "source/sound/sound_midi_win.cpp"
+    "source/sound/sound_midi_tsf.cpp")
 add_dependencies(DX12Library CompileShaders)
 
 if(WIN32)
@@ -140,3 +155,7 @@ target_link_libraries(DX12LibTest4 PRIVATE DX12Library Threads::Threads)
 # ウィンドウの確認用
 add_executable(DX12LibTest6 "source/main6.cpp")
 target_link_libraries(DX12LibTest6 PRIVATE DX12Library Threads::Threads)
+
+# ブレンドモードの確認用( NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR )
+add_executable(DX12LibTest100 "source/main100.cpp")
+target_link_libraries(DX12LibTest100 PRIVATE DX12Library Threads::Threads)

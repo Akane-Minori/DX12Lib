@@ -1,5 +1,5 @@
 // 入力の GLFW 側の実装（バックエンド、コールバック、WaitKey）。
-// ロジックは input.cpp にある。ここは GLFW を呼ぶだけ。
+// ロジックは input.cpp と input_joypad.cpp にある。ここは GLFW を呼ぶだけ。
 #include "input.h"
 #include "input_internal.h"
 #include "../window.h"
@@ -113,6 +113,64 @@ static int BackendIsMouseInClient(void)
 }
 
 // ------------------------------------------------------------------------------------------------
+// ジョイパッドの読み取り口（input_joypad.cpp から呼ばれる）
+// ------------------------------------------------------------------------------------------------
+static_assert(GLFW_JOYSTICK_LAST + 1 == INPUT_JOYPAD_ID_NUM, "joystick id num");
+
+static int BackendJoypadIsPresent(int Id)
+{
+    return glfwJoystickPresent(Id) == GLFW_TRUE ? 1 : 0;
+}
+
+static const char* BackendJoypadGetGUID(int Id)
+{
+    return glfwGetJoystickGUID(Id);
+}
+
+static const float* BackendJoypadGetAxes(int Id, int* Count)
+{
+    return glfwGetJoystickAxes(Id, Count);
+}
+
+static const unsigned char* BackendJoypadGetButtons(int Id, int* Count)
+{
+    // ボタンの配列の後ろには、ハット 1 つにつき 4 個が足される（GLFW_JOYSTICK_HAT_BUTTONS の既定値）ので、数から引く。
+    // 先にハットの数を調べる（後に呼ぶと、切断が分かったときに、ボタンの配列が解放されるかもしれない）
+    int HatNum = 0;
+    glfwGetJoystickHats(Id, &HatNum);
+
+    int Num = 0;
+    const unsigned char* Buttons = glfwGetJoystickButtons(Id, &Num);
+    *Count = (Buttons != nullptr && Num >= HatNum * 4) ? Num - HatNum * 4 : 0;
+    return Buttons;
+}
+
+static const unsigned char* BackendJoypadGetHats(int Id, int* Count)
+{
+    return glfwGetJoystickHats(Id, Count);
+}
+
+static unsigned int BackendJoypadGetTimeMs(void)
+{
+    using namespace std::chrono;
+    return (unsigned int)duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+// 軸の種類は GLFW で分からないので、名前と GUID で装置を探して調べる
+static int BackendJoypadGetAxisKinds(int Id, int* Kinds, int MaxNum)
+{
+    const char* Name = glfwGetJoystickName(Id);
+    const char* Guid = glfwGetJoystickGUID(Id);
+    return Input_FindJoypadAxisKinds(Name, Guid, Kinds, MaxNum);
+}
+
+// 接続と切断の通知（glfwPollEvents の中か、読み取り中に呼ばれる）
+static void OnJoystick(int /*Id*/, int /*Event*/)
+{
+    Input_OnJoypadConnectionChange();
+}
+
+// ------------------------------------------------------------------------------------------------
 // コールバック（glfwPollEvents を呼んだスレッド = メインスレッドで動く）
 // ------------------------------------------------------------------------------------------------
 static void OnMouseButton(GLFWwindow* Window, int Button, int Action, int /*Mods*/)
@@ -159,15 +217,35 @@ void Input_AttachWindow(void* GlfwWindow)
 
     glfwSetMouseButtonCallback(g_InputWindow, OnMouseButton);
     glfwSetScrollCallback(g_InputWindow, OnScroll);
+
+    // ジョイパッド
+    glfwSetJoystickCallback(OnJoystick);
+
+    InputJoypadBackend Joypad;
+    Joypad.IsPresent  = BackendJoypadIsPresent;
+    Joypad.GetGUID    = BackendJoypadGetGUID;
+    Joypad.GetAxes    = BackendJoypadGetAxes;
+    Joypad.GetButtons = BackendJoypadGetButtons;
+    Joypad.GetHats    = BackendJoypadGetHats;
+    Joypad.GetTimeMs  = BackendJoypadGetTimeMs;
+    Joypad.GetAxisKinds = BackendJoypadGetAxisKinds;
+    Input_SetJoypadBackend(&Joypad);
+
+    // 文字入力
+    InputString_Reset();
+    Input_AttachCharReceiver(GlfwWindow);
 }
 
 void Input_DetachWindow(void)
 {
+    Input_DetachCharReceiver();
     if (g_InputWindow != nullptr)
     {
         glfwSetMouseButtonCallback(g_InputWindow, nullptr);
         glfwSetScrollCallback(g_InputWindow, nullptr);
     }
+    glfwSetJoystickCallback(nullptr);
+    Input_SetJoypadBackend(nullptr);
     Input_SetBackend(nullptr);
     g_InputWindow = nullptr;
 }
@@ -189,3 +267,5 @@ int WaitKey(void)
     }
     return BackCode;
 }
+
+

@@ -20,7 +20,7 @@ static ID3D12Resource* g_BatchBlendTexture = nullptr;
 
 // 画像バッチにインスタンスを1つ積む( バッチの区切りの判定と、明るさ・描画モードの設定を行う )
 // vertexCount は 1枚あたりの頂点数。違う頂点数の描画は、同じ DrawInstanced にまとめられないので、バッチを区切る
-static void PushImageInstance(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool useAlpha, UINT vertexCount,
+static void PushImageInstance(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool transFlag, UINT vertexCount,
 	ImageInstanceData& inst)
 {
 	// ブレンド画像( SetBlendGraph )
@@ -34,14 +34,20 @@ static void PushImageInstance(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HAN
 	if (pBlend != nullptr) GraphicImage_TransitionScreenToShaderResource(blendSetting.Handle); // MakeScreen の画面なら、画像として読める状態にする
 	ID3D12Resource* blendTexture = pBlend != nullptr ? pBlend->Texture.Get() : nullptr;
 
+	// 実際に使うブレンド( 本家の描画準備と同じ。NOBLEND は、αがある画像か、ワイプのブレンド画像があるときだけ ALPHA にする )
+	const bool srcHasAlpha = transFlag || (pBlend != nullptr && blendSetting.Type == DX_BLENDGRAPHTYPE_WIPE);
+	const int blend = DrawSetting_GetRenderBlend(srcHasAlpha);
+	const int alphaTest = DrawSetting_GetAlphaTestKey();
+
 	bool sameTexture = (g_BatchKind == BatchKind::Image) && (g_BatchImageTexture == pTexture) && (g_BatchBlendTexture == blendTexture);
-	bool needFlush = !sameTexture || (g_BatchUseAlpha != useAlpha)
+	bool needFlush = !sameTexture || (g_BatchBlend != blend) || (g_BatchAlphaTest != alphaTest)
 		|| (!g_ImageInstances.empty() && g_BatchImageVertexCount != vertexCount)
 		|| (g_ImageInstances.size() + 1 > MaxImageInstanceCount);
 	if (needFlush) FlushCurrentBatch();
 
 	g_BatchKind = BatchKind::Image;
-	g_BatchUseAlpha = useAlpha;
+	g_BatchBlend = blend;
+	g_BatchAlphaTest = alphaTest;
 	// バッチの先頭で使った SRV を、まとめて描くときにバインドする( 同じテクスチャなら、どの SRV でも同じ結果になる )
 	if (needFlush || g_ImageInstances.empty())
 	{
@@ -53,7 +59,7 @@ static void PushImageInstance(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HAN
 	}
 
 	// ブレンド画像の情報をインスタンスに入れる
-	inst.BlendType = 0.0f; inst.BlendParam0 = 0.0f; inst.BlendParam1 = 0.0f; inst.BlendReserved = 0.0f;
+	inst.BlendType = 0.0f; inst.BlendParam0 = 0.0f; inst.BlendParam1 = 0.0f; inst.IgnoreTexAlpha = transFlag ? 0.0f : 1.0f; // 本家と同じ：αのない描画( TransFlag 偽 )は、テクスチャのαを無視する
 	inst.BlendOriginX = 0.0f; inst.BlendOriginY = 0.0f; inst.BlendWidth = 1.0f; inst.BlendHeight = 1.0f;
 	inst.BlendUvLeft = 0.0f; inst.BlendUvTop = 0.0f; inst.BlendUvWidth = 1.0f; inst.BlendUvHeight = 1.0f;
 	if (pBlend != nullptr)
@@ -88,7 +94,7 @@ static void PushImageInstance(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HAN
 	g_ImageInstances.push_back(inst);
 }
 
-void Graphic_PushImageQuad(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool useAlpha, float globalAlpha,
+void Graphic_PushImageQuad(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool transFlag, float globalAlpha,
 	float x, float y, float width, float height,
 	bool flipX, bool flipY, float centerX, float centerY, float exRateX, float exRateY, float angle,
 	const float uvRect[4])
@@ -98,12 +104,12 @@ void Graphic_PushImageQuad(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE
 	inst.CenterX = centerX; inst.CenterY = centerY; inst.ExRateX = exRateX; inst.Angle = angle;
 	inst.FlipX = flipX ? 1.0f : 0.0f; inst.FlipY = flipY ? 1.0f : 0.0f; inst.Alpha = globalAlpha; inst.ExRateY = exRateY;
 	inst.UvLeft = uvRect[0]; inst.UvTop = uvRect[1]; inst.UvWidth = uvRect[2]; inst.UvHeight = uvRect[3];
-	PushImageInstance(pTexture, srvHandle, useAlpha, 6, inst);
+	PushImageInstance(pTexture, srvHandle, transFlag, 6, inst);
 }
 
 // 自由変形：頂点の座標は、同じ 80 バイトのインスタンスに詰める( FlipX = 2 が、自由変形の印 )
 //   PosX..SizeY = 左上.xy, 右上.xy   CenterX..Angle = 右下.xy, 左下.xy   FlipY = 1辺のマス数
-void Graphic_PushImageModi(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool useAlpha, float globalAlpha,
+void Graphic_PushImageModi(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool transFlag, float globalAlpha,
 	const float xy[8], int cells, const float uvRect[4])
 {
 	ImageInstanceData inst;
@@ -111,7 +117,7 @@ void Graphic_PushImageModi(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE
 	inst.CenterX = xy[4]; inst.CenterY = xy[5]; inst.ExRateX = xy[6]; inst.Angle = xy[7];
 	inst.FlipX = 2.0f; inst.FlipY = (float)cells; inst.Alpha = globalAlpha; inst.ExRateY = 0.0f;
 	inst.UvLeft = uvRect[0]; inst.UvTop = uvRect[1]; inst.UvWidth = uvRect[2]; inst.UvHeight = uvRect[3];
-	PushImageInstance(pTexture, srvHandle, useAlpha, (UINT)(6 * cells * cells), inst);
+	PushImageInstance(pTexture, srvHandle, transFlag, (UINT)(6 * cells * cells), inst);
 }
 
 // 元の画像のうち、描く部分( 画像ハンドル内の座標、px )
@@ -137,9 +143,7 @@ static int DrawGraphInternalF(float x, float y, float width, float height, int G
 
 	const GraphicHandleData& handle = *pHandle;
 
-	float globalAlpha = 1.0f;
-	if (DrawSetting_GetBlendMode() == DX_BLENDMODE_ALPHA)
-		globalAlpha = DrawSetting_GetBlendParam() / 255.0f;
+	const float globalAlpha = DrawSetting_GetBlendAlpha();
 
 	// テクスチャ内の矩形( 派生ハンドルは、元のテクスチャの一部だけを指している )
 	const int texWidth = handle.TexWidth != 0 ? handle.TexWidth : handle.Width;
@@ -405,9 +409,7 @@ int GraphicImage_DrawModi(float x1, float y1, float x2, float y2, float x3, floa
 	// MakeScreenの画面をここで使う場合、まだ描画対象状態のままなら画像として読める状態に戻す
 	GraphicImage_TransitionScreenToShaderResource(GrHandle);
 
-	float globalAlpha = 1.0f;
-	if (DrawSetting_GetBlendMode() == DX_BLENDMODE_ALPHA)
-		globalAlpha = DrawSetting_GetBlendParam() / 255.0f;
+	const float globalAlpha = DrawSetting_GetBlendAlpha();
 
 	// テクスチャ内の矩形( 派生ハンドルは、元のテクスチャの一部だけを指している )
 	const int texWidth = handle.TexWidth != 0 ? handle.TexWidth : handle.Width;
@@ -439,3 +441,4 @@ int DrawRectModiGraph(int x1, int y1, int x2, int y2, int x3, int y3, int x4, in
 	const int srcRect[4] = { SrcX, SrcY, Width, Height };
 	return GraphicImage_DrawModi((float)x1, (float)y1, (float)x2, (float)y2, (float)x3, (float)y3, (float)x4, (float)y4, GraphHandle, TransFlag, srcRect);
 }
+

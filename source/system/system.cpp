@@ -10,6 +10,7 @@
 #include "../sound/sound_internal.h"
 
 #include "../window/window.h"
+#include "../window/input/input.h"                 // ProcessActKeyInput
 #include "handle/handle.h"
 #include "handle/handle_internal.h"
 #include "handle/async_loader_internal.h"
@@ -64,6 +65,7 @@ int ProcessMessage(void)
 
     // 終了要求が出ていないときは、サウンドの周期的な処理、削除リクエスト、非同期読み込みの依頼を処理する
     Sound_ProcessPlayFinishDelete();    // 再生が終わった「自動削除」のサウンドハンドルを削除する
+    ProcessActKeyInput();               // アクティブな入力ハンドルの編集（本家と同じく、ここで呼ぶ）
     DeleteRequestHandleDelete(0);
     AsyncLoader_ProcessMainThreadRequests();
     return 0;

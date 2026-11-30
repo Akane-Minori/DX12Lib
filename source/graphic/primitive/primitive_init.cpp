@@ -1,10 +1,17 @@
 #include "primitive_internal.h"
 #include "../graphic_internal.h"
+#include "../screen/screen_internal.h"
+#include "../draw_setting/draw_setting.h"
+#include "../draw_setting/draw_setting_internal.h"
+#include <map>
+#include <tuple>
 
 
 // ---- 図形描画用 ----
 Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pDrawRootSignature;
-static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_PrimitivePsoCache[2][2][ScreenFormat_Count][GraphicSampleIndexCount]; // [線か][アルファか][形式][サンプル数]
+static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_PrimitivePsoCache[2][RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount]; // [線か][ブレンドの種類][形式][サンプル数]
+// Zバッファを使う PSO( 設定の組み合わせが多いので、使うときに作って、map に入れる )。キー：[線か][ブレンドの種類][形式][サンプル数][ZKey]
+static std::map<std::tuple<int, int, int, int, unsigned long long>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PrimitiveZPsoCache;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pTriangleVB;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pLineVB;
 UINT g_TriangleVBUsed = 0;
@@ -21,9 +28,24 @@ static int CreateDrawRootSignatureAndPSOs()
 {
 	HRESULT hr;
 
+	// ルート定数(b0)：アルファテスト( モード、値 )。ピクセルシェーダーで使う
+	D3D12_ROOT_PARAMETER rootParams[2] = {};
+	rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	rootParams[0].Constants.ShaderRegister = 0;
+	rootParams[0].Constants.RegisterSpace = 0;
+	rootParams[0].Constants.Num32BitValues = 2;
+	rootParams[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	// ルート定数(b1)：2D描画のZ値( SetDrawZ )。頂点シェーダーで使う
+	rootParams[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	rootParams[1].Constants.ShaderRegister = 1;
+	rootParams[1].Constants.RegisterSpace = 0;
+	rootParams[1].Constants.Num32BitValues = 1;
+	rootParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+
 	D3D12_ROOT_SIGNATURE_DESC rsDesc = {};
-	rsDesc.NumParameters = 0;
-	rsDesc.pParameters = nullptr;
+	rsDesc.NumParameters = 2;
+	rsDesc.pParameters = rootParams;
 	rsDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
 	Microsoft::WRL::ComPtr<ID3DBlob> sigBlob, sigErrorBlob;
@@ -34,10 +56,10 @@ static int CreateDrawRootSignatureAndPSOs()
 		IID_PPV_ARGS(&g_pDrawRootSignature));
 	if (FAILED(hr)) return -1;
 
-	// 裏画面用( RGBA8 )の4つは、ここで作っておく( 失敗をすぐ知るため )。ほかの形式は、使うときに作る
+	// 裏画面用( RGBA8 )は、線か・ブレンドの種類ごとに、ここで作っておく( 失敗をすぐ知るため )。ほかの形式は、使うときに作る
 	for (int isLine = 0; isLine < 2; isLine++)
-		for (int useAlpha = 0; useAlpha < 2; useAlpha++)
-			if (GraphicPrimitive_GetPSO(isLine != 0, useAlpha != 0, ScreenFormat_RGBA8, 1) == nullptr) return -1;
+		for (int blend = 0; blend < RenderBlend_Count; blend++)
+			if (GraphicPrimitive_GetPSO(isLine != 0, blend, ScreenFormat_RGBA8, 1) == nullptr) return -1;
 
 	D3D12_HEAP_PROPERTIES heapProps = {};
 	heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -82,11 +104,13 @@ static const D3D12_INPUT_ELEMENT_DESC g_PrimitiveInputLayout[] = {
 	{ "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 8,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
 };
 
-ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, bool UseAlpha, ScreenFormat Format, int Samples)
+ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
-	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0) return nullptr;
-	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = g_PrimitivePsoCache[IsLine ? 1 : 0][UseAlpha ? 1 : 0][Format][sampleIndex];
+	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count) return nullptr;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = ZKey == 0
+		? g_PrimitivePsoCache[IsLine ? 1 : 0][Blend][Format][sampleIndex]
+		: g_PrimitiveZPsoCache[std::make_tuple(IsLine ? 1 : 0, Blend, (int)Format, sampleIndex, ZKey)];
 	if (slot) return slot.Get();
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
@@ -102,21 +126,24 @@ ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, bool UseAlpha, ScreenF
 	psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
 	psoDesc.DepthStencilState.DepthEnable = FALSE;
 	psoDesc.DepthStencilState.StencilEnable = FALSE;
+	if (ZKey != 0)
+	{
+		// Zバッファを使う( 本家と同じ：書き込みと比較は設定のとおり。バイアスは、そのまま DepthBias に入れる )
+		bool write = false;
+		int cmpType = DX_CMP_LESSEQUAL;
+		int bias = 0;
+		DrawSetting_DecodeZKey(ZKey, &write, &cmpType, &bias);
+		psoDesc.DSVFormat = Screen_DepthFormat;
+		psoDesc.DepthStencilState.DepthEnable = TRUE;
+		psoDesc.DepthStencilState.DepthWriteMask = write ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+		psoDesc.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)cmpType; // DX_CMP_* と D3D12_COMPARISON_FUNC は、同じ番号( 1：NEVER 〜 8：ALWAYS )
+		psoDesc.RasterizerState.DepthBias = bias;
+		psoDesc.RasterizerState.DepthBiasClamp = 0.0f;
+		psoDesc.RasterizerState.SlopeScaledDepthBias = 0.0f;
+	}
 	psoDesc.PrimitiveTopologyType = IsLine ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 
-	D3D12_RENDER_TARGET_BLEND_DESC rtBlend = {};
-	rtBlend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-	if (UseAlpha)
-	{
-		rtBlend.BlendEnable = TRUE;
-		rtBlend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-		rtBlend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-		rtBlend.BlendOp = D3D12_BLEND_OP_ADD;
-		rtBlend.SrcBlendAlpha = D3D12_BLEND_ONE;
-		rtBlend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-		rtBlend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
-	}
-	psoDesc.BlendState.RenderTarget[0] = rtBlend;
+	psoDesc.BlendState.RenderTarget[0] = Graphic_MakeBlendDesc(Blend);
 
 	const HRESULT hr = g_pDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&slot));
 	if (FAILED(hr))
@@ -126,3 +153,5 @@ ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, bool UseAlpha, ScreenF
 	}
 	return slot.Get();
 }
+
+

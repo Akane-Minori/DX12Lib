@@ -17,8 +17,8 @@ const UINT MaxFrameLineVertexCount = 262144;
 
 // ---- 図形描画用 ----
 extern Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pDrawRootSignature;
-// 描画設定(PSO)を取得する。形式・サンプル数ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
-ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, bool UseAlpha, ScreenFormat Format, int Samples);
+// 描画設定(PSO)を取得する。形式・サンプル数・Zバッファの状態( ZKey。0 は使わない。DrawSetting_GetZKey2D の値 )ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
+ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0);
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pTriangleVB;
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pLineVB;
 extern UINT g_TriangleVBUsed;    // 今フレームで使った頂点数(三角形)
@@ -37,5 +37,7 @@ int GraphicPrimitive_Init();
 
 
 // 直前のバッチと種類・ブレンド設定が違う場合は自動でその場でバッチが確定・発行される
-void GraphicPrimitive_PushTriangles(const ColorVertex2D* vertices, size_t vertexCount, bool useAlpha);
-void GraphicPrimitive_PushLines(const ColorVertex2D* vertices, size_t vertexCount, bool useAlpha);
+void GraphicPrimitive_PushTriangles(const ColorVertex2D* vertices, size_t vertexCount, int blend);
+void GraphicPrimitive_PushLines(const ColorVertex2D* vertices, size_t vertexCount, int blend);
+
+
