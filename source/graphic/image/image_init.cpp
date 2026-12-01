@@ -1,10 +1,16 @@
 #include "image_internal.h"
 #include "../graphic_internal.h" 
 #include <graphic/screen/screen_internal.h>
+#include "../draw_setting/draw_setting.h"
+#include "../draw_setting/draw_setting_internal.h"
+#include <map>
+#include <tuple>
 
 
 Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;
 static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_ImagePsoCache[RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount]; // [ブレンドの種類][形式][サンプル数]
+// Zバッファを使う PSO( 設定の組み合わせが多いので、使うときに作って、map に入れる )。キー：[ブレンドの種類][形式][サンプル数][ZKey]
+static std::map<std::tuple<int, int, int, unsigned long long>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_ImageZPsoCache;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pImageInstanceVB;
 UINT g_ImageInstanceVBUsed = 0;
 
@@ -22,7 +28,7 @@ std::vector<ImageInstanceData> g_ImageInstances;
 static int CreateImageRootSignatureAndPSO()
 {
 	// ルート定数(b0): ScreenSize(2個、NDC変換に使う)
-	D3D12_ROOT_PARAMETER rootParams[4] = {};
+	D3D12_ROOT_PARAMETER rootParams[5] = {};
 	rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
 	rootParams[0].Constants.ShaderRegister = 0;
 	rootParams[0].Constants.RegisterSpace = 0;
@@ -55,6 +61,13 @@ static int CreateImageRootSignatureAndPSO()
 	rootParams[3].Constants.Num32BitValues = 2;
 	rootParams[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
+	// ルート定数(b2)：2D描画のZ値( SetDrawZ )。頂点シェーダーで使う
+	rootParams[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	rootParams[4].Constants.ShaderRegister = 2;
+	rootParams[4].Constants.RegisterSpace = 0;
+	rootParams[4].Constants.Num32BitValues = 1;
+	rootParams[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+
 	// 静的サンプラーは3つ( s0:点、s1:線形、s2:異方性 )。ピクセルシェーダーが、描画モードで選ぶ
 	D3D12_STATIC_SAMPLER_DESC samplers[3] = {};
 	const D3D12_FILTER filters[3] = { D3D12_FILTER_MIN_MAG_MIP_POINT, D3D12_FILTER_MIN_MAG_MIP_LINEAR, D3D12_FILTER_ANISOTROPIC };
@@ -71,7 +84,7 @@ static int CreateImageRootSignatureAndPSO()
 	}
 
 	D3D12_ROOT_SIGNATURE_DESC rsDesc = {};
-	rsDesc.NumParameters = 4;
+	rsDesc.NumParameters = 5;
 	rsDesc.pParameters = rootParams;
 	rsDesc.NumStaticSamplers = 3;
 	rsDesc.pStaticSamplers = samplers;
@@ -208,11 +221,13 @@ static const D3D12_INPUT_ELEMENT_DESC g_ImageInputLayout[] = {
 	{ "TEXCOORD", 7, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 112, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
 };
 
-ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples)
+ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
 	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count) return nullptr;
-	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = g_ImagePsoCache[Blend][Format][sampleIndex];
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = ZKey == 0
+		? g_ImagePsoCache[Blend][Format][sampleIndex]
+		: g_ImageZPsoCache[std::make_tuple(Blend, (int)Format, sampleIndex, ZKey)];
 	if (slot) return slot.Get();
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
@@ -229,6 +244,21 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 	psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
 	psoDesc.DepthStencilState.DepthEnable = FALSE;
 	psoDesc.DepthStencilState.StencilEnable = FALSE;
+	if (ZKey != 0)
+	{
+		// Zバッファを使う( 図形と同じ：書き込みと比較は設定のとおり。バイアスは、そのまま DepthBias に入れる )
+		bool write = false;
+		int cmpType = DX_CMP_LESSEQUAL;
+		int bias = 0;
+		DrawSetting_DecodeZKey(ZKey, &write, &cmpType, &bias);
+		psoDesc.DSVFormat = Screen_DepthFormat;
+		psoDesc.DepthStencilState.DepthEnable = TRUE;
+		psoDesc.DepthStencilState.DepthWriteMask = write ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+		psoDesc.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)cmpType; // DX_CMP_* と D3D12_COMPARISON_FUNC は、同じ番号( 1：NEVER 〜 8：ALWAYS )
+		psoDesc.RasterizerState.DepthBias = bias;
+		psoDesc.RasterizerState.DepthBiasClamp = 0.0f;
+		psoDesc.RasterizerState.SlopeScaledDepthBias = 0.0f;
+	}
 
 	psoDesc.BlendState.RenderTarget[0] = Graphic_MakeBlendDesc(Blend);
 
@@ -240,5 +270,6 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 	}
 	return slot.Get();
 }
+
 
 

@@ -262,9 +262,15 @@ int Sound_Init()
     }
 
     Sound3D_Init();
-    Music_Init();
     g_PlayWavSoundHandle = -1;
     g_EngineInitialized = 1;
+
+    // MIDI の初期化に失敗したら、サウンドシステム全体の初期化失敗（本家と同じ。後始末をして -1）
+    if (Music_Init() < 0)
+    {
+        Sound_End();
+        return -1;
+    }
     return 0;
 }
 

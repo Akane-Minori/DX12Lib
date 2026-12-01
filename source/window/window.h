@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input/input.h"
+#include <stddef.h>                 // size_t
 
 
 
@@ -46,3 +47,15 @@ int SetFullScreenResolutionMode(int ResolutionMode);
 int SetFullScreenScalingMode(int ScalingMode, int FitScaling = 0);
 // 画面のフルスクリーンアンチエイリアスモードを設定する( DX12Lib_Init の前でのみ有効。今は、値を保存するだけ )
 int SetFullSceneAntiAliasingMode(int Samples, int Quality);
+
+// ------------------------------------------------------------------------------------------------
+// クリップボード（文字列の形式は SetUseCharCodeFormat。DX12Lib_Init の前は使えない）
+// ------------------------------------------------------------------------------------------------
+// 文字列を読み出す。文字がなければ -1。
+// DestBuffer が NULL なら必要なバイト数（ヌル文字を含む）を返す。コピーしたときは 0
+// DestBufferBytes が負なら制限なし。足りないときは切り捨てる
+int GetClipboardText(char* DestBuffer, int DestBufferBytes = -1);
+// 文字列を格納する（NULL のときは -1。書き込みの失敗は分からない）
+int SetClipboardText(const char* Text);
+// 長さ指定版（TextLength は、文字コードの単位の数）
+int SetClipboardTextWithStrLen(const char* Text, size_t TextLength);

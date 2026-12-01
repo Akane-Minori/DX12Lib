@@ -14,6 +14,15 @@
 #define DX_HANDLETYPE_MUSIC 5 // ミュージックハンドル（本家と同じ値）
 #endif
 
+// ＭＩＤＩの演奏形態（SelectMidiMode）
+#ifndef DX_MIDIMODE_MCI
+#define DX_MIDIMODE_MCI                 (0)     // ＭＣＩによる演奏
+#define DX_MIDIMODE_DM                  (1)     // ＤｉｒｅｃｔＭｕｓｉｃによる演奏
+#define DX_MIDIMODE_DIRECT_MUSIC_REVERB (1)     // ＤｉｒｅｃｔＭｕｓｉｃ(リバーブあり)による演奏
+#define DX_MIDIMODE_DIRECT_MUSIC_NORMAL (2)     // ＤｉｒｅｃｔＭｕｓｉｃ(リバーブなし)による演奏
+#define DX_MIDIMODE_NUM                 (3)     // ＭＩＤＩの演奏モードの数
+#endif
+
 // ３Ｄサウンドリバーブエフェクトのプリセット
 #define DX_REVERB_PRESET_DEFAULT        (0)     // デフォルト
 #define DX_REVERB_PRESET_GENERIC        (1)     // 一般的な空間
@@ -276,6 +285,7 @@ int CheckMusic(void);                                                   // Ｍ�
 int StopMusic(void);                                                    // ＭＩＤＩ又はＭＰ３ファイルの演奏(再生)停止
 int SetVolumeMusic(int Volume);                                         // ＭＩＤＩ又はＭＰ３ファイルの演奏(再生)の音量を設定する
 int GetMusicPosition(void);                                             // ＭＩＤＩの現在の再生位置を取得する( ミリ秒 )
+int SelectMidiMode(int Mode);                                           // ＭＩＤＩの演奏形態をセットする( DX_MIDIMODE_MCI 等 )
 
 // ビープ音
 int SetBeepFrequency(int Freq);    // ビープ音周波数設定関数（0 以下と 22050 より大きい値は -1）

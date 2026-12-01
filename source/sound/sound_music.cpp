@@ -19,13 +19,14 @@
 // ------------------------------------------------------------------------------------------------
 // ＭＩＤＩ・音楽再生（共通部分）
 //   本家の「ＭＩＤＩ制御関数」を写している。環境ごとの処理（本家の ..._PF）は、
-//   Windows が sound_midi_win.cpp（MCI。MSGS で鳴る）、それ以外が sound_midi_tsf.cpp（TinySoundFont）。
+//   Windows が sound_midi_win.cpp（MCI。MSGS で鳴る）と sound_midi_dm.cpp（DirectMusic）、それ以外が sound_midi_tsf.cpp（TinySoundFont）。
 //   ・同時に演奏できる MIDI は 1 つ（PlayMusicMem は、演奏中のものを止めてから始める）
 //   ・PlayMusic / CheckMusic / StopMusic / GetMusicPosition は、「既定のハンドル」（g_Midi.DefaultHandle）を使う
 //   ・PlayMusic は、MIDI として演奏できなければ、普通の音声ファイルとして再生する（本家と同じ）
 // ------------------------------------------------------------------------------------------------
 
 MidiSystemData g_Midi;      // 本家の MidiSystemData
+int g_MidiSoundMode = DX_MIDIMODE_MCI;     // 本家の SoundSysData.SoundMode（Sound_End / Sound_Init をまたいで残る）
 
 static HandleTable* Music_GetTable()
 {
@@ -520,4 +521,27 @@ int GetMusicPosition(void)
 
     // 環境依存処理
     return MusicPF_GetPosition();
+}
+
+// ＭＩＤＩの再生形式をセットする
+//   本家と同じく、形式が変わったときは、サウンドシステム全体を後始末して作り直す。
+//   そのため、読み込んだ音と MIDI のハンドルは、すべて削除される。
+int SelectMidiMode(int Mode)
+{
+    // 値の有効性チェック
+    if (Mode < 0 || Mode >= DX_MIDIMODE_NUM) return -1;
+
+    // もしモードが今までと同じ場合はなにもせず終了
+    if (Mode == g_MidiSoundMode) return 0;
+
+    // 再生モードをセット
+    g_MidiSoundMode = Mode;
+
+    if (Sound_IsInitialized() == 0) return 0;
+
+    // サウンドシステムの後始末
+    Sound_End();
+
+    // サウンドシステム初期化
+    return Sound_Init();
 }

@@ -112,7 +112,7 @@ int LoadSoundMemBase_UseGParam(const char* FileName, int BufferNum, int UnionHan
 // ------------------------------------------------------------------------------------------------
 // ミュージックハンドル（MIDI。sound_music.cpp）
 //   本家の MIDIHANDLEDATA / MIDISYSTEMDATA と同じ構成。環境ごとの処理（MusicPF_...）は
-//   Windows が sound_midi_win.cpp（MCI）、それ以外が sound_midi_tsf.cpp（TinySoundFont）
+//   Windows が sound_midi_win.cpp（MCI と、演奏形態の呼び分け）と sound_midi_dm.cpp（DirectMusic）、それ以外が sound_midi_tsf.cpp（TinySoundFont）
 // ------------------------------------------------------------------------------------------------
 const int MAX_MUSIC_NUM = 256;          // 本家の MAX_MUSIC_NUM
 
@@ -125,6 +125,7 @@ struct MusicHandleData
     int PlayFlag;                   // 演奏中か
     int PlayStartFlag;              // 演奏が始まったか
     int StartTime;                  // 演奏を始めた時間
+    void* DirectMusicSegment;       // IDirectMusicSegment8*（DirectMusic のときだけ使う。本家の PF.DirectMusicSegmentObject）
 };
 
 struct MidiSystemData
@@ -138,6 +139,7 @@ struct MidiSystemData
     int DefaultHandleToSoundHandleFlag; // DefaultHandle は、サウンドハンドルか
 };
 extern MidiSystemData g_Midi;
+extern int g_MidiSoundMode;         // ＭＩＤＩの演奏形態（DX_MIDIMODE_...）。SelectMidiMode でセットする。Sound_End では消えない（本家の SoundSysData.SoundMode）
 
 int Music_Init();                   // Sound_Init から呼ぶ
 int Music_End();                    // Sound_End から、エンジンを消す前に呼ぶ
@@ -155,6 +157,20 @@ int MusicPF_Process(MusicHandleData* Data);
 int MusicPF_GetMemPosition(MusicHandleData* Data);
 int MusicPF_SetVolume(int Volume);
 int MusicPF_GetPosition();
+
+// ---- DirectMusic による演奏（sound_midi_dm.cpp が提供する。Windows のみ。sound_midi_win.cpp が、演奏形態を見て呼び分ける）----
+#ifdef _WIN32
+int MusicDM_Init();                                     // 0:成功  -1:MCI に切り替えて続ける失敗  -2:全体の初期化失敗にする失敗
+int MusicDM_End();
+int MusicDM_Load(MusicHandleData* Data);
+int MusicDM_Terminate(MusicHandleData* Data);
+int MusicDM_Play(MusicHandleData* Data, int PlayType);
+int MusicDM_Stop(MusicHandleData* Data);
+int MusicDM_Process(MusicHandleData* Data);
+int MusicDM_GetMemPosition(MusicHandleData* Data);
+int MusicDM_SetVolume(int Volume);
+int MusicDM_GetPosition();
+#endif
 
 // ---- sound_beep.cpp が提供する ----
 void Beep_End();                                                    // ビープ音の後始末（Sound_End から、エンジンを消す前に呼ぶ）

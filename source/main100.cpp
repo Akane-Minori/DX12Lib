@@ -1,5 +1,5 @@
 // ================================================================================================
-// DX12Lib の確認用プログラム( ブレンドモード：NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR。アルファテスト、Zバッファの設定と深度バッファ、Zバッファを使った図形の描画 )
+// DX12Lib の確認用プログラム( ブレンドモード：NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR。アルファテスト、Zバッファの設定と深度バッファ、Zバッファを使った図形と画像の描画、Zバッファへの描画( ToZBuffer ) )
 // 起動して 3 フレーム目に確認を実行して、結果をコンソールに出す。W キーで、もう一度実行する。ESC で終了。
 // 期待値は、本家の D3D11 のブレンド表( g_DefaultBlendDescArray )と、描画準備のブレンドモードの決め方から出した。
 // 行頭は「blend:」。行末の「(expected ...)」と合わない行には「<-- NG」が付く。
@@ -8,6 +8,8 @@
 #include "graphic/draw_setting/draw_setting_internal.h"
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <vector>
 
 static int g_NgCount = 0;
 
@@ -288,19 +290,289 @@ static void CheckZDraw2D(int img)
 	CheckPixel("zdraw ZBias( -8000000 ): z 0.7 comes in front of 0.5", x + 4, y + 4, blue);
 	SetZBias(0);
 
-	// 画像は、まだ深度に関わらない。図形と画像を交互に描いても、図形の深度は保たれる
+	// 画像も、図形と同じ Z の設定と DrawZ で、深度を比べる( 本家：2D は、図形も画像も同じ設定 )
+	// 奥の画像( z 0.9 )は、手前の図形( z 0.5 )に隠れる。図形の深度は、画像のあとも保たれる
 	CellPos(8, &x, &y);
 	ZBox(x, y, 0.5f, red);
 	SetDrawZ(0.9f);
 	DrawGraph(x, y, img, FALSE);
-	CheckPixel("zdraw image drawn over( ignores depth )", x + 4, y + 4, GetColor(100, 150, 200));
+	CheckPixel("zdraw image behind box( z 0.9 vs 0.5 ): fails", x + 4, y + 4, red);
 	ZBox(x, y, 0.7f, blue);
-	CheckPixel("zdraw box after image: depth of box kept( 0.7 fails )", x + 4, y + 4, GetColor(100, 150, 200));
+	CheckPixel("zdraw box after image: depth of box kept( 0.7 fails )", x + 4, y + 4, red);
+
+	// 手前の画像( z 0.3 )は通る。画像も深度に書くので、そのあとの奥の図形( z 0.4 )は、隠れる
+	CellPos(9, &x, &y);
+	ZBox(x, y, 0.5f, red);
+	SetDrawZ(0.3f);
+	DrawGraph(x, y, img, FALSE);
+	CheckPixel("zdraw image in front( z 0.3 vs 0.5 ): passes", x + 4, y + 4, GetColor(100, 150, 200));
+	ZBox(x, y, 0.4f, blue);
+	CheckPixel("zdraw image writes depth: box z 0.4 behind it fails", x + 4, y + 4, GetColor(100, 150, 200));
 
 	SetUseZBufferFlag(FALSE);
 	SetWriteZBufferFlag(FALSE);
 	SetZBufferCmpType(DX_CMP_LESSEQUAL);
 	SetZBias(0);
+	SetDrawZ(0.2f);
+}
+
+// ---- テスト用の最小の PNG を書き出す( main.cpp の WriteTestPng と同じ。無圧縮。透明な画素を持つ画像を作るために使う ) ----
+static unsigned int TestPngCrc32(const unsigned char* data, size_t len)
+{
+	unsigned int crc = 0xffffffffu;
+	for (size_t i = 0; i < len; i++)
+	{
+		crc ^= data[i];
+		for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+	}
+	return crc ^ 0xffffffffu;
+}
+
+static void TestPngPutU32(std::vector<unsigned char>& v, unsigned int x)
+{
+	v.push_back((unsigned char)(x >> 24)); v.push_back((unsigned char)(x >> 16));
+	v.push_back((unsigned char)(x >> 8)); v.push_back((unsigned char)x);
+}
+
+static void TestPngPutChunk(std::vector<unsigned char>& out, const char type[4], const std::vector<unsigned char>& data)
+{
+	TestPngPutU32(out, (unsigned int)data.size());
+	const size_t start = out.size();
+	out.insert(out.end(), type, type + 4);
+	out.insert(out.end(), data.begin(), data.end());
+	const unsigned int crc = TestPngCrc32(&out[start], 4 + data.size());
+	TestPngPutU32(out, crc);
+}
+
+// channels は 3( RGB )か 4( RGBA )。画像全体のサイズは 65535 バイト以下であること
+static bool WriteTestPng(const char* path, int w, int h, int channels, const unsigned char* pixels)
+{
+	std::vector<unsigned char> raw;
+	for (int y = 0; y < h; y++)
+	{
+		raw.push_back(0); // フィルタなし
+		raw.insert(raw.end(), pixels + y * w * channels, pixels + (y + 1) * w * channels);
+	}
+	if (raw.size() > 65535) return false;
+
+	// zlib( 無圧縮ブロック1つ )
+	std::vector<unsigned char> z;
+	z.push_back(0x78); z.push_back(0x01);
+	const unsigned int len = (unsigned int)raw.size();
+	z.push_back(1);
+	z.push_back((unsigned char)(len & 0xff)); z.push_back((unsigned char)(len >> 8));
+	z.push_back((unsigned char)(~len & 0xff)); z.push_back((unsigned char)((~len >> 8) & 0xff));
+	z.insert(z.end(), raw.begin(), raw.end());
+	unsigned int a = 1, b = 0;
+	for (size_t i = 0; i < raw.size(); i++) { a = (a + raw[i]) % 65521; b = (b + a) % 65521; }
+	TestPngPutU32(z, (b << 16) | a);
+
+	std::vector<unsigned char> ihdr;
+	TestPngPutU32(ihdr, (unsigned int)w); TestPngPutU32(ihdr, (unsigned int)h);
+	ihdr.push_back(8); ihdr.push_back(channels == 4 ? 6 : 2); ihdr.push_back(0); ihdr.push_back(0); ihdr.push_back(0);
+
+	std::vector<unsigned char> file = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+	TestPngPutChunk(file, "IHDR", ihdr);
+	TestPngPutChunk(file, "IDAT", z);
+	TestPngPutChunk(file, "IEND", std::vector<unsigned char>());
+
+	std::ofstream ofs(path, std::ios::binary);
+	if (!ofs) return false;
+	ofs.write((const char*)file.data(), (std::streamsize)file.size());
+	return (bool)ofs;
+}
+
+// 透明な画素を持つ画像( 8x8。左半分( x 0〜3 )は不透明で色は 100, 150, 200、右半分は α 0 )を、PNG に書いて読む。失敗は -1
+static int LoadAlphaTestImage()
+{
+	unsigned char px[8 * 8 * 4];
+	for (int y = 0; y < 8; y++)
+	{
+		for (int x = 0; x < 8; x++)
+		{
+			unsigned char* p = px + (y * 8 + x) * 4;
+			const bool opaque = x < 4;
+			p[0] = opaque ? 100 : 0; p[1] = opaque ? 150 : 0; p[2] = opaque ? 200 : 0; p[3] = opaque ? 255 : 0;
+		}
+	}
+	const char* path = "main100_tmp_alpha.png";
+	if (!WriteTestPng(path, 8, 8, 4, px)) return -1;
+	const int handle = LoadGraph(path);
+	std::remove(path);
+	return handle;
+}
+
+// ToZBuffer 系( Zバッファに対して描く )。期待値は、本家の DrawZBuffer_Pre / Post から出した。
+// ・描く間は、DrawZ が MASK で 0.0、CLEAR で 0.9。ブレンドは DESTCOLOR( 色は変わらない )、アルファテストは GREATER 0、Z書き込み ON、比較 ALWAYS
+// ・描いたあとは、設定が元に戻る
+// ・Zバッファの有効が FALSE のときは、深度に書かれない
+// 確かめ方：ToZBuffer のあとに、図形( z 0.5 )を描く。MASK( 深度 0.0 )なら隠れて黒のまま、CLEAR( 深度 0.9 )なら通る
+static void ZBox8(int x, int y, float z, unsigned int color)
+{
+	SetDrawZ(z);
+	DrawBox(x, y, x + 8, y + 8, color, TRUE);
+}
+
+// 画像の ToZBuffer 8 個のうち which 番目を、MASK か CLEAR で、cell の位置( 8x8 )に描く。戻り値を返す
+static int ImageToZBuffer(int which, int x, int y, int img, int mode)
+{
+	switch (which)
+	{
+	case 0: return DrawGraphToZBuffer(x, y, img, mode);
+	case 1: return DrawTurnGraphToZBuffer(x, y, img, mode);
+	case 2: return DrawReverseGraphToZBuffer(x, y, img, mode, TRUE, FALSE);
+	case 3: return DrawExtendGraphToZBuffer(x, y, x + 8, y + 8, img, mode);
+	case 4: return DrawRotaGraphToZBuffer(x + 4, y + 4, 1.0, 0.0, img, mode);
+	case 5: return DrawRotaGraph2ToZBuffer(x + 4, y + 4, 4, 4, 1.0, 0.0, img, mode);
+	case 6: return DrawRotaGraph3ToZBuffer(x + 4, y + 4, 4, 4, 1.0, 1.0, 0.0, img, mode);
+	default: return DrawModiGraphToZBuffer(x, y, x + 8, y, x + 8, y + 8, x, y + 8, img, mode);
+	}
+}
+
+// 描く前に、普段と違う設定にして、ToZBuffer のあとで、すべて元に戻っているかを調べる
+static void CheckZBufferDrawState(const char* label, int cell, int img, int useImage)
+{
+	int x = 0, y = 0;
+	CellPos(cell, &x, &y);
+	SetUseZBufferFlag(TRUE);
+	SetWriteZBufferFlag(FALSE);
+	SetZBufferCmpType(DX_CMP_GREATER);
+	SetWriteZBuffer3D(TRUE);
+	SetZBufferCmpType3D(DX_CMP_EQUAL);
+	SetDrawZ(0.33f);
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 77);
+	SetDrawAlphaTest(DX_CMP_LESS, 50);
+
+	const int ret = useImage ? DrawGraphToZBuffer(x, y, img, DX_ZWRITE_MASK) : DrawBoxToZBuffer(x, y, x + 8, y + 8, TRUE, DX_ZWRITE_MASK);
+	char name[96];
+	std::snprintf(name, sizeof(name), "ztozb state %s: return", label);
+	CheckInt(name, ret, 0);
+
+	DrawSettingZBuffer z;
+	DrawSetting_GetZBuffer(&z);
+	std::snprintf(name, sizeof(name), "ztozb state %s: Enable2D / Enable3D kept", label);
+	CheckInt(name, z.Enable2D * 10 + z.Enable3D, 11);
+	std::snprintf(name, sizeof(name), "ztozb state %s: Write2D", label);
+	CheckInt(name, z.Write2D, 0);
+	std::snprintf(name, sizeof(name), "ztozb state %s: Write3D", label);
+	CheckInt(name, z.Write3D, 1);
+	std::snprintf(name, sizeof(name), "ztozb state %s: CmpType2D", label);
+	CheckInt(name, z.CmpType2D, DX_CMP_GREATER);
+	std::snprintf(name, sizeof(name), "ztozb state %s: CmpType3D", label);
+	CheckInt(name, z.CmpType3D, DX_CMP_EQUAL);
+	std::snprintf(name, sizeof(name), "ztozb state %s: DrawZ x1000", label);
+	CheckInt(name, (int)(z.DrawZ * 1000.0f + 0.5f), 330);
+	std::snprintf(name, sizeof(name), "ztozb state %s: BlendMode", label);
+	CheckInt(name, DrawSetting_GetBlendMode(), DX_BLENDMODE_ALPHA);
+	std::snprintf(name, sizeof(name), "ztozb state %s: BlendParam", label);
+	CheckInt(name, DrawSetting_GetBlendParam(), 77);
+	int testMode = 0, testParam = 0;
+	GetDrawAlphaTest(&testMode, &testParam);
+	std::snprintf(name, sizeof(name), "ztozb state %s: AlphaTestMode", label);
+	CheckInt(name, testMode, DX_CMP_LESS);
+	std::snprintf(name, sizeof(name), "ztozb state %s: AlphaTestParam", label);
+	CheckInt(name, testParam, 50);
+
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	SetDrawAlphaTest(-1, 0);
+	SetUseZBufferFlag(FALSE);
+	SetWriteZBufferFlag(FALSE);
+	SetZBufferCmpType(DX_CMP_LESSEQUAL);
+	SetDrawZ(0.2f);
+}
+
+static void CheckZBufferDraw(int img, int imgA)
+{
+	const unsigned int red = GetColor(200, 0, 0);
+	const unsigned int blue = GetColor(0, 0, 200);
+	const unsigned int black = GetColor(0, 0, 0);
+	const char* imageNames[8] = { "DrawGraph", "DrawTurnGraph", "DrawReverseGraph", "DrawExtendGraph", "DrawRotaGraph", "DrawRotaGraph2", "DrawRotaGraph3", "DrawModiGraph" };
+	char name[96];
+	int x = 0, y = 0;
+
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	SetUseZBufferFlag(TRUE);
+	SetWriteZBufferFlag(TRUE);
+	SetZBufferCmpType(DX_CMP_LESSEQUAL);
+	ClearDrawScreen(); // 色と深度( 1.0 )をクリアする
+
+	// 図形 CLEAR：z 0.5 の深度を、0.9 に書き直す。色は変わらない。そのあとの z 0.7 が通る( 書き直さなければ、通らない )
+	CellPos(0, &x, &y);
+	ZBox8(x, y, 0.5f, red);
+	CheckInt("ztozb DrawBoxToZBuffer( CLEAR ): return", DrawBoxToZBuffer(x, y, x + 8, y + 8, TRUE, DX_ZWRITE_CLEAR), 0);
+	CheckPixel("ztozb DrawBoxToZBuffer( CLEAR ): color kept", x + 4, y + 4, red);
+	ZBox8(x, y, 0.7f, blue);
+	CheckPixel("ztozb DrawBoxToZBuffer( CLEAR ): z 0.7 passes( depth 0.9 )", x + 4, y + 4, blue);
+
+	// 図形 MASK：深度が 0.0 になる。色は変わらない。そのあとの z 0.5 は、隠れる
+	CellPos(1, &x, &y);
+	CheckInt("ztozb DrawBoxToZBuffer( MASK ): return", DrawBoxToZBuffer(x, y, x + 8, y + 8, TRUE, DX_ZWRITE_MASK), 0);
+	CheckPixel("ztozb DrawBoxToZBuffer( MASK ): color kept", x + 4, y + 4, black);
+	ZBox8(x, y, 0.5f, red);
+	CheckPixel("ztozb DrawBoxToZBuffer( MASK ): z 0.5 fails( depth 0.0 )", x + 4, y + 4, black);
+
+	// Zバッファの有効が FALSE：深度に書かれない
+	CellPos(2, &x, &y);
+	SetUseZBufferFlag(FALSE);
+	DrawBoxToZBuffer(x, y, x + 8, y + 8, TRUE, DX_ZWRITE_MASK);
+	SetUseZBufferFlag(TRUE);
+	ZBox8(x, y, 0.5f, red);
+	CheckPixel("ztozb Enable FALSE: depth not written, z 0.5 passes", x + 4, y + 4, red);
+
+	// 円、三角形
+	CellPos(3, &x, &y);
+	CheckInt("ztozb DrawCircleToZBuffer( MASK ): return", DrawCircleToZBuffer(x + 4, y + 4, 3, TRUE, DX_ZWRITE_MASK), 0);
+	ZBox8(x, y, 0.5f, red);
+	CheckPixel("ztozb DrawCircleToZBuffer( MASK ): center hidden", x + 4, y + 4, black);
+	CheckPixel("ztozb DrawCircleToZBuffer( MASK ): outside passes", x, y, red);
+	CellPos(4, &x, &y);
+	CheckInt("ztozb DrawTriangleToZBuffer( MASK ): return", DrawTriangleToZBuffer(x, y, x + 8, y, x, y + 8, TRUE, DX_ZWRITE_MASK), 0);
+	ZBox8(x, y, 0.5f, red);
+	CheckPixel("ztozb DrawTriangleToZBuffer( MASK ): inside hidden", x + 2, y + 2, black);
+	CheckPixel("ztozb DrawTriangleToZBuffer( MASK ): outside passes", x + 6, y + 6, red);
+
+	// 画像 8 個：MASK で描くと、画像の範囲の深度が 0.0 になり、z 0.5 の図形が隠れる
+	for (int i = 0; i < 8; i++)
+	{
+		CellPos(5 + i, &x, &y);
+		std::snprintf(name, sizeof(name), "ztozb %s( MASK ): return", imageNames[i]);
+		CheckInt(name, ImageToZBuffer(i, x, y, img, DX_ZWRITE_MASK), 0);
+		ZBox8(x, y, 0.5f, red);
+		std::snprintf(name, sizeof(name), "ztozb %s( MASK ): z 0.5 hidden", imageNames[i]);
+		CheckPixel(name, x + 4, y + 4, black);
+	}
+
+	// 画像 CLEAR：深度を 0.9 に書き直す。色は変わらない
+	CellPos(13, &x, &y);
+	ZBox8(x, y, 0.5f, red);
+	DrawGraphToZBuffer(x, y, img, DX_ZWRITE_CLEAR);
+	CheckPixel("ztozb DrawGraphToZBuffer( CLEAR ): color kept", x + 4, y + 4, red);
+	ZBox8(x, y, 0.7f, blue);
+	CheckPixel("ztozb DrawGraphToZBuffer( CLEAR ): z 0.7 passes( depth 0.9 )", x + 4, y + 4, blue);
+
+	// 透明な画素：アルファテスト GREATER 0 で、深度に書かれない。imgA は、アルファ付きの PNG( 8x8 )。左半分( x 0〜3 )が不透明、右半分が α 0
+	// 先に、その想定が合っているかを、灰色に ALPHA 255 で重ねて調べる( 透明なら灰色のまま )
+	CheckInt("ztozb setup: imgA loaded", imgA >= 0 ? 1 : 0, 1);
+	CellPos(14, &x, &y);
+	DrawBox(x, y, x + 8, y + 8, GetColor(50, 50, 50), TRUE);
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+	DrawGraph(x, y, imgA, TRUE);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	CheckPixel("ztozb setup: imgA opaque half", x + 1, y + 4, GetColor(100, 150, 200));
+	CheckPixel("ztozb setup: imgA transparent half", x + 6, y + 4, GetColor(50, 50, 50));
+	CellPos(15, &x, &y);
+	DrawGraphToZBuffer(x, y, imgA, DX_ZWRITE_MASK);
+	ZBox8(x, y, 0.5f, red);
+	CheckPixel("ztozb alpha test: opaque half hidden", x + 1, y + 4, black);
+	CheckPixel("ztozb alpha test: transparent half not written", x + 6, y + 4, red);
+
+	// 設定が元に戻る( 図形、画像 )
+	CheckZBufferDrawState("box", 16, img, 0);
+	CheckZBufferDrawState("image", 17, img, 1);
+
+	SetUseZBufferFlag(FALSE);
+	SetWriteZBufferFlag(FALSE);
+	SetZBufferCmpType(DX_CMP_LESSEQUAL);
 	SetDrawZ(0.2f);
 }
 
@@ -458,6 +730,9 @@ int main()
 			SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 			SetDrawBright(255, 255, 255);
 
+			// 透明な画素を持つ画像( ToZBuffer のアルファテストの確認に使う。ClearDrawScreen は、アルファを不透明にクリアするので、PNG で作る )
+			const int imgA = LoadAlphaTestImage();
+
 			// 画像に使う元( 8x8、不透明、色は 100, 150, 200 )。描く前に作っておく( 確認の途中で描画先を切り替えない )
 			const int img = MakeScreen(8, 8, FALSE);
 			SetDrawScreen(img);
@@ -472,12 +747,14 @@ int main()
 			CheckImage(img);
 			CheckAlphaTest(img);
 			CheckZDraw2D(img);
+			CheckZBufferDraw(img, imgA);
 			CheckZBuffer();
 			printf("blend: NG count = %d (expected 0)\n", g_NgCount);
 			printf("===== COMPLETE (main100) =====\n");
 			SetDrawScreen(DX_SCREEN_BACK);
 			DeleteGraph(scr);
 			DeleteGraph(img);
+			DeleteGraph(imgA);
 		}
 		ScreenFlip();
 		frame++;
@@ -486,4 +763,5 @@ int main()
 	DX12Lib_End();
 	return 0;
 }
+
 

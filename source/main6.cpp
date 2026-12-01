@@ -1,11 +1,12 @@
 // ================================================================================================
-// DX12Lib の確認用プログラム( ウインドウ：タイトル・アイコン・ディスプレイの情報、入力：マウス・キー・文字・文字列の入力ハンドル・パッド )
+// DX12Lib の確認用プログラム( ウインドウ：タイトル・アイコン・ディスプレイの情報、システム：INI の読み取り、入力：マウス・キー・文字・文字列の入力ハンドル・パッド )
 //   起動して 3 フレーム目に、確認を実行して、結果をコンソールに出す。W キーで、もう一度実行する。ESC で終了。
 //   行末の「(expected ...)」と合わない行には「<-- NG」が付く。タイトルは、長さと、内容が合うか( 1:合う )で確かめる。
 // ================================================================================================
 #include "dx12lib.h"
 #include "system/system_internal.h"     // g_MainWindowHandle
 #include "window/input/input_internal.h"  // 偽のパッドに差し替える
+#include "system/ini.h"
 #include <climits>
 #include <cstdio>
 #include <cstring>
@@ -1697,23 +1698,40 @@ static void CheckKeyInputEditBasic()
 	InitKeyInput();
 }
 
+// 左 Shift を押す・離す。
+// GLFW は、ウィンドウがアクティブなときに Windows のキー状態で Shift が押されていないと、離したことにする。
+// メッセージを送るだけではキー状態が変わらないので、SetKeyboardState で合わせる
+static void SendShift(bool isDown)
+{
+	BYTE state[256] = {};
+	GetKeyboardState(state);
+	state[VK_SHIFT] = state[VK_LSHIFT] = isDown ? 0x80 : 0;
+	if (!isDown) state[VK_RSHIFT] = 0;
+	SetKeyboardState(state);
+	SendKey(VK_SHIFT, KEY_INPUT_LSHIFT, isDown);
+}
+
 static void CheckKeyInputEditSelect()
 {
+	// 終わったら元に戻すので、Windows のキー状態を覚える
+	BYTE prevState[256] = {};
+	GetKeyboardState(prevState);
+
 	const int h = MakeActive(10, FALSE, "abcdef");
-	SendKey(VK_SHIFT, KEY_INPUT_LSHIFT, true);
+	SendShift(true);
 	EditKey(CTRL_CODE_LEFT);
 	EditKey(CTRL_CODE_LEFT);
-	SendKey(VK_SHIFT, KEY_INPUT_LSHIFT, false);
+	SendShift(false);
 	Check("key edit select", "shift + left", SelectOf(h), 6004);
 	EditKey(CTRL_CODE_COPY);
 	EditKey(CTRL_CODE_RIGHT);
 	Check("key edit select", "right clears", SelectOf(h), -1001);
 	EditKey(CTRL_CODE_PASTE);
 	Check("key edit select", "copy, paste", KeyStringIs(h, "abcdeeff"), 1);
-	SendKey(VK_SHIFT, KEY_INPUT_LSHIFT, true);
+	SendShift(true);
 	EditKey(CTRL_CODE_LEFT);
 	EditKey(CTRL_CODE_LEFT);
-	SendKey(VK_SHIFT, KEY_INPUT_LSHIFT, false);
+	SendShift(false);
 	EditKey(CTRL_CODE_CUT);
 	Check("key edit select", "cut", KeyStringIs(h, "abcdef"), 1);
 	EditKey(CTRL_CODE_PASTE);
@@ -1721,9 +1739,9 @@ static void CheckKeyInputEditSelect()
 
 	SetKeyInputString("abc", h);
 	SendKey(VK_CONTROL, KEY_INPUT_LCONTROL, true);
-	SendKey(VK_SHIFT, KEY_INPUT_LSHIFT, true);
+	SendShift(true);
 	EditKey(CTRL_CODE_HOME);
-	SendKey(VK_SHIFT, KEY_INPUT_LSHIFT, false);
+	SendShift(false);
 	SendKey(VK_CONTROL, KEY_INPUT_LCONTROL, false);
 	Check("key edit select", "ctrl + shift + home", SelectOf(h), 3000);
 	TypeText("q");
@@ -1738,6 +1756,7 @@ static void CheckKeyInputEditSelect()
 	EditKey(CTRL_CODE_PASTE);
 	Check("key edit select", "paste without new line", KeyStringIs(s, "ab"), 1);
 	InitKeyInput();
+	SetKeyboardState(prevState);
 }
 
 static void CheckKeyInputEditLines()
@@ -1870,6 +1889,333 @@ static void CheckKeyInputEdit()
 }
 
 
+// 乱数( 期待値は、本家の式を別に計算した値 )。グローバルの乱数の状態は書き換わる
+static void CheckRandGlobal()
+{
+	Check("rand", "SRand return", SRand(1234), 0);
+	Check("rand", "MT 1st (seed 1234)", GetMersenneTwisterRand(), 3307127570LL);
+	Check("rand", "MT 2nd", GetMersenneTwisterRand(), 39586550LL);
+	SRand(1234);
+	Check("rand", "GetRand(9999) 1st", GetRand(9999), 7700);
+	Check("rand", "GetRand(9999) 2nd", GetRand(9999), 92);
+	SRand(1234);
+	for (int i = 0; i < 1000; i++) GetMersenneTwisterRand();
+	Check("rand", "MT 1001st", GetMersenneTwisterRand(), 1753673388LL);
+}
+
+static void CheckRandHandle()
+{
+	SRand(1234);
+	const uintptr_t handle = CreateRandHandle(1234);
+	Check("rand handle", "create", handle != 0 ? 1 : 0, 1);
+	if (handle == 0) return;
+	Check("rand handle", "MT 1st", GetMersenneTwisterRandHandle(handle), 3307127570LL);
+	Check("rand handle", "GetRandHandle(9999) 2nd", GetRandHandle(handle, 9999), 92);
+	for (int i = 2; i < 1000; i++) GetMersenneTwisterRandHandle(handle);
+	Check("rand handle", "MT 1001st", GetMersenneTwisterRandHandle(handle), 1753673388LL);
+	Check("rand handle", "global is not advanced", GetMersenneTwisterRand(), 3307127570LL);
+
+	Check("rand handle", "SRandHandle return", SRandHandle(handle, 1234), 0);
+	Check("rand handle", "MT 1st after SRandHandle", GetMersenneTwisterRandHandle(handle), 3307127570LL);
+
+	const uintptr_t zero = CreateRandHandle(0);
+	if (zero != 0) Check("rand handle", "seed 0 is used as is", GetMersenneTwisterRandHandle(zero), 477480905LL);
+
+	// 初期値を省くと、GetRand( 0x7fffffff ) の値が初期値になる
+	SRand(1234);
+	const uintptr_t autoSeed = CreateRandHandle();
+	const long long globalNext = GetMersenneTwisterRand();
+	Check("rand handle", "default seed uses 1 global value", globalNext, 39586550LL);
+	if (autoSeed != 0) Check("rand handle", "default seed MT 1st", GetMersenneTwisterRandHandle(autoSeed), 2550140414LL);
+
+	Check("rand handle", "delete", DeleteRandHandle(handle), 0);
+	DeleteRandHandle(zero);
+	DeleteRandHandle(autoSeed);
+	Check("rand handle", "SRandHandle(0)", SRandHandle(0, 1), -1);
+	Check("rand handle", "GetRandHandle(0)", GetRandHandle(0, 10), -1);
+	Check("rand handle", "DeleteRandHandle(0)", DeleteRandHandle(0), 0);
+}
+
+static void CheckRand()
+{
+	CheckRandGlobal();
+	CheckRandHandle();
+	SRand(GetNowCount());
+}
+
+
+// 高精度カウンタと電池の残量( 周波数は 10 億 )
+static void CheckTimeConvert()
+{
+	Check("time", "frequency", (long long)GetSysPerformanceFrequency(), 1000000000LL);
+	Check("time", "to sec ( truncate )", (long long)ConvSysPerformanceCountToSeconds(1999999999ULL), 1);
+	Check("time", "to msec ( truncate )", (long long)ConvSysPerformanceCountToMilliSeconds(1999999999ULL), 1999);
+	Check("time", "to usec ( truncate )", (long long)ConvSysPerformanceCountToMicroSeconds(1999999999ULL), 1999999);
+	Check("time", "to nsec", (long long)ConvSysPerformanceCountToNanoSeconds(1999999999ULL), 1999999999LL);
+	Check("time", "from sec", (long long)ConvSecondsToSysPerformanceCount(3), 3000000000LL);
+	Check("time", "from msec", (long long)ConvMilliSecondsToSysPerformanceCount(1999), 1999000000LL);
+	Check("time", "from usec", (long long)ConvMicroSecondsToSysPerformanceCount(1999999), 1999999000LL);
+	Check("time", "from nsec", (long long)ConvNanoSecondsToSysPerformanceCount(1999999999ULL), 1999999999LL);
+
+	// 掛け算を先にすると 64 ビットを超える大きい値
+	const unsigned long long big = 18000000000123456789ULL;
+	Check("time big", "to msec", (long long)ConvSysPerformanceCountToMilliSeconds(big), 18000000000123LL);
+	Check("time big", "to usec", (long long)ConvSysPerformanceCountToMicroSeconds(big), 18000000000123456LL);
+	Check("time big", "to nsec", ConvSysPerformanceCountToNanoSeconds(big) == big ? 1 : 0, 1);
+	Check("time big", "from msec", ConvMilliSecondsToSysPerformanceCount(18000000000123ULL) == 18000000000123000000ULL ? 1 : 0, 1);
+	Check("time big", "from usec", ConvMicroSecondsToSysPerformanceCount(18000000000123456ULL) == 18000000000123456000ULL ? 1 : 0, 1);
+	Check("time big", "from nsec", ConvNanoSecondsToSysPerformanceCount(big) == big ? 1 : 0, 1);
+}
+
+static void CheckTime()
+{
+	CheckTimeConvert();
+
+	const unsigned long long start = GetNowSysPerformanceCount();
+	WaitTimer(50);
+	const unsigned long long end = GetNowSysPerformanceCount();
+	const unsigned long long elapsed = ConvSysPerformanceCountToMilliSeconds(end - start);
+	Check("time", "counter : 50 msec wait ( 50 - 999 )", elapsed >= 50 && elapsed < 1000 ? 1 : 0, 1);
+
+	const int battery = GetBatteryLifePercent();
+	printf("time: battery = %d\n", battery);
+	Check("time", "battery range ( -1 - 100 )", battery >= -1 && battery <= 100 ? 1 : 0, 1);
+}
+
+
+// SleepThread、CRC32、クリップボード。クリップボードの中身は書き換わる
+static void CheckSleepAndCRC()
+{
+	const unsigned long long start = GetNowSysPerformanceCount();
+	Check("sleep", "return", SleepThread(50), 0);
+	const unsigned long long elapsed = ConvSysPerformanceCountToMilliSeconds(GetNowSysPerformanceCount() - start);
+	Check("sleep", "50 msec ( 45 - 999 )", elapsed >= 45 && elapsed < 1000 ? 1 : 0, 1);
+	Check("sleep", "minus is 0", SleepThread(-1000), 0);
+
+	// 期待値は、一般的な CRC-32 の値
+	Check("crc32", "123456789", HashCRC32("123456789", 9), 3421780262LL);
+	Check("crc32", "a", HashCRC32("a", 1), 3904355907LL);
+	Check("crc32", "empty", HashCRC32("a", 0), 0);
+	Check("crc32", "NULL", HashCRC32(nullptr, 4), 0);
+}
+
+static void CheckClipboardUTF8()
+{
+	SetUseCharCodeFormat(DX_CHARCODEFORMAT_UTF8);
+	char buffer[64] = {};
+	Check("clipboard", "set", SetClipboardText("abc"), 0);
+	Check("clipboard", "size", GetClipboardText(nullptr), 4);
+	Check("clipboard", "get", GetClipboardText(buffer), 0);
+	Check("clipboard", "get string", std::strcmp(buffer, "abc") == 0 ? 1 : 0, 1);
+
+	std::memset(buffer, 'z', sizeof(buffer));
+	Check("clipboard", "short buffer", GetClipboardText(buffer, 3), 0);
+	Check("clipboard", "short buffer string", std::strcmp(buffer, "ab") == 0 && buffer[3] == 'z' ? 1 : 0, 1);
+
+	Check("clipboard", "set NULL", SetClipboardText(nullptr), -1);
+	Check("clipboard", "set NULL keeps text", GetClipboardText(nullptr), 4);
+
+	Check("clipboard", "with len", SetClipboardTextWithStrLen("abcdef", 2), 0);
+	GetClipboardText(buffer);
+	Check("clipboard", "with len string", std::strcmp(buffer, "ab") == 0 ? 1 : 0, 1);
+	Check("clipboard", "with len NULL", SetClipboardTextWithStrLen(nullptr, 2), -1);
+
+	// 日本語( U+3042 U+3044 )
+	SetClipboardText("\xe3\x81\x82\xe3\x81\x84");
+	Check("clipboard", "japanese size", GetClipboardText(nullptr), 7);
+}
+
+static void CheckClipboardOtherFormat()
+{
+	// 直前に入れた U+3042 U+3044 を、ほかの形式で読む
+	char buffer[64] = {};
+	SetUseCharCodeFormat(DX_CHARCODEFORMAT_SHIFTJIS);
+	Check("clipboard", "shift jis size", GetClipboardText(nullptr), 5);
+	GetClipboardText(buffer);
+	Check("clipboard", "shift jis string", std::strcmp(buffer, "\x82\xa0\x82\xa2") == 0 ? 1 : 0, 1);
+
+	SetUseCharCodeFormat(DX_CHARCODEFORMAT_UTF16LE);
+	Check("clipboard", "utf16 size", GetClipboardText(nullptr), 6);
+	const char utf16[6] = { 0x42, 0x30, 0x44, 0x30, 0, 0 };
+	Check("clipboard", "utf16 with len", SetClipboardTextWithStrLen(utf16, 1), 0);
+	SetUseCharCodeFormat(DX_CHARCODEFORMAT_UTF8);
+	GetClipboardText(buffer);
+	Check("clipboard", "utf16 with len string", std::strcmp(buffer, "\xe3\x81\x82") == 0 ? 1 : 0, 1);
+}
+
+static void CheckMinorSystem()
+{
+	const int prevFormat = GetUseCharCodeFormat();
+	CheckSleepAndCRC();
+	CheckClipboardUTF8();
+	CheckClipboardOtherFormat();
+	SetUseCharCodeFormat(prevFormat);
+}
+
+
+// INI の読み取りの確認用の内容
+static const char g_IniText[] =
+	"; comment\r\n"
+	"[Window]\r\n"
+	"Width=640\r\n"
+	"Height = 480\r\n"
+	"Title=  Hello World  \r\n"
+	"Note=a;b \"q\"\r\n"
+	"Empty=\r\n"
+	"My Key=1\r\n"
+	"Neg=-25abc\r\n"
+	"Big=99999999999\r\n"
+	"Small=-99999999999\r\n"
+	"Text=abc\r\n"
+	"[Sound]\r\n"
+	"Volume=80\r\n";
+static const size_t g_IniSize = sizeof(g_IniText) - 1;
+
+
+// 文字列の取得の戻り値と内容を確かめる( buffer は '#' で埋めてから呼ぶ )
+static void CheckIniString(const char* name, const char* app, const char* key, size_t bytes, int expectedResult, const char* expected, size_t expectedBytes)
+{
+	char buffer[256];
+	std::memset(buffer, '#', sizeof(buffer));
+	const int result = GetPrivateProfileStringDxForMem(app, key, "none", buffer, bytes, g_IniText, g_IniSize);
+	Check("ini return", name, result, expectedResult);
+	Check("ini string", name, std::memcmp(buffer, expected, expectedBytes) == 0 ? 1 : 0, 1);
+	Check("ini no overrun", name, buffer[bytes] == '#' ? 1 : 0, 1);
+}
+
+
+static int IniInt(const char* key)
+{
+	return GetPrivateProfileIntDxForMem("Window", key, 7, g_IniText, g_IniSize);
+}
+
+
+static void CheckIniValue()
+{
+	CheckIniString("value", "Window", "Width", 64, 3, "640", 4);
+	CheckIniString("space before equal", "Window", "Height", 64, 3, "480", 4);
+	CheckIniString("trailing space remains", "Window", "Title", 64, 13, "Hello World  ", 14);
+	CheckIniString("semicolon and quote remain", "Window", "Note", 64, 7, "a;b \"q\"", 8);
+	CheckIniString("empty value", "Window", "Empty", 64, 0, "", 1);
+	CheckIniString("key with space", "Window", "My Key", 64, 4, "none", 5);
+	CheckIniString("key before space", "Window", "My", 64, 4, "none", 5);
+	CheckIniString("case sensitive key", "Window", "width", 64, 4, "none", 5);
+	CheckIniString("case sensitive section", "window", "Width", 64, 4, "none", 5);
+	CheckIniString("key in other section", "Window", "Volume", 64, 4, "none", 5);
+	CheckIniString("last section", "Sound", "Volume", 64, 2, "80", 3);
+	CheckIniString("short buffer", "Window", "Width", 3, 2, "64", 3);
+	CheckIniString("short buffer default", "Nothing", "Width", 3, 2, "no", 3);
+	CheckIniString("terminator only", "Window", "Width", 1, 0, "", 1);
+	CheckIniString("no buffer", "Nothing", "Width", 0, 0, "#", 1);
+}
+
+
+static void CheckIniList()
+{
+	CheckIniString("section list", nullptr, nullptr, 64, 13, "Window\0Sound\0", 14);
+	CheckIniString("section list cut", nullptr, nullptr, 8, 6, "Window\0", 8);
+	// 本家通り、この場合の戻り値はバッファの大きさ
+	CheckIniString("section list one name", nullptr, nullptr, 9, 9, "Window\0", 8);
+	CheckIniString("key list", "Window", nullptr, 128, 49, "Width\0Height\0Title\0Note\0Empty\0Neg\0Big\0Small\0Text\0", 50);
+	CheckIniString("key list cut", "Window", nullptr, 6, 4, "Widt\0", 6);
+	CheckIniString("key list one name", "Window", nullptr, 8, 7, "Width\0", 7);
+}
+
+
+static void CheckIniNumber()
+{
+	Check("ini int", "value", IniInt("Width"), 640);
+	Check("ini int", "minus with text", IniInt("Neg"), -25);
+	Check("ini int", "over max", IniInt("Big"), INT_MAX);
+	Check("ini int", "under min", IniInt("Small"), INT_MIN);
+	Check("ini int", "not number", IniInt("Text"), 0);
+	Check("ini int", "empty value", IniInt("Empty"), 7);
+	Check("ini int", "no key", IniInt("Nothing"), 7);
+	Check("ini int", "null key", IniInt(nullptr), 7);
+}
+
+
+static void CheckIniFormat()
+{
+	char buffer[64] = {};
+
+	// UTF-8 の BOM があれば、指定より優先する
+	const char bom[] = "\xef\xbb\xbf[A]\nk=5\n";
+	Check("ini format", "utf8 bom", GetPrivateProfileIntDxForMem("A", "k", 3, bom, sizeof(bom) - 1, DX_CHARCODEFORMAT_SHIFTJIS), 5);
+
+	// UTF-16LE( 形式を指定する )
+	const char utf16[] = "[\0A\0]\0\r\0\n\0k\0=\0" "5\0\r\0\n\0";
+	Check("ini format", "utf16le", GetPrivateProfileIntDxForMem("A", "k", 3, utf16, sizeof(utf16) - 1, DX_CHARCODEFORMAT_UTF16LE), 5);
+
+	// 本家通り、長いファイルの UTF-16 の BOM は調べない( 不正なバイトがあっても、処理は終わる )
+	const char utf16Bom[] = "\xff\xfe[\0A\0]\0\n\0k\0=\0" "5\0";
+	Check("ini format", "utf16 bom ignored", GetPrivateProfileIntDxForMem("A", "k", 3, utf16Bom, sizeof(utf16Bom) - 1), 3);
+
+	// 日本語のセクション名、キー名、値
+	const char japanese[] = "[\xe3\x81\x82]\r\n\xe3\x81\x84=\xe3\x81\x86\r\n";
+	const int result = GetPrivateProfileStringDxForMem("\xe3\x81\x82", "\xe3\x81\x84", "", buffer, sizeof(buffer), japanese, sizeof(japanese) - 1);
+	Check("ini format", "japanese return", result, 3);
+	Check("ini format", "japanese string", std::strcmp(buffer, "\xe3\x81\x86") == 0 ? 1 : 0, 1);
+}
+
+
+static void CheckIniWithStrLen()
+{
+	char buffer[64] = {};
+	const int result = GetPrivateProfileStringDxForMemWithStrLen("SoundXX", 5, "VolumeXX", 6, "none", 4, buffer, sizeof(buffer), g_IniText, g_IniSize);
+	Check("ini with len", "string return", result, 2);
+	Check("ini with len", "string", std::strcmp(buffer, "80") == 0 ? 1 : 0, 1);
+	Check("ini with len", "int", GetPrivateProfileIntDxForMemWithStrLen("SoundXX", 5, "VolumeXX", 6, 7, g_IniText, g_IniSize), 80);
+}
+
+
+static void CheckIniFile()
+{
+	char buffer[64] = {};
+
+	// ファイル名に日本語を入れて、パスの変換も確かめる
+	const char* path = "ini_test_\xe3\x81\x82.ini";
+	const wchar_t* widePath = L"ini_test_\x3042.ini";
+	FILE* fp = nullptr;
+	_wfopen_s(&fp, widePath, L"wb");
+	Check("ini file", "create", fp != nullptr ? 1 : 0, 1);
+	if (fp == nullptr) return;
+	fwrite(g_IniText, 1, g_IniSize, fp);
+	fclose(fp);
+
+	const int result = GetPrivateProfileStringDx("Window", "Width", "none", buffer, sizeof(buffer), path);
+	Check("ini file", "string return", result, 3);
+	Check("ini file", "string", std::strcmp(buffer, "640") == 0 ? 1 : 0, 1);
+	Check("ini file", "int", GetPrivateProfileIntDx("Sound", "Volume", 7, path), 80);
+
+	const std::string longPath = std::string(path) + "XX";
+	std::memset(buffer, 0, sizeof(buffer));
+	const int lenResult = GetPrivateProfileStringDxWithStrLen("WindowXX", 6, "WidthXX", 5, "none", 4, buffer, sizeof(buffer), longPath.c_str(), std::strlen(path));
+	Check("ini file", "with len string return", lenResult, 3);
+	Check("ini file", "with len int", GetPrivateProfileIntDxWithStrLen("SoundXX", 5, "VolumeXX", 6, 7, longPath.c_str(), std::strlen(path)), 80);
+
+	_wremove(widePath);
+
+	Check("ini file", "no file return", GetPrivateProfileStringDx("Window", "Width", "none", buffer, sizeof(buffer), path), -1);
+	Check("ini file", "no file int", GetPrivateProfileIntDx("Window", "Width", 7, path), 7);
+	Check("ini file", "null buffer", GetPrivateProfileStringDxForMem("Window", "Width", "none", nullptr, 64, g_IniText, g_IniSize), -1);
+}
+
+
+static void CheckIni()
+{
+	const int prevFormat = GetUseCharCodeFormat();
+	SetUseCharCodeFormat(DX_CHARCODEFORMAT_UTF8);
+	CheckIniValue();
+	CheckIniList();
+	CheckIniNumber();
+	CheckIniFormat();
+	CheckIniWithStrLen();
+	CheckIniFile();
+	SetUseCharCodeFormat(prevFormat);
+}
+
+
 int main()
 {
 	SetGraphMode(1280, 720, 32);
@@ -1878,6 +2224,12 @@ int main()
 		MessageBoxW(nullptr, L"初期化に失敗しました", L"DX12Lib", MB_OK | MB_ICONERROR);
 		return -1;
 	}
+
+	// 初期化で乱数の初期値が設定されているか( 設定されていなければ、初期値 4357 の並びになる )
+	const unsigned int r0 = GetMersenneTwisterRand();
+	const unsigned int r1 = GetMersenneTwisterRand();
+	const unsigned int r2 = GetMersenneTwisterRand();
+	const bool firstRandSeeded = !(r0 == 2867219139u && r1 == 1585203162u && r2 == 3113124129u);
 
 	// 何も設定していないときのタイトル( 後の確認で変わるので、先に覚える )
 	const std::wstring firstTitle = GetTitle();
@@ -1910,6 +2262,11 @@ int main()
 			CheckKeyInputHandle();
 			CheckJoypad();
 			CheckKeyInputEdit();
+			Check("rand", "seeded at init", firstRandSeeded ? 1 : 0, 1);
+			CheckRand();
+			CheckTime();
+			CheckMinorSystem();
+			CheckIni();
 			printf("window summary: NG count = %d (expected 0)\n", g_NgCount);
 			printf("===== COMPLETE (main6) =====\n");
 		}

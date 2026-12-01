@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stddef.h>                 // size_t
+
 #include "clock.h"
 #include "random.h"
 #include "types.h"
@@ -37,6 +39,12 @@ int ProcessMessage(void);
 
 // 指定の時間（ミリ秒）だけ処理をとめる（待っている間もメッセージ処理を行う。ウィンドウが閉じられたら、すぐに戻る）
 int WaitTimer(int WaitTime);
+
+// 指定の時間（ミリ秒）だけスレッドを眠らせる（メッセージ処理はしない。負の値は 0）
+int SleepThread(int WaitTime);
+
+// データの CRC32 のハッシュ値を計算する（一般的な CRC-32。SrcData が NULL のときは 0）
+unsigned int HashCRC32(const void* SrcData, size_t SrcDataSize);
 
 // 描画先画面の切り替え
 

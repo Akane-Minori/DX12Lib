@@ -15,6 +15,12 @@ int DrawTriangle(int x1, int y1, int x2, int y2, int x3, int y3, unsigned int Co
 int DrawCircle(int x, int y, int r, unsigned int Color, int FillFlag = TRUE, int LineThickness = 1);
 int DrawOval(int x, int y, int rx, int ry, unsigned int Color, int FillFlag, int LineThickness = 1);
 
+// Zバッファに対して図形を描く( WriteZMode：DX_ZWRITE_MASK なら、描いた所を書き込めなくする。DX_ZWRITE_CLEAR なら、書き込めるようにする。常に 0 を返す )
+// 白で描き、画面の色は変わらない。Zバッファの有効が TRUE のときだけ、書かれる
+int DrawBoxToZBuffer(int x1, int y1, int x2, int y2, int FillFlag, int WriteZMode);
+int DrawCircleToZBuffer(int x, int y, int r, int FillFlag, int WriteZMode);
+int DrawTriangleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int FillFlag, int WriteZMode);
+
 // アンチエイリアス付き(縁を頂点アルファでぼかす。本家のぼかしテクスチャ方式とは絵が少し違う)
 int DrawLineAA(float x1, float y1, float x2, float y2, unsigned int Color, float Thickness = 1.0f);
 int DrawBoxAA(float x1, float y1, float x2, float y2, unsigned int Color, int FillFlag, float LineThickness = 1.0f);

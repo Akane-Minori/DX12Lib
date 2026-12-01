@@ -28,6 +28,12 @@ unsigned long long DrawSetting_GetZKey2D();
 // まとめた値を戻す( 比較モードが範囲外なら LESSEQUAL )
 void DrawSetting_DecodeZKey(unsigned long long Key, bool* Write, int* CmpType, int* Bias);
 
+// ToZBuffer 系関数の前後で、描画の設定を切り替える( 内部専用、image_zbuffer.cpp と primitive_zbuffer.cpp から呼ぶ )
+// Begin：今の設定を保存して、Zバッファに白を書く設定にする( DrawZ は MASK なら 0.0、それ以外は 0.9。ブレンドは DESTCOLOR 255、アルファテストは GREATER 0、Z書き込み ON、比較 ALWAYS )
+// End：Begin で保存した設定に戻す。Begin と End は組で呼ぶ( 入れ子にしない )
+void DrawSetting_ZBufferDrawBegin(int WriteZMode);
+void DrawSetting_ZBufferDrawEnd();
+
 // 背景色を取得する(内部専用、ClearDrawScreen から呼ぶ。不要な値には nullptr を渡せる)
 void DrawSetting_GetBackgroundColor(int* Red, int* Green, int* Blue, int* Alpha);
 // 描画可能領域を取得する(内部専用)。描画先全体のままなら false を返す

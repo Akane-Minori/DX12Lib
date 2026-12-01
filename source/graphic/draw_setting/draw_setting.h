@@ -56,6 +56,10 @@ int SetDrawZ(float Z);
 // Z値を反転した方式( リバースZ )にするか( 初期化前のみ有効。初期化後は -1。既定 FALSE )
 int SetUseReversedZ(int Flag);
 
+// ToZBuffer 系関数の WriteZMode
+#define DX_ZWRITE_MASK  (0) // 書き込めないようにマスクする
+#define DX_ZWRITE_CLEAR (1) // 書き込めるようにマスクをクリアする
+
 // 描画モード( 画像を描くときの補間方法 )
 #define DX_DRAWMODE_NEAREST     (0) // ネアレストネイバー法( 既定 )
 #define DX_DRAWMODE_BILINEAR    (1) // バイリニア法

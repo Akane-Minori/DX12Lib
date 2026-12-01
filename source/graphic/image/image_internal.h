@@ -75,7 +75,7 @@ GraphicHandleData* GraphicImage_Find(int GrHandle);
 // ---- 画像描画用(インスタンシング) ----
 extern Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;
 // 画像描画用の描画設定(PSO)を取得する。形式・サンプル数ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
-ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples);
+ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0); // ZKey が 0 以外なら、Zバッファを使う PSO( DrawSetting_GetZKey2D の値 )
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pImageInstanceVB;
 extern UINT g_ImageInstanceVBUsed;    // 今フレームで使った個数
 
@@ -152,6 +152,7 @@ struct GraphicCreateSetting
 	int DrawValidMSQuality;     // 同 Quality
 };
 const GraphicCreateSetting* GraphicImage_GetCreateSetting();
+
 
 
 

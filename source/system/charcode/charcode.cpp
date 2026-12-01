@@ -426,7 +426,7 @@ static int ConvStringUnicode(const char* Src, int SrcStrLength, int SrcFmt, char
 //   １文字の文字コードと、文字のバイト数を取得する。ヌル文字、不正な文字は 0 を返す
 //   I に、読んだ分を足す( 単位は本家のまま。UTF-16、UTF-32 はコード単位、それ以外はバイト )
 // ------------------------------------------------------------------------------------------------
-static unsigned int GetCharCodeInline(const char* CharCode, int Fmt, int* CharBytes, size_t& I)
+unsigned int GetCharCodeInline(const char* CharCode, int Fmt, int* CharBytes, size_t& I)
 {
 	const unsigned char* p = (const unsigned char*)CharCode;
 	unsigned int destCode = 0;
@@ -567,7 +567,7 @@ static unsigned int GetCharCodeInline(const char* CharCode, int Fmt, int* CharBy
 //   文字コードを、指定の形式の文字にして書く( ヌル文字は足さない )。戻り値：書いたバイト数( 0：書けない )
 //   Dest が nullptr のときは、書かずに、バイト数だけ返す
 // ------------------------------------------------------------------------------------------------
-static size_t PutCharCodeBufferBytes(unsigned int Code, int Fmt, char* Dest, size_t DestBufferBytes)
+size_t PutCharCodeBufferBytes(unsigned int Code, int Fmt, char* Dest, size_t DestBufferBytes)
 {
 	unsigned char* d = (unsigned char*)Dest;
 
@@ -745,7 +745,7 @@ static size_t PutCharCodeBufferBytes(unsigned int Code, int Fmt, char* Dest, siz
 // 本家の ConvCharCode_inline
 //   文字コードを、指定の形式の文字コードにする。先に無い文字は 0
 // ------------------------------------------------------------------------------------------------
-static unsigned int ConvCharCodeInline(unsigned int SrcCharCode, int SrcFmt, int DestFmt)
+unsigned int ConvCharCodeInline(unsigned int SrcCharCode, int SrcFmt, int DestFmt)
 {
 	if (SrcFmt == DestFmt)
 	{
@@ -1043,4 +1043,4 @@ int GetStringPoint2WithStrLen(const char* String, size_t StringLength, int Point
 	std::string copy;
 	if (!CopyWithStrLen(String, StringLength, &copy)) return -1;
 	return GetStringPoint2(copy.c_str(), Point);
-}
+}

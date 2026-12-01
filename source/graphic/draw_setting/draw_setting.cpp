@@ -174,6 +174,51 @@ void DrawSetting_GetZBuffer(DrawSettingZBuffer* Setting)
 	Setting->ReversedZ = g_ReversedZ;
 }
 
+// ------------------------------------------------------------------------------------------------
+// ToZBuffer 系関数の前後の設定切り替え
+// 本家と同じ：保存するのは、DrawZ、ブレンド、アルファテスト、Z書き込み、比較( 2D と 3D )。
+// 「Zバッファの有効」は触らない( 有効が FALSE なら、書き込まれない )
+// ------------------------------------------------------------------------------------------------
+static struct
+{
+	float DrawZ;
+	int BlendMode, BlendParam;
+	int AlphaTestMode, AlphaTestParam;
+	int ZCmpType2D, ZWrite2D;
+	int ZCmpType3D, ZWrite3D;
+} g_ZBufferDrawSaved;
+
+void DrawSetting_ZBufferDrawBegin(int WriteZMode)
+{
+	g_ZBufferDrawSaved.DrawZ = g_DrawZ;
+	g_ZBufferDrawSaved.BlendMode = g_BlendMode;
+	g_ZBufferDrawSaved.BlendParam = g_BlendParam;
+	g_ZBufferDrawSaved.AlphaTestMode = g_AlphaTestMode;
+	g_ZBufferDrawSaved.AlphaTestParam = g_AlphaTestParam;
+	g_ZBufferDrawSaved.ZWrite2D = g_ZWrite2D;
+	g_ZBufferDrawSaved.ZWrite3D = g_ZWrite3D;
+	g_ZBufferDrawSaved.ZCmpType2D = g_ZCmpType2D;
+	g_ZBufferDrawSaved.ZCmpType3D = g_ZCmpType3D;
+
+	SetDrawZ(WriteZMode == DX_ZWRITE_MASK ? 0.0f : 0.9f);
+	SetDrawBlendMode(DX_BLENDMODE_DESTCOLOR, 255);
+	SetDrawAlphaTest(DX_CMP_GREATER, 0);
+	SetWriteZBufferFlag(TRUE);
+	SetZBufferCmpType(DX_CMP_ALWAYS);
+}
+
+void DrawSetting_ZBufferDrawEnd()
+{
+	SetZBufferCmpType(g_ZBufferDrawSaved.ZCmpType2D);
+	SetWriteZBufferFlag(g_ZBufferDrawSaved.ZWrite2D);
+	SetDrawAlphaTest(g_ZBufferDrawSaved.AlphaTestMode, g_ZBufferDrawSaved.AlphaTestParam);
+	SetDrawBlendMode(g_ZBufferDrawSaved.BlendMode, g_ZBufferDrawSaved.BlendParam);
+	SetDrawZ(g_ZBufferDrawSaved.DrawZ);
+
+	SetZBufferCmpType3D(g_ZBufferDrawSaved.ZCmpType3D);
+	SetWriteZBuffer3D(g_ZBufferDrawSaved.ZWrite3D);
+}
+
 // 2D描画のZバッファの状態を、1 つの値にまとめる( 0：使わない )
 // 本家と同じ：有効が FALSE なら、書き込みも比較もしない( 書き込みが TRUE でも、書かない )
 // bit0：有効、bit1：書き込み、bit2〜5：比較モード、bit8〜39：バイアス

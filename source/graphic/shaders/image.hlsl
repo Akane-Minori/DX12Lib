@@ -3,6 +3,12 @@ cbuffer ScreenConstants : register(b0)
 	float2 ScreenSize; // 現在の描画先サイズ(px)、NDC変換に使う
 };
 
+// 2D描画のZ値( SetDrawZ )。1 回の描画( バッチ )では、同じ値
+cbuffer DrawZConstants : register(b2)
+{
+	float g_DrawZ;
+};
+
 struct VSInput
 {
 	uint vertexId : SV_VertexID;
@@ -88,7 +94,7 @@ PSInput VSMain(VSInput input)
 	PSInput output;
 	output.pos.x = (screenPos.x / ScreenSize.x) * 2.0f - 1.0f;
 	output.pos.y = 1.0f - (screenPos.y / ScreenSize.y) * 2.0f;
-	output.pos.z = 0.0f;
+	output.pos.z = g_DrawZ;
 	output.pos.w = 1.0f;
 	// 反転したあとの 0〜1 を、テクスチャ内の矩形( UvRect )に変換する
 	output.uv = uvRect.xy + uvInRect * uvRect.zw;
@@ -171,5 +177,6 @@ float4 PSMain(PSInput input) : SV_TARGET
 	AlphaTest(texColor.a);
 	return texColor;
 }
+
 
 

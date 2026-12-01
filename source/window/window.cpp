@@ -12,6 +12,8 @@
 
 #include <vector>
 #include <cwchar>
+#include <cstring>
+#include <climits>
 
 
 GLFWwindow* g_pWindow;
@@ -365,3 +367,71 @@ int SetFullSceneAntiAliasingMode(int Samples, int Quality)
     return 0;
 }
 
+
+// ------------------------------------------------------------------------------------------------
+// クリップボード（GLFW は UTF-8）
+// ------------------------------------------------------------------------------------------------
+// 本家の CL_strcpy_s と同じコピー（Unit はコード単位のバイト数。文字の途中でも、単位で切る）
+static void CopyClipboardString(char* Dest, size_t DestBytes, const char* Src, size_t Unit)
+{
+    if (DestBytes < Unit) return;
+
+    size_t i;
+    for (i = 0; i * Unit < DestBytes - Unit; i++)
+    {
+        if (std::memcmp(Src + i * Unit, "\0\0\0\0", Unit) == 0) break;
+        std::memcpy(Dest + i * Unit, Src + i * Unit, Unit);
+    }
+    std::memset(Dest + i * Unit, 0, Unit);
+}
+
+// 今の文字コード形式の、コード単位のバイト数
+static size_t GetClipboardUnitSize(int Format)
+{
+    if (Format == DX_CHARCODEFORMAT_UTF16LE || Format == DX_CHARCODEFORMAT_UTF16BE) return 2;
+    if (Format == DX_CHARCODEFORMAT_UTF32LE || Format == DX_CHARCODEFORMAT_UTF32BE) return 4;
+    return 1;
+}
+
+int GetClipboardText(char* DestBuffer, int DestBufferBytes)
+{
+    const char* Text = glfwGetClipboardString(nullptr);
+    if (Text == nullptr) return -1;
+
+    const int Format = GetUseCharCodeFormat();
+    const int Bytes = ConvString(Text, -1, DX_CHARCODEFORMAT_UTF8, nullptr, BUFFERBYTES_CANCEL, Format);
+    if (Bytes <= 0) return -1;
+    if (DestBuffer == nullptr) return Bytes;
+
+    std::vector<char> Converted(static_cast<size_t>(Bytes), 0);
+    ConvString(Text, -1, DX_CHARCODEFORMAT_UTF8, Converted.data(), Converted.size(), Format);
+
+    const size_t DestBytes = DestBufferBytes >= 0 ? static_cast<size_t>(DestBufferBytes) : Converted.size();
+    CopyClipboardString(DestBuffer, DestBytes, Converted.data(), GetClipboardUnitSize(Format));
+    return 0;
+}
+
+// SrcLength はコード単位の数（-1 でヌル終端まで）
+static int StoreClipboardText(const char* Text, int SrcLength)
+{
+    const int Format = GetUseCharCodeFormat();
+    const int Bytes = ConvString(Text, SrcLength, Format, nullptr, BUFFERBYTES_CANCEL, DX_CHARCODEFORMAT_UTF8);
+    if (Bytes <= 0) return -1;
+
+    std::vector<char> Utf8(static_cast<size_t>(Bytes), 0);
+    ConvString(Text, SrcLength, Format, Utf8.data(), Utf8.size(), DX_CHARCODEFORMAT_UTF8);
+    glfwSetClipboardString(nullptr, Utf8.data());
+    return 0;
+}
+
+int SetClipboardText(const char* Text)
+{
+    if (Text == nullptr) return -1;
+    return StoreClipboardText(Text, -1);
+}
+
+int SetClipboardTextWithStrLen(const char* Text, size_t TextLength)
+{
+    if (Text == nullptr || TextLength > static_cast<size_t>(INT_MAX)) return -1;
+    return StoreClipboardText(Text, static_cast<int>(TextLength));
+}

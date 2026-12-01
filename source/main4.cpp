@@ -684,7 +684,8 @@ static void CheckMusicApi()
 	Check("sound music", "CheckMusicMem( before play )", CheckMusicMem(h), 0);
 	Check("sound music", "PlayMusicMem( back ) return", PlayMusicMem(h, DX_PLAYTYPE_BACK), 0);
 	Check("sound music", "CheckMusicMem after play", CheckMusicMem(h), 1);
-	Check("sound music", "GetMusicMemPosition( >= 0 )", GetMusicMemPosition(h) >= 0 ? 1 : 0, 1);
+	// 本家（MCI）は GetMusicPosition を呼ぶため、既定のハンドル以外（PlayMusicMem）では -1 になる
+	Check("sound music", "GetMusicMemPosition( PlayMusicMem, not default )", GetMusicMemPosition(h), -1);
 	Check("sound music", "SetVolumeMusicMem( 128 ) return", SetVolumeMusicMem(128, h), 0);
 	Check("sound music", "ProcessMusicMem return", ProcessMusicMem(), 0);
 	Check("sound music", "StopMusicMem return", StopMusicMem(h), 0);
@@ -730,6 +731,28 @@ static void CheckMusicApi()
 	const int h3 = LoadMusicMem(TEST_MID);
 	Check("sound music", "InitMusicMem return", InitMusicMem(), 0);
 	Check("sound music", "CheckMusicMem after InitMusicMem", CheckMusicMem(h3), -1);
+
+	// 演奏形態（SelectMidiMode）。形態が変わると、サウンド全体が作り直され、ハンドルはすべて消える
+	Check("sound midimode", "SelectMidiMode( -1 )", SelectMidiMode(-1), -1);
+	Check("sound midimode", "SelectMidiMode( NUM )", SelectMidiMode(DX_MIDIMODE_NUM), -1);
+	Check("sound midimode", "SelectMidiMode( same = MCI )", SelectMidiMode(DX_MIDIMODE_MCI), 0);
+	const int hm = LoadMusicMem(TEST_MID);
+	Check("sound midimode", "LoadMusicMem( before change )", hm != -1 ? 1 : 0, 1);
+	Check("sound midimode", "SelectMidiMode( DIRECT_MUSIC_NORMAL )", SelectMidiMode(DX_MIDIMODE_DIRECT_MUSIC_NORMAL), 0);
+	Check("sound midimode", "CheckMusicMem( handle deleted by change )", CheckMusicMem(hm), -1);
+	const int hd = LoadMusicMem(TEST_MID);
+	Check("sound midimode", "LoadMusicMem( after change )", hd != -1 ? 1 : 0, 1);
+	Check("sound midimode", "PlayMusicMem( after change ) return", PlayMusicMem(hd, DX_PLAYTYPE_BACK), 0);
+	Check("sound midimode", "CheckMusicMem after play", CheckMusicMem(hd), 1);
+	Check("sound midimode", "SetVolumeMusicMem( 128 ) return", SetVolumeMusicMem(128, hd), 0);
+	Check("sound midimode", "StopMusicMem return", StopMusicMem(hd), 0);
+	Check("sound midimode", "CheckMusicMem after stop", CheckMusicMem(hd), 0);
+	Check("sound midimode", "SelectMidiMode( same = DIRECT_MUSIC_NORMAL )", SelectMidiMode(DX_MIDIMODE_DIRECT_MUSIC_NORMAL), 0);
+	Check("sound midimode", "CheckMusicMem( same mode: handle stays )", CheckMusicMem(hd), 0);
+	Check("sound midimode", "SelectMidiMode( back to MCI )", SelectMidiMode(DX_MIDIMODE_MCI), 0);
+	Check("sound midimode", "CheckMusicMem( handle deleted by change back )", CheckMusicMem(hd), -1);
+	const int hb = LoadMusicMem(TEST_MID);
+	Check("sound midimode", "LoadMusicMem( after change back )", hb != -1 ? 1 : 0, 1);
 	std::remove(TEST_MID);
 }
 

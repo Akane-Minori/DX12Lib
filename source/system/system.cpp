@@ -104,6 +104,39 @@ int WaitTimer(int WaitTime)
 
 
 // ------------------------------------------------------------------------------------------------
+// 指定の時間（ミリ秒）だけスレッドを眠らせる（本家の NS_SleepThread。メッセージ処理はしない）
+// ------------------------------------------------------------------------------------------------
+int SleepThread(int WaitTime)
+{
+	if (WaitTime < 0) WaitTime = 0;
+	std::this_thread::sleep_for(std::chrono::milliseconds(WaitTime));
+	return 0;
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// CRC32 のハッシュ値（一般的な CRC-32。本家は本体が分からないので、同じ値かは確認していない）
+// SrcData が NULL のときは 0
+// ------------------------------------------------------------------------------------------------
+unsigned int HashCRC32(const void* SrcData, size_t SrcDataSize)
+{
+	if (SrcData == nullptr) return 0;
+
+	const unsigned char* data = static_cast<const unsigned char*>(SrcData);
+	unsigned int crc = 0xffffffffu;
+	for (size_t i = 0; i < SrcDataSize; i++)
+	{
+		crc ^= data[i];
+		for (int bit = 0; bit < 8; bit++)
+		{
+			crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
+		}
+	}
+	return crc ^ 0xffffffffu;
+}
+
+
+// ------------------------------------------------------------------------------------------------
 // DX12Libの初期化
 // ------------------------------------------------------------------------------------------------
 int DX12Lib_Init()
@@ -119,6 +152,9 @@ int DX12Lib_Init()
     {
         g_TimerPeriodSetFlag = TRUE;
     }
+
+    // 乱数の初期値を、現在の時間で設定する（本家と同じ）
+    srandMT(static_cast<unsigned int>(GetNowCount(FALSE)));
 
     // ハンドル管理と非同期ローダーの初期化（メインスレッドは、今のスレッド）
     HandleManager_SetMainThread();

@@ -28,6 +28,17 @@ int DrawRotaGraph3(int x, int y, int cx, int cy, double ExtRateX, double ExtRate
 int DrawModiGraph(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int GrHandle, int TransFlag);
 int DrawModiGraphF(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int GrHandle, int TransFlag);
 
+// Zバッファに対して画像を描く( WriteZMode：DX_ZWRITE_MASK なら、描いた所を書き込めなくする。DX_ZWRITE_CLEAR なら、書き込めるようにする。常に 0 を返す )
+// 描いた画像の、不透明な画素( α が 0 より大きい )が、Zバッファに書かれる。画面の色は変わらない。Zバッファの有効が TRUE のときだけ、書かれる
+int DrawGraphToZBuffer(int X, int Y, int GrHandle, int WriteZMode);
+int DrawTurnGraphToZBuffer(int x, int y, int GrHandle, int WriteZMode);
+int DrawReverseGraphToZBuffer(int x, int y, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawExtendGraphToZBuffer(int x1, int y1, int x2, int y2, int GrHandle, int WriteZMode);
+int DrawRotaGraphToZBuffer(int x, int y, double ExRate, double Angle, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraph2ToZBuffer(int x, int y, int cx, int cy, double ExtRate, double Angle, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraph3ToZBuffer(int x, int y, int cx, int cy, double ExtRateX, double ExtRateY, double Angle, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawModiGraphToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int GrHandle, int WriteZMode);
+
 // 画像の指定矩形部分(SrcX, SrcY, Width, Height)だけを自由変形描画( 頂点は、左上、右上、右下、左下の順 )。画像からはみ出す分は、頂点も合わせて切る
 int DrawRectModiGraph(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag);
 int DrawRectModiGraphF(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag);

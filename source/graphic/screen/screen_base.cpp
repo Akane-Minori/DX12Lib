@@ -1,4 +1,5 @@
 #include <cmath>
+#include <memory>
 #include "screen.h"
 #include "screen_internal.h"
 #include "../graphic_internal.h"
@@ -103,7 +104,7 @@ bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pD
 	int width = 0, height = 0, samples = 1;
 	if (Screen == DX_SCREEN_BACK)
 	{
-		pDepth = &g_pBackDepth;
+		pDepth = std::addressof(g_pBackDepth);
 		width = g_WindowWidth;
 		height = g_WindowHeight;
 	}
@@ -111,7 +112,7 @@ bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pD
 	{
 		GraphicHandleData* pScreen = GraphicImage_Find(Screen);
 		if (pScreen == nullptr || !pScreen->IsScreen || !pScreen->Texture) return false;
-		pDepth = &pScreen->DepthTexture;
+		pDepth = std::addressof(pScreen->DepthTexture);
 		slot = 1 + pScreen->ScreenRtvIndex;
 		width = pScreen->Width;
 		height = pScreen->Height;

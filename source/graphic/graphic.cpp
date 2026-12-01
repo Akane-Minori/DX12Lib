@@ -431,13 +431,19 @@ void FlushCurrentBatch()
 			vbv.StrideInBytes = sizeof(ImageInstanceData);
 
 			g_pCmdList->SetGraphicsRootSignature(g_pImageRootSignature.Get());
-			g_pCmdList->SetPipelineState(GraphicImage_GetPSO(g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples));
+			// Zバッファを使う設定なら、深度バッファも描画先に束ねる( 描き終わったら、深度なしに戻す )
+			DrawSettingZBuffer zSetting;
+			DrawSetting_GetZBuffer(&zSetting);
+			const unsigned long long zKey = DrawSetting_GetZKey2D();
+			const bool useDepth = zKey != 0 && Screen_BindTargetWithDepth();
+			g_pCmdList->SetPipelineState(GraphicImage_GetPSO(g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0));
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
 
 			float screenSize[2] = { (float)g_CurrentTargetWidth, (float)g_CurrentTargetHeight };
 			g_pCmdList->SetGraphicsRoot32BitConstants(0, 2, screenSize, 0);
 			Graphic_SetAlphaTestConstants(3, g_BatchAlphaTest);
+			g_pCmdList->SetGraphicsRoot32BitConstants(4, 1, &zSetting.DrawZ, 0);
 
 			ID3D12DescriptorHeap* heaps[] = { GraphicImage_GetSrvHeap() };
 			g_pCmdList->SetDescriptorHeaps(1, heaps);
@@ -445,6 +451,7 @@ void FlushCurrentBatch()
 			g_pCmdList->SetGraphicsRootDescriptorTable(2, g_BatchBlendSrv);
 
 			g_pCmdList->DrawInstanced(g_BatchImageVertexCount, count, 0, 0);
+			if (useDepth) Screen_RestoreBoundTarget();
 			g_ImageInstanceVBUsed += count;
 			g_ImageInstances.clear();
 		}
@@ -456,5 +463,6 @@ void FlushCurrentBatch()
 
 	g_BatchKind = BatchKind::None;
 }
+
 
 

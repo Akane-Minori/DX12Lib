@@ -1,5 +1,7 @@
 #include "random.h"
+#include "log/log.h"                  // LogFileAdd_Internal
 #include <string.h>
+#include <new>                        // std::nothrow
 
 #define N 624
 #define M 397
@@ -133,4 +135,55 @@ int GetRand(int RandMax)
     long long randMaxLL = RandMax;
     randMaxLL++;
     return (int)(((long long)randMT() * randMaxLL) >> 32);
+}
+
+// メルセンヌ・ツイスタの値を無加工で取得する（本家の NS_GetMersenneTwisterRand）
+unsigned int GetMersenneTwisterRand(void)
+{
+    return randMT();
+}
+
+// ------------------------------------------------------------------------------------------------
+// 乱数ハンドル（本家の NS_CreateRandHandle など）
+// ------------------------------------------------------------------------------------------------
+uintptr_t CreateRandHandle(int Seed)
+{
+    MERSENNE_TWISTER_DATA* data = new (std::nothrow) MERSENNE_TWISTER_DATA;
+    if (data == nullptr)
+    {
+        // 「乱数ハンドル用のメモリの確保に失敗しました」（UTF-8）
+        LogFileAdd_Internal(1, "\xe4\xb9\xb1\xe6\x95\xb0\xe3\x83\x8f\xe3\x83\xb3\xe3\x83\x89\xe3\x83\xab\xe7\x94\xa8\xe3\x81\xae\xe3\x83\xa1\xe3\x83\xa2\xe3\x83\xaa\xe3\x81\xae\xe7\xa2\xba\xe4\xbf\x9d\xe3\x81\xab\xe5\xa4\xb1\xe6\x95\x97\xe3\x81\x97\xe3\x81\xbe\xe3\x81\x97\xe3\x81\x9f\n");
+        return 0;
+    }
+
+    const uintptr_t handle = reinterpret_cast<uintptr_t>(data);
+    SRandHandle(handle, Seed >= 0 ? Seed : GetRand(0x7fffffff));
+    return handle;
+}
+
+int DeleteRandHandle(uintptr_t RandHandle)
+{
+    delete reinterpret_cast<MERSENNE_TWISTER_DATA*>(RandHandle);   // 0 なら何もしない
+    return 0;
+}
+
+int SRandHandle(uintptr_t RandHandle, int Seed)
+{
+    if (RandHandle == 0) return -1;
+    initMTData(reinterpret_cast<MERSENNE_TWISTER_DATA*>(RandHandle), static_cast<unsigned int>(Seed));
+    return 0;
+}
+
+int GetRandHandle(uintptr_t RandHandle, int RandMax)
+{
+    if (RandHandle == 0) return -1;
+    long long randMaxLL = RandMax;
+    randMaxLL++;
+    const unsigned int value = randMTData(reinterpret_cast<MERSENNE_TWISTER_DATA*>(RandHandle));
+    return static_cast<int>((static_cast<long long>(value) * randMaxLL) >> 32);
+}
+
+unsigned int GetMersenneTwisterRandHandle(uintptr_t RandHandle)
+{
+    return randMTData(reinterpret_cast<MERSENNE_TWISTER_DATA*>(RandHandle));
 }

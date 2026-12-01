@@ -1,6 +1,12 @@
 #include "clock.h"
 #include <chrono>
 #include <ctime>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>                // GetSystemPowerStatus
+#endif
 
 // ------------------------------------------------------------------------------------------------
 // カウンタ及び時刻取得系関数
@@ -46,4 +52,81 @@ int GetDateTime(DATEDATA* DateBuf)
 	DateBuf->Sec = localTime.tm_sec;
 
 	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 高精度カウンタ（本家の NS_GetNowSysPerformanceCount など）
+// ------------------------------------------------------------------------------------------------
+static const unsigned long long COUNT_FREQUENCY = 1000000000ULL;    // 単位はナノ秒
+
+// Value * Mul / Div（端数は切り捨て）。途中で 64 ビットを超えないように、商と余りに分けて計算する
+// （本家は 128 ビットで計算する。余り * Mul が 64 ビットに収まる値だけで使う）
+static unsigned long long ScaleCount(unsigned long long Value, unsigned long long Mul, unsigned long long Div)
+{
+	return Value / Div * Mul + Value % Div * Mul / Div;
+}
+
+unsigned long long GetNowSysPerformanceCount(void)
+{
+	return (unsigned long long)std::chrono::duration_cast<std::chrono::nanoseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+unsigned long long GetSysPerformanceFrequency(void)
+{
+	return COUNT_FREQUENCY;
+}
+
+unsigned long long ConvSysPerformanceCountToSeconds(unsigned long long Count)
+{
+	return Count / COUNT_FREQUENCY;
+}
+
+unsigned long long ConvSysPerformanceCountToMilliSeconds(unsigned long long Count)
+{
+	return ScaleCount(Count, 1000ULL, COUNT_FREQUENCY);
+}
+
+unsigned long long ConvSysPerformanceCountToMicroSeconds(unsigned long long Count)
+{
+	return ScaleCount(Count, 1000000ULL, COUNT_FREQUENCY);
+}
+
+unsigned long long ConvSysPerformanceCountToNanoSeconds(unsigned long long Count)
+{
+	return ScaleCount(Count, 1000000000ULL, COUNT_FREQUENCY);
+}
+
+unsigned long long ConvSecondsToSysPerformanceCount(unsigned long long Seconds)
+{
+	return Seconds * COUNT_FREQUENCY;
+}
+
+unsigned long long ConvMilliSecondsToSysPerformanceCount(unsigned long long MilliSeconds)
+{
+	return ScaleCount(MilliSeconds, COUNT_FREQUENCY, 1000ULL);
+}
+
+unsigned long long ConvMicroSecondsToSysPerformanceCount(unsigned long long MicroSeconds)
+{
+	return ScaleCount(MicroSeconds, COUNT_FREQUENCY, 1000000ULL);
+}
+
+unsigned long long ConvNanoSecondsToSysPerformanceCount(unsigned long long NanoSeconds)
+{
+	return ScaleCount(NanoSeconds, COUNT_FREQUENCY, 1000000000ULL);
+}
+
+// 電池の残量（本家の NS_GetBatteryLifePercent）
+int GetBatteryLifePercent(void)
+{
+#ifdef _WIN32
+	SYSTEM_POWER_STATUS status;
+	if (GetSystemPowerStatus(&status) == 0) return -1;
+	if (status.ACLineStatus == 1) return 100;               // AC 電源につないでいる
+	if (status.BatteryLifePercent == 255) return -1;        // 残量が分からない
+	return status.BatteryLifePercent;
+#else
+	return -1;
+#endif
 }

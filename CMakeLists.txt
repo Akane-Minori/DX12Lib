@@ -78,6 +78,7 @@ add_library(DX12Library STATIC
     "source/system/system.cpp"
     "source/system/random.cpp"
     "source/system/clock.cpp"
+    "source/system/ini.cpp"
     "source/system/charcode/charcode.cpp"
     "source/system/charcode/charcode_table.cpp"
     "source/system/log/log.cpp"
@@ -97,9 +98,11 @@ add_library(DX12Library STATIC
 
     "source/graphic/graphic.cpp"
     "source/graphic/primitive/primitive.cpp"
+    "source/graphic/primitive/primitive_zbuffer.cpp"
     "source/graphic/primitive/primitive_init.cpp"
     "source/graphic/image/image_load.cpp"
     "source/graphic/image/image_draw.cpp"
+    "source/graphic/image/image_zbuffer.cpp"
     "source/graphic/image/image_init.cpp"
     "source/graphic/filter/filter.cpp"
     "source/graphic/filter/filter_init.cpp"
@@ -123,12 +126,13 @@ add_library(DX12Library STATIC
     "source/sound/sound_vorbis.cpp"
     "source/sound/sound_beep.cpp"
     "source/sound/sound_music.cpp"
+    "source/sound/sound_midi_dm.cpp"
     "source/sound/sound_midi_win.cpp"
     "source/sound/sound_midi_tsf.cpp")
 add_dependencies(DX12Library CompileShaders)
 
 if(WIN32)
-    target_link_libraries(DX12Library PRIVATE winmm)
+    target_link_libraries(DX12Library PRIVATE winmm ole32)
 endif()
 
 target_include_directories(DX12Library PUBLIC "source")
