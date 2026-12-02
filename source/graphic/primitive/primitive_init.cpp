@@ -10,8 +10,8 @@
 // ---- 図形描画用 ----
 Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pDrawRootSignature;
 static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_PrimitivePsoCache[2][RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount]; // [線か][ブレンドの種類][形式][サンプル数]
-// Zバッファを使う PSO( 設定の組み合わせが多いので、使うときに作って、map に入れる )。キー：[線か][ブレンドの種類][形式][サンプル数][ZKey]
-static std::map<std::tuple<int, int, int, int, unsigned long long>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PrimitiveZPsoCache;
+// Zバッファを使う PSO( 設定の組み合わせが多いので、使うときに作って、map に入れる )。キー：[線か][ブレンドの種類][形式][サンプル数][ZKey][Zバッファの形式]
+static std::map<std::tuple<int, int, int, int, unsigned long long, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PrimitiveZPsoCache;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pTriangleVB;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pLineVB;
 UINT g_TriangleVBUsed = 0;
@@ -104,13 +104,14 @@ static const D3D12_INPUT_ELEMENT_DESC g_PrimitiveInputLayout[] = {
 	{ "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 8,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
 };
 
-ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey)
+ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
 	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count) return nullptr;
+	if (DepthFormat < 0 || DepthFormat > 2) return nullptr;
 	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = ZKey == 0
 		? g_PrimitivePsoCache[IsLine ? 1 : 0][Blend][Format][sampleIndex]
-		: g_PrimitiveZPsoCache[std::make_tuple(IsLine ? 1 : 0, Blend, (int)Format, sampleIndex, ZKey)];
+		: g_PrimitiveZPsoCache[std::make_tuple(IsLine ? 1 : 0, Blend, (int)Format, sampleIndex, ZKey, DepthFormat)];
 	if (slot) return slot.Get();
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
@@ -133,7 +134,7 @@ ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenForma
 		int cmpType = DX_CMP_LESSEQUAL;
 		int bias = 0;
 		DrawSetting_DecodeZKey(ZKey, &write, &cmpType, &bias);
-		psoDesc.DSVFormat = Screen_DepthFormat;
+		psoDesc.DSVFormat = Screen_DepthFormatOf(DepthFormat);
 		psoDesc.DepthStencilState.DepthEnable = TRUE;
 		psoDesc.DepthStencilState.DepthWriteMask = write ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
 		psoDesc.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)cmpType; // DX_CMP_* と D3D12_COMPARISON_FUNC は、同じ番号( 1：NEVER 〜 8：ALWAYS )

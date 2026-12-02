@@ -62,6 +62,10 @@ struct GraphicHandleData
 	// Zバッファ( 深度バッファ )。使う設定になったとき、または ClearDrawScreenZBuffer で、初めて作る。作ってあるときだけ有効
 	// ( DSV は、画面用 DSV ヒープの「1 + ScreenRtvIndex」番。サンプル数は、画面と同じ )
 	Microsoft::WRL::ComPtr<ID3D12Resource> DepthTexture;
+	// 専用のZバッファを持つか( MakeScreen で、作成設定のとおりに決まる。SetUseGraphZBuffer で変えられる )
+	// 持たない画面は、Zバッファを使うとき、SetDrawZBuffer で指定した画像か、裏画面のものを使う( 本家と同じ )
+	bool ZBufferFlag;
+	int ZBufferFormat; // 専用のZバッファの形式( 0：16ビット、1：24ビット、2：32ビット。calloc で 0 のとき 16 ビット )
 	D3D12_RESOURCE_STATES CurrentState;
 };
 
@@ -75,7 +79,7 @@ GraphicHandleData* GraphicImage_Find(int GrHandle);
 // ---- 画像描画用(インスタンシング) ----
 extern Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;
 // 画像描画用の描画設定(PSO)を取得する。形式・サンプル数ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
-ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0); // ZKey が 0 以外なら、Zバッファを使う PSO( DrawSetting_GetZKey2D の値 )
+ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0); // ZKey が 0 以外なら、Zバッファを使う PSO( DrawSetting_GetZKey2D の値 )。DepthFormat は、Zバッファの形式( 0：16ビット、1：24ビット、2：32ビット )
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pImageInstanceVB;
 extern UINT g_ImageInstanceVBUsed;    // 今フレームで使った個数
 
@@ -150,6 +154,8 @@ struct GraphicCreateSetting
 	int DrawValidFloatType;     // SetDrawValidFloatTypeGraphCreateFlag( TRUE:浮動小数点型 )
 	int DrawValidMSSamples;     // SetCreateDrawValidGraphMultiSample の Samples( 最大 16 )
 	int DrawValidMSQuality;     // 同 Quality
+	int NotDrawValidCreateZBuffer; // SetDrawValidGraphCreateZBufferFlag( 0：専用のZバッファを作る( 既定 )、1：作らない。本家と同じく、反転して持つ )
+	int DrawValidZBufferBitDepth;  // SetCreateDrawValidGraphZBufferBitDepth( 0：既定( 16 ) )
 };
 const GraphicCreateSetting* GraphicImage_GetCreateSetting();
 

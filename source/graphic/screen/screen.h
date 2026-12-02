@@ -33,8 +33,27 @@ int GetMultiDrawScreenNum(void);
 // 現在の画面の大きさとカラービット数を得る( 色ビット数は常に 32 )
 int GetScreenState(int* SizeX, int* SizeY, int* ColorBitDepth);
 
-// 深度バッファをクリアする( 今は深度バッファがないので、何もしない )
+// 深度バッファをクリアする( ClearRect は使わず、描画先が使うZバッファの全体をクリアする。無ければ作る )
 int ClearDrawScreenZBuffer(const RECT* ClearRect = nullptr);
+
+// 描画先が使うZバッファを、指定した画像( 専用のZバッファを持つ MakeScreen の画面 )のものにする( DX_SCREEN_BACK で、元に戻す )
+// 描画先が画像のとき：指定した画像が、描画先以上の大きさのときだけ、そのZバッファを使う。そうでなければ、描画先の専用のZバッファを使う
+// 描画先が裏画面のとき：指定した画像が、裏画面と同じ大きさのときだけ、そのZバッファを使う
+// 指定した画像を DeleteGraph すると、DX_SCREEN_BACK に戻る。SetDrawScreen では戻らない。DX12Lib_Init の前は -1
+int SetDrawZBuffer(int DrawScreen);
+
+// 画面用のZバッファの大きさ。本家( D3D11 )と同じく、何もしない( 常に 0 )
+int SetZBufferSize(int ZBufferSizeX, int ZBufferSizeY);
+
+// 画面用のZバッファのビット深度( 16、24、32 )。DX12Lib_Init の前だけ有効( 後は、何もせず 0 )。0 より大きく、16、24、32 以外なら -1
+int SetZBufferBitDepth(int BitDepth);
+
+// MakeScreen で作った画面が、専用のZバッファを持つか、持つなら何ビットかを変える( BitDepth が 0 未満で、すでに持っているなら、今の値のまま )
+// ハンドルが無効、または MakeScreen の画面ではないときは -1。変えると、Zバッファの中身は消える( 色は残る )
+int SetUseGraphZBuffer(int GrHandle, int UseFlag, int BitDepth = -1);
+
+// 画像のZバッファを、別の画像にコピーする。本家( D3D11 )は、コピーを行わない( 入口の確認だけして 0 を返す )。こちらも同じ
+int CopyGraphZBufferImage(int DestGrHandle, int SrcGrHandle);
 
 // 描画先の画面から、指定領域(x2、y2 は含まない)をグラフィックハンドルへコピーする
 // ( 画像の大きさは、領域の大きさと同じであること。UseClientFlag は使わない )

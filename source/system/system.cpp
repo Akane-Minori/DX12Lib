@@ -114,6 +114,12 @@ int SleepThread(int WaitTime)
 }
 
 
+// ＤＸライブラリの初期化が完了しているかどうかを取得する( TRUE:完了している )
+int DxLib_IsInit(void)
+{
+	return DxLib_InitializeFlag;
+}
+
 // ------------------------------------------------------------------------------------------------
 // CRC32 のハッシュ値（一般的な CRC-32。本家は本体が分からないので、同じ値かは確認していない）
 // SrcData が NULL のときは 0
@@ -595,4 +601,4 @@ int SetNotInputFlag(int Flag)
 
 	return 0;
 }
-
+

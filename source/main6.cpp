@@ -851,6 +851,23 @@ static void CheckKeyInputHandleSetting()
 	SetKeyInputCursorBrinkFlag(FALSE);
 	SetKeyInputStringEndCharaMode(DX_KEYINPSTR_ENDCHARAMODE_OVERWRITE);
 
+	// 日本語入力の設定（本家は値を覚えるだけ。IME の使用は既定 FALSE）
+	Check("ime setting", "use flag : default", GetUseIMEFlag(), 0);
+	Check("ime setting", "use flag : set", SetUseIMEFlag(5), 0);
+	Check("ime setting", "use flag : get", GetUseIMEFlag(), 5);
+	Check("ime setting", "use flag : reset", SetUseIMEFlag(FALSE), 0);
+	Check("ime setting", "use flag : get after reset", GetUseIMEFlag(), 0);
+	Check("ime setting", "max length : default", setting->IMEInputMaxLength, 0);
+	Check("ime setting", "max length : set", SetIMEInputStringMaxLength(7), 0);
+	Check("ime setting", "max length : value", setting->IMEInputMaxLength, 7);
+	Check("ime setting", "max length : reset", SetIMEInputStringMaxLength(0), 0);
+	Check("ime setting", "max length : value after reset", setting->IMEInputMaxLength, 0);
+	Check("ime setting", "sync : default", setting->IMEInputStringMaxLengthIMESync, 0);
+	Check("ime setting", "sync : set", SetInputStringMaxLengthIMESync(TRUE), 0);
+	Check("ime setting", "sync : value", setting->IMEInputStringMaxLengthIMESync, 1);
+	Check("ime setting", "sync : reset", SetInputStringMaxLengthIMESync(FALSE), 0);
+	Check("ime setting", "sync : value after reset", setting->IMEInputStringMaxLengthIMESync, 0);
+
 	const int h = MakeKeyInput(8, TRUE, FALSE, FALSE);
 	Check("key input setting", "draw area", SetKeyInputDrawArea(1, 2, 30, 40, h), 0);
 	Check("key input setting", "draw area : valid", InputKeyInput_GetData(h)->DrawAreaValidFlag, 1);
@@ -2218,6 +2235,9 @@ static void CheckIni()
 
 int main()
 {
+	// 初期化の前の値( 後の確認で使う )
+	const int isInitBefore = DxLib_IsInit();
+
 	SetGraphMode(1280, 720, 32);
 	if (DX12Lib_Init() != 0)
 	{
@@ -2267,6 +2287,8 @@ int main()
 			CheckTime();
 			CheckMinorSystem();
 			CheckIni();
+			Check("is init", "before init", isInitBefore, FALSE);
+			Check("is init", "after init", DxLib_IsInit(), TRUE);
 			printf("window summary: NG count = %d (expected 0)\n", g_NgCount);
 			printf("===== COMPLETE (main6) =====\n");
 		}
@@ -2277,6 +2299,7 @@ int main()
 	DX12Lib_End();
 	return 0;
 }
+
 
 
 

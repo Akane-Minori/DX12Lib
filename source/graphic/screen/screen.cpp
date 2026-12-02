@@ -284,7 +284,18 @@ int MakeScreen(int SizeX, int SizeY, int UseAlphaChannel)
 {
 	const ScreenFormat format = DecideScreenFormat();
 	const int samples = DecideSamples(Graphic_FormatToDxgi(format));
-	return Screen_MakeWithFormat(SizeX, SizeY, UseAlphaChannel, format, samples);
+	const int grHandle = Screen_MakeWithFormat(SizeX, SizeY, UseAlphaChannel, format, samples);
+	if (grHandle < 0) return grHandle;
+
+	// 専用のZバッファの作成設定を反映する( SetDrawValidGraphCreateZBufferFlag、SetCreateDrawValidGraphZBufferBitDepth )
+	GraphicHandleData* pScreen = GraphicImage_Find(grHandle);
+	if (pScreen != nullptr)
+	{
+		const GraphicCreateSetting* pSetting = GraphicImage_GetCreateSetting();
+		pScreen->ZBufferFlag = pSetting->NotDrawValidCreateZBuffer ? false : true;
+		pScreen->ZBufferFormat = Screen_ZFormatIndex(pSetting->DrawValidZBufferBitDepth);
+	}
+	return grHandle;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -308,6 +319,86 @@ int ClearDrawScreenZBuffer(const RECT* ClearRect)
 	if (g_CmdListOpen) FlushCurrentBatch();
 	Screen_BeginCommands();
 	return Screen_ClearDepth(g_DrawScreen, true);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 描画先が使うZバッファの指定( 本家と同じ：指定した画像を保存するだけ。使うZバッファは、描画のときに決まる )
+// ------------------------------------------------------------------------------------------------
+int SetDrawZBuffer(int DrawScreen)
+{
+	if (!g_pDevice) return -1; // 初期化前
+
+	// 溜まっている描画は、今までの指定で出す( 描画のときに、使うZバッファを決めるため )
+	if (g_CmdListOpen) FlushCurrentBatch();
+
+	// 無効なハンドルも、そのまま保存する( 本家と同じ。使うときに、無効なら裏画面のものになる )
+	g_TargetZBuffer = DrawScreen;
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画面用のZバッファの大きさ( 本家の D3D11 は、何もしない )
+// ------------------------------------------------------------------------------------------------
+int SetZBufferSize(int ZBufferSizeX, int ZBufferSizeY)
+{
+	(void)ZBufferSizeX;
+	(void)ZBufferSizeY;
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画面用のZバッファのビット深度( 初期化前だけ有効 )
+// ------------------------------------------------------------------------------------------------
+int SetZBufferBitDepth(int BitDepth)
+{
+	// 初期化後は、何もしない( 本家と同じ )
+	if (g_pDevice) return 0;
+
+	if (BitDepth > 0)
+	{
+		if (BitDepth != 16 && BitDepth != 24 && BitDepth != 32) return -1;
+		g_MainZBufferBitDepth = BitDepth;
+	}
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画面が専用のZバッファを持つか、何ビットかを変える
+//   本家は、画像のテクスチャごと作り直す。こちらは、Zバッファだけを捨てる( 色は残る。Zバッファは、次に使うときに作り直される )
+// ------------------------------------------------------------------------------------------------
+int SetUseGraphZBuffer(int GrHandle, int UseFlag, int BitDepth)
+{
+	GraphicHandleData* pScreen = GraphicImage_Find(GrHandle);
+	if (pScreen == nullptr || !pScreen->IsScreen || !pScreen->Texture) return -1; // 無効なハンドル、または描画できる画像ではない
+
+	// すでに持っていて、ビット深度の指定が 0 未満なら、今の値のまま。それ以外は、16、24、32 から選ぶ( ほかは 16 )
+	const int formatIndex = (pScreen->ZBufferFlag && BitDepth < 0) ? pScreen->ZBufferFormat : Screen_ZFormatIndex(BitDepth);
+	const bool useFlag = UseFlag ? true : false;
+
+	// 同じなら、何もしない
+	if (pScreen->ZBufferFlag == useFlag && pScreen->ZBufferFormat == formatIndex) return 0;
+
+	// 溜まっている描画は、今までの設定で出す
+	if (g_CmdListOpen) FlushCurrentBatch();
+
+	pScreen->ZBufferFlag = useFlag;
+	pScreen->ZBufferFormat = formatIndex;
+	Screen_ReleaseDepth(GrHandle);
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画像のZバッファのコピー( 本家の D3D11 は、コピーを行わない )
+// ------------------------------------------------------------------------------------------------
+int CopyGraphZBufferImage(int DestGrHandle, int SrcGrHandle)
+{
+	const GraphicHandleData* pSrc = GraphicImage_Find(SrcGrHandle);
+	const GraphicHandleData* pDest = GraphicImage_Find(DestGrHandle);
+	if (pSrc == nullptr || pDest == nullptr) return -1;
+	if (!pSrc->Texture || !pDest->Texture) return -1;
+
+	// 本家は、ここで環境ごとの処理を呼ぶが、D3D11 は何もしない( 未実装 )
+	return 0;
 }
 
 

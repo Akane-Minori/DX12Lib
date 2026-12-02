@@ -118,17 +118,24 @@ add_library(DX12Library STATIC
     "source/graphic/screen/screen_base.cpp"
     
     "source/sound/sound.cpp"
-    "source/sound/sound_3d.cpp"
-    "source/sound/sound_param.cpp"
-    "source/sound/sound_position.cpp"
-    "source/sound/sound_stream.cpp"
-    "source/sound/sound_tag.cpp"
-    "source/sound/sound_vorbis.cpp"
-    "source/sound/sound_beep.cpp"
-    "source/sound/sound_music.cpp"
-    "source/sound/sound_midi_dm.cpp"
-    "source/sound/sound_midi_win.cpp"
-    "source/sound/sound_midi_tsf.cpp")
+    "source/sound/mem/mem_handle.cpp"
+    "source/sound/mem/mem_load.cpp"
+    "source/sound/mem/mem_play.cpp"
+    "source/sound/mem/mem_param.cpp"
+    "source/sound/mem/mem_position.cpp"
+    "source/sound/mem/mem_loop.cpp"
+    "source/sound/stream/stream.cpp"
+    "source/sound/3d/3d.cpp"
+    "source/sound/beep/beep.cpp"
+    "source/sound/music/music.cpp"
+    "source/sound/music/music_handle.cpp"
+    "source/sound/music/music_midi_mci.cpp"
+    "source/sound/music/music_midi_dm.cpp"
+    "source/sound/music/music_midi_win.cpp"
+    "source/sound/music/music_midi_tsf.cpp"
+    "source/sound/file/file.cpp"
+    "source/sound/file/file_tag.cpp"
+    "source/sound/file/file_vorbis.cpp")
 add_dependencies(DX12Library CompileShaders)
 
 if(WIN32)

@@ -1,9 +1,9 @@
-#include "sound.h"
-#include "sound_internal.h"
-#include "../system/system.h"
-#include "../system/handle/handle_internal.h"
-#include "../system/handle/async_loader_internal.h"
-#include "../window/window.h"
+#include "../sound.h"
+#include "../sound_internal.h"
+#include "../../system/system.h"
+#include "../../system/handle/handle_internal.h"
+#include "../../system/handle/async_loader_internal.h"
+#include "../../window/window.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -28,56 +28,6 @@
 MidiSystemData g_Midi;      // 本家の MidiSystemData
 int g_MidiSoundMode = DX_MIDIMODE_MCI;     // 本家の SoundSysData.SoundMode（Sound_End / Sound_Init をまたいで残る）
 
-static HandleTable* Music_GetTable()
-{
-    return HandleManager_GetTable(DX_HANDLETYPE_MUSIC);
-}
-
-// 有効なミュージックハンドルなら、そのデータを返す。無効なら NULL（本家の MIDI_MASKHCHK / MIDI_MASKHCHK_ASYNC）
-//   ASyncThread : 非同期のワーカーから呼ぶ場合は 0 以外（完了を待たない）
-static MusicHandleData* Music_Find(int MusicHandle, int ASyncThread)
-{
-    if (Sound_IsInitialized() == 0) return nullptr;
-    if (HandleValue_GetType(MusicHandle) != DX_HANDLETYPE_MUSIC) return nullptr;
-    if (ASyncThread != FALSE) return (MusicHandleData*)HandleTable_Find(Music_GetTable(), MusicHandle);
-    return (MusicHandleData*)HandleTable_Check(Music_GetTable(), MusicHandle);
-}
-
-// ------------------------------------------------------------------------------------------------
-// ハンドルの初期化と後始末
-// ------------------------------------------------------------------------------------------------
-static int MusicHandle_Initialize(HandleInfo* Info)
-{
-    MusicHandleData* data = (MusicHandleData*)Info;
-    data->Volume = 255;
-    return 0;
-}
-
-static int MusicHandle_Terminate(HandleInfo* Info)
-{
-    MusicHandleData* data = (MusicHandleData*)Info;
-
-    // 音の再生を止める（本家は CheckMusicMem / StopMusicMem を呼ぶ。削除の途中なので、ハンドルの有効判定を通さず、直接止める）
-    if (data->PlayFlag == TRUE)
-    {
-        g_Midi.LoopFlag = FALSE;
-        MusicPF_Stop(data);
-        data->PlayFlag = FALSE;
-    }
-
-    // 環境依存処理
-    if (MusicPF_Terminate(data) < 0) return -1;
-
-    // MIDI データの解放
-    if (data->DataImage != nullptr)
-    {
-        std::memset(data->DataImage, 0, data->DataSize);
-        std::free(data->DataImage);
-        data->DataImage = nullptr;
-    }
-    return 0;
-}
-
 int Music_Init()
 {
     std::memset(&g_Midi, 0, sizeof(g_Midi));
@@ -101,46 +51,6 @@ int Music_End()
 int Music_Process()
 {
     return ProcessMusicMem();
-}
-
-// ------------------------------------------------------------------------------------------------
-// 読み込み
-// ------------------------------------------------------------------------------------------------
-
-// ファイルを丸ごと読む（パスは UTF-8。Windows ではワイド文字に直して開く）
-static int Music_ReadWholeFile(const char* Path, std::vector<unsigned char>* Out)
-{
-    if (Path == nullptr) return -1;
-
-    FILE* fp = nullptr;
-#ifdef _WIN32
-    const int count = MultiByteToWideChar(CP_UTF8, 0, Path, -1, nullptr, 0);
-    if (count <= 0) return -1;
-    std::wstring wide((size_t)count, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, Path, -1, &wide[0], count);
-    fp = _wfopen(wide.c_str(), L"rb");
-#else
-    fp = std::fopen(Path, "rb");
-#endif
-    if (fp == nullptr) return -1;
-
-    std::fseek(fp, 0, SEEK_END);
-    const long size = std::ftell(fp);
-    std::fseek(fp, 0, SEEK_SET);
-    if (size < 0)
-    {
-        std::fclose(fp);
-        return -1;
-    }
-
-    Out->resize((size_t)size);
-    if (size > 0 && std::fread(&(*Out)[0], 1, (size_t)size, fp) != (size_t)size)
-    {
-        std::fclose(fp);
-        return -1;
-    }
-    std::fclose(fp);
-    return 0;
 }
 
 // ファイルの中身（メモリ上）から、ハンドルのデータを作る（本家の LoadMusicMemByMemImage_Static）

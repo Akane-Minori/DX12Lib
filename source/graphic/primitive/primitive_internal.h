@@ -17,8 +17,8 @@ const UINT MaxFrameLineVertexCount = 262144;
 
 // ---- 図形描画用 ----
 extern Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pDrawRootSignature;
-// 描画設定(PSO)を取得する。形式・サンプル数・Zバッファの状態( ZKey。0 は使わない。DrawSetting_GetZKey2D の値 )ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
-ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0);
+// 描画設定(PSO)を取得する。形式・サンプル数・Zバッファの状態( ZKey。0 は使わない。DrawSetting_GetZKey2D の値 )・Zバッファの形式( 0：16ビット、1：24ビット、2：32ビット )ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
+ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0);
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pTriangleVB;
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pLineVB;
 extern UINT g_TriangleVBUsed;    // 今フレームで使った頂点数(三角形)

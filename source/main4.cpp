@@ -2,6 +2,7 @@
 // DX12Lib の確認用プログラム( サウンド：音量・パン・周波数・再生位置・ループ・自動削除・音ファイル・読みこみの確認 )
 //   起動して 3 フレーム目に、確認を実行して、結果をコンソールに出す。W キーで、もう一度実行する。ESC で終了。
 //   使う音は、確認の中で作る短い WAV( 16bit、ステレオ、44100Hz、1 秒 )。行末の「(expected ...)」と合わない行には「<-- NG」が付く。
+//   M キーで、MIDI を鳴らし続ける( もう一度押すと止める )。耳で確かめる用。
 //   確認するのは数値だけ( 実際に鳴るかどうかは、耳で確かめる )。
 // ================================================================================================
 #include "dx12lib.h"
@@ -16,6 +17,7 @@ static const int TEST_RATE = 44100;     // 周波数( Hz )
 static const int TEST_FRAMES = 44100;   // 長さ( サンプル。1 秒 )
 static const int TEST_BLOCK = 4;        // 1 サンプルのバイト数( ステレオ、16bit )
 static int g_NgCount = 0;
+extern int g_MidiSoundMode;     // 実際に使われている MIDI の演奏形態( sound_music.cpp )。DirectMusic が作れず MCI に戻ったかの判定に使う
 
 
 // 確認の 1 行を出す
@@ -739,6 +741,8 @@ static void CheckMusicApi()
 	const int hm = LoadMusicMem(TEST_MID);
 	Check("sound midimode", "LoadMusicMem( before change )", hm != -1 ? 1 : 0, 1);
 	Check("sound midimode", "SelectMidiMode( DIRECT_MUSIC_NORMAL )", SelectMidiMode(DX_MIDIMODE_DIRECT_MUSIC_NORMAL), 0);
+	// DirectMusic が作れない環境( Windows 10 以降など )では、本家と同じく MCI に戻る。その場合、次の「同じ形態」の確認はできない
+	const bool dmActive = g_MidiSoundMode == DX_MIDIMODE_DIRECT_MUSIC_NORMAL;
 	Check("sound midimode", "CheckMusicMem( handle deleted by change )", CheckMusicMem(hm), -1);
 	const int hd = LoadMusicMem(TEST_MID);
 	Check("sound midimode", "LoadMusicMem( after change )", hd != -1 ? 1 : 0, 1);
@@ -748,7 +752,8 @@ static void CheckMusicApi()
 	Check("sound midimode", "StopMusicMem return", StopMusicMem(hd), 0);
 	Check("sound midimode", "CheckMusicMem after stop", CheckMusicMem(hd), 0);
 	Check("sound midimode", "SelectMidiMode( same = DIRECT_MUSIC_NORMAL )", SelectMidiMode(DX_MIDIMODE_DIRECT_MUSIC_NORMAL), 0);
-	Check("sound midimode", "CheckMusicMem( same mode: handle stays )", CheckMusicMem(hd), 0);
+	if (dmActive) Check("sound midimode", "CheckMusicMem( same mode: handle stays )", CheckMusicMem(hd), 0);
+	else printf("sound midimode: CheckMusicMem( same mode: handle stays ) skipped ( DirectMusic unavailable, fell back to MCI )\n");
 	Check("sound midimode", "SelectMidiMode( back to MCI )", SelectMidiMode(DX_MIDIMODE_MCI), 0);
 	Check("sound midimode", "CheckMusicMem( handle deleted by change back )", CheckMusicMem(hd), -1);
 	const int hb = LoadMusicMem(TEST_MID);
@@ -769,16 +774,40 @@ int main()
 	char nowKeys[256];
 	std::memset(prevKeys, 0, sizeof(prevKeys));
 	int frame = 0;
+	bool listening = false;     // M キーで MIDI を鳴らしている間は true( 耳で確かめる用 )
 	while (ProcessMessage() == 0)
 	{
 		GetHitKeyStateAll(nowKeys);
 		if (nowKeys[KEY_INPUT_ESCAPE]) break;
 		const bool run = frame == 2 || (nowKeys[KEY_INPUT_W] && !prevKeys[KEY_INPUT_W]);
+		if (nowKeys[KEY_INPUT_M] && !prevKeys[KEY_INPUT_M])
+		{
+			// M キー：MIDI を鳴らし続ける / 止める( 耳で確かめる。数値の確認とは別 )
+			if (!listening)
+			{
+				const bool written = WriteTestMid();
+				const int r = written ? PlayMusic(TEST_MID, DX_PLAYTYPE_LOOP) : -1;
+				printf("listen: PlayMusic( loop ) = %d ( 0 なら鳴らしている。もう一度 M で止める )\n", r);
+				listening = r == 0;
+			}
+			else
+			{
+				printf("listen: StopMusic = %d\n", StopMusic());
+				std::remove(TEST_MID);
+				listening = false;
+			}
+		}
 		std::memcpy(prevKeys, nowKeys, sizeof(prevKeys));
 
 		ClearDrawScreen();
 		if (run)
 		{
+			if (listening)
+			{
+				StopMusic();
+				std::remove(TEST_MID);
+				listening = false;
+			}
 			g_NgCount = 0;
 			if (!WriteTestWav())
 			{
@@ -813,3 +842,4 @@ int main()
 	DX12Lib_End();
 	return 0;
 }
+

@@ -1,10 +1,9 @@
-#include "sound.h"
-
-#include "sound_internal.h"
-#include "../system/system.h"
-#include "../system/handle/handle_internal.h"
-#include "../system/handle/async_loader_internal.h"
-#include "../window/window.h"
+#include "../sound.h"
+#include "../sound_internal.h"
+#include "../../system/system.h"
+#include "../../system/handle/handle_internal.h"
+#include "../../system/handle/async_loader_internal.h"
+#include "../../window/window.h"
 #include <string>
 #include <chrono>
 #include <cmath>
@@ -13,6 +12,7 @@
 #include <thread>
 #include <mutex>
 #include <vector>
+
 
 // ------------------------------------------------------------------------------------------------
 // ストリーム再生（本家の DX_SOUNDTYPE_STREAMSTYLE）
@@ -233,7 +233,7 @@ static int Stream_Probe(const char* Path, ma_uint32* pChannels, ma_uint32* pSamp
 //   ・1 つ目：ストリームを作り、ma_sound を 1 つ作る
 //   ・2 つ目以降：フォーマット（レート・チャンネル数）が 1 つ目と違えば -1
 //   ・再生中のハンドルへの追加は -1
-static int Stream_AddFile(SoundHandleData* Data, const char* Path, int LoopNum)
+int Stream_AddFile(SoundHandleData* Data, const char* Path, int LoopNum)
 {
     if (Data == nullptr || Path == nullptr) return -1;
 
@@ -540,64 +540,9 @@ int ProcessStreamSoundMemAll(void)
     return 0;
 }
 
-// 前奏部とループ部に分かれたサウンドファイルを読みこむ（本家は、1 つ目を LoopNum 0、2 つ目を -1 で足す）
-static int LoadSoundMem2_Static(int SoundHandle, const char* FileName1, const char* FileName2)
+int AddStreamSoundMemToFileWithStrLen(const char* WaveFile, size_t WaveFileLength, int LoopNum, int SoundHandle, int StreamDataType, int UnionHandle)
 {
-    if (g_EngineInitialized == 0) return -1;
-
-    // 非同期の完了を待たずに、ハンドルを引く（作っている最中のため）
-    SoundHandleData* data = (SoundHandleData*)HandleTable_Find(Sound_GetTable(), SoundHandle);
-    if (data == nullptr) return -1;
-
-    if (Stream_AddFile(data, FileName1, 0) != 0) return -1;
-    if (Stream_AddFile(data, FileName2, -1) != 0) return -1;
-    return 0;
-}
-
-int LoadSoundMem2(const char* FileName1, const char* FileName2)
-{
-    if (g_EngineInitialized == 0 || FileName1 == nullptr || FileName2 == nullptr) return -1;
-
-    HandleTable* table = Sound_GetTable();
-    const int soundHandle = HandleTable_Add(table, FALSE, -1);
-    if (soundHandle == -1) return -1;
-
-    Sound3D_InitHandle((SoundHandleData*)HandleTable_Find(table, soundHandle), Sound3D_GetCreateFlag());
-
-    if (GetASyncLoadFlag() != FALSE)
-    {
-        // 非同期：ジョブを登録して、すぐに戻る（LoadSoundMemBase と同じ手順）
-        const std::string path1 = FileName1;
-        const std::string path2 = FileName2;
-        IncASyncLoadCount(soundHandle, -1);
-
-        const int jobId = AsyncLoader_AddJob([soundHandle, path1, path2]()
-        {
-            const int result = LoadSoundMem2_Static(soundHandle, path1.c_str(), path2.c_str());
-
-            HandleInfo* info = HandleTable_Find(Sound_GetTable(), soundHandle);
-            if (info != nullptr) info->ASyncLoadResult = result;
-
-            DecASyncLoadCount(soundHandle);
-
-            if (result < 0) HandleTable_Sub(Sound_GetTable(), soundHandle, FALSE, TRUE);
-        });
-
-        if (jobId < 0)
-        {
-            DecASyncLoadCount(soundHandle);
-            HandleTable_Sub(table, soundHandle, TRUE, FALSE);
-            return -1;
-        }
-        SetASyncDataNumber(soundHandle, jobId);
-        return soundHandle;
-    }
-
-    // 同期：その場で読みこむ
-    if (LoadSoundMem2_Static(soundHandle, FileName1, FileName2) < 0)
-    {
-        HandleTable_Sub(table, soundHandle, FALSE, FALSE);
-        return -1;
-    }
-    return soundHandle;
+    std::string name;
+    if (Sound_CopyWithStrLen(WaveFile, WaveFileLength, &name) != 0) return -1;
+    return AddStreamSoundMemToFile(name.c_str(), LoopNum, SoundHandle, StreamDataType, UnionHandle);
 }

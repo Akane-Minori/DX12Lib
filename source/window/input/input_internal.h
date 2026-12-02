@@ -116,6 +116,8 @@ struct InputKeyInputSetting
     int CBrinkWait;
     int CBrinkDrawFlag;
     int ActiveInputHandle;              // アクティブなハンドル（無ければ -1）
+    int IMEInputMaxLength;              // IME で一度に入力できる最大文字数（0 は制限なし）
+    int IMEInputStringMaxLengthIMESync; // IME の最大文字数を MakeKeyInput に合わせるか
 };
 
 // 全部のハンドルを消して、設定を既定値にする
@@ -134,6 +136,7 @@ void Input_DetachCharReceiver(void);
 // ウィンドウ側の組み込み（input_glfw.cpp）
 void Input_AttachWindow(void* GlfwWindow);   // Window_Init の後に呼ぶ
 void Input_DetachWindow(void);               // Window_End の前に呼ぶ
+
 
 
 

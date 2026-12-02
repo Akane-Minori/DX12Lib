@@ -1,4 +1,4 @@
-#include "sound.h"
+#include "../sound.h"
 
 // stb_vorbis は、宣言だけを読む（実装は sound_vorbis.cpp）
 #define STB_VORBIS_NO_STDIO

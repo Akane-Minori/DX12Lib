@@ -4,6 +4,7 @@
 
 #include "clock.h"
 #include "random.h"
+#include "ini.h"
 #include "types.h"
 #include "handle/handle.h"
 #include "log/log.h"
@@ -28,6 +29,9 @@
 // 初期化・終了
 int DX12Lib_Init();
 int DX12Lib_End();
+
+// ＤＸライブラリの初期化が完了しているかどうかを取得する( TRUE:完了している  FALSE:完了していない )
+int DxLib_IsInit(void);
 
 
 // ウィンドウサイズの事前設定（DX12Lib_Initより前に呼ぶ）
@@ -60,4 +64,4 @@ int GetNotDrawFlag(void);
 // サウンド機能を使うかどうかのフラグをセットする
 int SetNotSoundFlag(int Flag);
 // 入力状態取得機能を使うかどうかのフラグをセットする
-int SetNotInputFlag(int Flag);
+int SetNotInputFlag(int Flag);

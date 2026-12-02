@@ -111,6 +111,29 @@ int SetCreateDrawValidGraphMultiSample(int Samples, int Quality)
 	return 0;
 }
 
+int SetDrawValidGraphCreateZBufferFlag(int Flag)
+{
+	g_CreateSetting.NotDrawValidCreateZBuffer = Flag ? FALSE : TRUE;
+	return 0;
+}
+
+int GetDrawValidGraphCreateZBufferFlag(void)
+{
+	return g_CreateSetting.NotDrawValidCreateZBuffer ? FALSE : TRUE;
+}
+
+int SetCreateDrawValidGraphZBufferBitDepth(int BitDepth)
+{
+	// 検証はしない( 本家と同じ。16、24、32 以外の値は、使うときに 16 になる )
+	g_CreateSetting.DrawValidZBufferBitDepth = BitDepth;
+	return 0;
+}
+
+int GetCreateDrawValidGraphZBufferBitDepth(void)
+{
+	return g_CreateSetting.DrawValidZBufferBitDepth == 0 ? 16 : g_CreateSetting.DrawValidZBufferBitDepth;
+}
+
 // ------------------------------------------------------------------------------------------------
 // 空のグラフィックハンドルを作成する( RGBA 8bit。中身は 0。描画先にはできない )
 // ------------------------------------------------------------------------------------------------

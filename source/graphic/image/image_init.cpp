@@ -1,5 +1,6 @@
 #include "image_internal.h"
 #include "../graphic_internal.h" 
+#include "../screen/screen.h"
 #include <graphic/screen/screen_internal.h>
 #include "../draw_setting/draw_setting.h"
 #include "../draw_setting/draw_setting_internal.h"
@@ -9,8 +10,8 @@
 
 Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;
 static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_ImagePsoCache[RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount]; // [ブレンドの種類][形式][サンプル数]
-// Zバッファを使う PSO( 設定の組み合わせが多いので、使うときに作って、map に入れる )。キー：[ブレンドの種類][形式][サンプル数][ZKey]
-static std::map<std::tuple<int, int, int, unsigned long long>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_ImageZPsoCache;
+// Zバッファを使う PSO( 設定の組み合わせが多いので、使うときに作って、map に入れる )。キー：[ブレンドの種類][形式][サンプル数][ZKey][Zバッファの形式]
+static std::map<std::tuple<int, int, int, unsigned long long, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_ImageZPsoCache;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pImageInstanceVB;
 UINT g_ImageInstanceVBUsed = 0;
 
@@ -146,6 +147,9 @@ static int GraphicHandle_Terminate(HandleInfo* Info)
 	data->MsTexture.Reset();
 	data->DepthTexture.Reset();
 
+	// SetDrawZBuffer で指定されていた画像なら、裏画面に戻す( 本家と同じ )
+	if (g_TargetZBuffer == data->Info.Handle) g_TargetZBuffer = DX_SCREEN_BACK;
+
 	// MakeScreenで使っていた RTV スロットを返す
 	if (data->IsScreen)
 		g_ScreenRtvUsed[data->ScreenRtvIndex] = false;
@@ -221,13 +225,14 @@ static const D3D12_INPUT_ELEMENT_DESC g_ImageInputLayout[] = {
 	{ "TEXCOORD", 7, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 112, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
 };
 
-ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey)
+ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
 	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count) return nullptr;
+	if (DepthFormat < 0 || DepthFormat > 2) return nullptr;
 	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = ZKey == 0
 		? g_ImagePsoCache[Blend][Format][sampleIndex]
-		: g_ImageZPsoCache[std::make_tuple(Blend, (int)Format, sampleIndex, ZKey)];
+		: g_ImageZPsoCache[std::make_tuple(Blend, (int)Format, sampleIndex, ZKey, DepthFormat)];
 	if (slot) return slot.Get();
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
@@ -251,7 +256,7 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 		int cmpType = DX_CMP_LESSEQUAL;
 		int bias = 0;
 		DrawSetting_DecodeZKey(ZKey, &write, &cmpType, &bias);
-		psoDesc.DSVFormat = Screen_DepthFormat;
+		psoDesc.DSVFormat = Screen_DepthFormatOf(DepthFormat);
 		psoDesc.DepthStencilState.DepthEnable = TRUE;
 		psoDesc.DepthStencilState.DepthWriteMask = write ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
 		psoDesc.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)cmpType; // DX_CMP_* と D3D12_COMPARISON_FUNC は、同じ番号( 1：NEVER 〜 8：ALWAYS )

@@ -1,7 +1,7 @@
 #ifndef _WIN32
 
-#include "sound.h"
-#include "sound_internal.h"
+#include "../sound.h"
+#include "../sound_internal.h"
 
 // TinySoundFont（tsf.h）と TinyMidiLoader（tml.h）は、このファイルだけに実装を持たせる
 #define TSF_IMPLEMENTATION

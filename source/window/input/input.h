@@ -434,6 +434,13 @@ int SetKeyInputStringEndCharaMode(int EndCharaMode);            // DX_KEYINPSTR_
 int SetKeyInputStringColor2(int TargetColor, unsigned int Color);   // DX_KEYINPSTRCOLOR_*
 int ResetKeyInputStringColor2(int TargetColor);
 
+// 日本語入力（input_key_handle.cpp）
+int SetUseIMEFlag(int UseFlag);                                 // IME を使うか（既定 FALSE。初期化をまたいで残る）
+int GetUseIMEFlag(void);
+int SetInputStringMaxLengthIMESync(int Flag);                   // IME の最大文字数を MakeKeyInput に合わせるか
+int SetIMEInputStringMaxLength(int Length);                     // IME で一度に入力できる最大文字数（0 は制限なし）
+
+
 
 
 

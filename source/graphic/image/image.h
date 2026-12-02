@@ -82,6 +82,12 @@ int SetCreateDrawValidGraphMultiSample(int Samples, int Quality);
 int SetCreateGraphColorBitDepth(int BitDepth);
 int SetDrawValidFloatTypeGraphCreateFlag(int Flag);
 int SetCreateDrawValidGraphChannelNum(int ChannelNum);
+// 次に MakeScreen で作る画面に、専用のZバッファも作るか( 既定は TRUE )。本家と同じく、値の保存のみ
+int SetDrawValidGraphCreateZBufferFlag(int Flag);
+int GetDrawValidGraphCreateZBufferFlag(void);
+// 次に MakeScreen で作る画面の、Zバッファのビット深度( 16、24、32。それ以外は 16 として使う )。Get は、保存値が 0 なら 16 を返す
+int SetCreateDrawValidGraphZBufferBitDepth(int BitDepth);
+int GetCreateDrawValidGraphZBufferBitDepth(void);
 
 // ブレンド画像：画像ファイルを、ブレンド画像として読み込む( 画像の赤成分が、α成分になる )
 int LoadBlendGraph(const char* FileName);

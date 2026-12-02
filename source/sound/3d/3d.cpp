@@ -1,6 +1,6 @@
-#include "sound.h"
-#include "sound_internal.h"
-#include "../system/system.h"
+#include "../sound.h"
+#include "../sound_internal.h"
+#include "../../system/system.h"
 #include <cmath>
 #include <mutex>
 #include <vector>

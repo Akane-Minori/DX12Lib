@@ -3,6 +3,9 @@
 #include "miniaudio.h"
 #include "sound.h"
 #include "../system/handle/handle_internal.h"
+#include <mutex>
+#include <string>
+#include <vector>
 
 // オーディオエンジン（sound.cpp で定義）
 // 使えるのは、Sound_Init が成功してから Sound_End までの間だけ
@@ -182,3 +185,46 @@ int Sound3D_GetCreateFlag();                                        // SetCreate
 void Sound3D_InitHandle(SoundHandleData* Data, int Is3DSound);      // 作った直後に呼ぶ（3D なら、リストに登録する）
 void Sound3D_Unregister(int SoundHandle);                           // 削除するときに呼ぶ
 void Sound3D_SetupPlay(SoundHandleData* Data, int Index);           // 再生の準備（NextPlay の反映と、3D の計算）
+
+
+// ------------------------------------------------------------------------------------------------
+// ファイルの整理（mem / stream / 3d / beep / music / file のフォルダに分けた）で、ファイルをまたぐようになったもの
+// ------------------------------------------------------------------------------------------------
+// ---- mem/mem_handle.cpp が提供する（サウンドハンドル表の初期化と後始末。sound.cpp の Sound_Init と、mem_load.cpp が使う）----
+int SoundHandle_Initialize(HandleInfo* Info);
+int SoundHandle_Terminate(HandleInfo* Info);
+
+// ---- mem/mem_play.cpp が持つ（sound.cpp と mem/mem_handle.cpp も使う）----
+extern std::vector<int> g_PlayFinishDeleteList;         // 再生が終わったら削除するハンドルのリスト（本家の PlayFinishDeleteSoundListFirst）
+extern std::mutex g_PlayFinishDeleteListMutex;
+extern int g_PlayWavSoundHandle;                        // PlaySoundFile 専用のサウンドハンドル（本家の PlayWavSoundHandle）
+
+// ---- mem/mem_load.cpp が提供する ----
+int Sound_CopyWithStrLen(const char* Str, size_t Length, std::string* Out);     // 文字列の長さ分を複製する（WithStrLen 版が使う）
+
+// ---- stream/stream.cpp が提供する ----
+int Stream_AddFile(SoundHandleData* Data, const char* Path, int LoopNum);       // mem/mem_load.cpp の LoadSoundMem2 が使う
+
+// ---- music/music_handle.cpp が提供する ----
+HandleTable* Music_GetTable();
+MusicHandleData* Music_Find(int MusicHandle, int ASyncThread);
+int MusicHandle_Initialize(HandleInfo* Info);
+int MusicHandle_Terminate(HandleInfo* Info);
+
+// ---- file/file.cpp が提供する ----
+int Music_ReadWholeFile(const char* Path, std::vector<unsigned char>* Out);     // ファイルを丸ごと読む（パスは UTF-8）
+
+// ---- music/music_midi_mci.cpp が提供する（Windows のみ。music/music_midi_win.cpp が、演奏形態を見て呼び分ける）----
+#ifdef _WIN32
+int Mci_Init();
+int Mci_End();
+int Mci_Load(MusicHandleData* Data);
+int Mci_Terminate(MusicHandleData* Data);
+int Mci_Play(MusicHandleData* Data, int PlayType);
+int Mci_Stop(MusicHandleData* Data);
+int Mci_Check(MusicHandleData* Data);
+int Mci_Process(MusicHandleData* Data);
+int Mci_GetMemPosition(MusicHandleData* Data);
+int Mci_SetVolume(int Volume);
+int Mci_GetPosition();
+#endif

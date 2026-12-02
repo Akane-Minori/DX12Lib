@@ -1,5 +1,5 @@
-#include "sound.h"
-#include "sound_internal.h"
+#include "../sound.h"
+#include "../sound_internal.h"
 #include <mutex>
 
 // ------------------------------------------------------------------------------------------------

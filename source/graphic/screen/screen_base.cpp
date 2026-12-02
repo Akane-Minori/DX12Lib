@@ -9,6 +9,9 @@
 
 int g_DrawScreen = DX_SCREEN_BACK;
 int g_UseSetDrawScreenSettingReset = TRUE;
+int g_TargetZBuffer = DX_SCREEN_BACK;
+int g_MainZBufferBitDepth = 0;
+static int g_BoundDepthFormat = 0; // 今束ねているZバッファの形式番号
 
 // 実際に描画先として設定されている画面( ClearDrawScreen で更新。SetDrawScreen だけでは変わらない )
 static int g_BoundTargetHandle = DX_SCREEN_BACK;
@@ -71,8 +74,9 @@ void Screen_ApplyScissor()
 
 // ------------------------------------------------------------------------------------------------
 // Zバッファ( 深度バッファ )
-//   描画先ごとに 1 枚。裏画面は 1 枚( 裏画面の大きさ )、MakeScreen の画面は画面ごと( 大きさもサンプル数も画面と同じ )
-//   使う設定になったとき、または ClearDrawScreenZBuffer で、初めて作る。形式は D32_FLOAT
+//   持ち主ごとに 1 枚。裏画面は 1 枚( 裏画面の大きさ )、MakeScreen の画面は、専用のZバッファを持つ画面ごと( 大きさもサンプル数も画面と同じ )
+//   使う設定になったとき、または ClearDrawScreenZBuffer で、初めて作る。形式は、裏画面が SetZBufferBitDepth( 既定 16 )、画面が作成設定( 既定 16 )
+//   描画先が使うZバッファは、本家と同じ規則で決める( ResolveDepthOwner )
 // ------------------------------------------------------------------------------------------------
 static Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> g_pHeapDSV; // 0 番：裏画面、1 + ScreenRtvIndex 番：MakeScreen の画面
 static Microsoft::WRL::ComPtr<ID3D12Resource> g_pBackDepth;
@@ -97,11 +101,84 @@ static D3D12_CPU_DESCRIPTOR_HANDLE DsvHandleAt(UINT Slot)
 	return handle;
 }
 
+int Screen_ZFormatIndex(int BitDepth)
+{
+	switch (BitDepth)
+	{
+	case 24: return 1;
+	case 32: return 2;
+	default: return 0; // 16、0、ほかの値
+	}
+}
+
+DXGI_FORMAT Screen_DepthFormatOf(int FormatIndex)
+{
+	switch (FormatIndex)
+	{
+	case 1: return DXGI_FORMAT_D24_UNORM_S8_UINT;
+	case 2: return DXGI_FORMAT_D32_FLOAT;
+	default: return DXGI_FORMAT_D16_UNORM;
+	}
+}
+
+// Zバッファの持ち主の、Zバッファの形式番号
+static int OwnerDepthFormatIndex(int Owner)
+{
+	if (Owner == DX_SCREEN_BACK) return Screen_ZFormatIndex(g_MainZBufferBitDepth);
+	const GraphicHandleData* pOwner = GraphicImage_Find(Owner);
+	return pOwner != nullptr ? pOwner->ZBufferFormat : 0;
+}
+
+// 描画先( Target )が使うZバッファの持ち主を決める( 本家の Graphics_Hardware_D3D11_SetupUseZBuffer_PF_Base と同じ規則 )
+// 戻り値：DX_SCREEN_BACK( 裏画面のZバッファ )、専用のZバッファを持つ MakeScreen の画面のハンドル、または -1( 使うZバッファなし )
+//   描画先が MakeScreen の画面：SetDrawZBuffer の画像が、描画先以上の大きさなら、その画像。なければ、描画先の専用のもの。
+//                               それも無ければ、大きさが裏画面と同じなら裏画面のもの、違えばなし
+//   描画先が裏画面：SetDrawZBuffer の画像が、裏画面と同じ大きさなら、その画像。なければ、裏画面のもの
+//   ( SetDrawZBuffer の画像が、専用のZバッファを持たないときは、なし )
+//   ( 独自：持ち主と描画先で、サンプル数が違うときも、なし。合わないと D3D12 では描けないため )
+static int ResolveDepthOwner(int Target)
+{
+	GraphicHandleData* pTarget = nullptr;
+	int targetWidth = g_WindowWidth;
+	int targetHeight = g_WindowHeight;
+	int targetSamples = 1;
+	if (Target != DX_SCREEN_BACK)
+	{
+		pTarget = GraphicImage_Find(Target);
+		if (pTarget == nullptr || !pTarget->IsScreen) return -1;
+		targetWidth = pTarget->Width;
+		targetHeight = pTarget->Height;
+		targetSamples = pTarget->Samples >= 2 ? pTarget->Samples : 1;
+	}
+
+	const GraphicHandleData* pZ = g_TargetZBuffer != DX_SCREEN_BACK ? GraphicImage_Find(g_TargetZBuffer) : nullptr;
+
+	int owner = DX_SCREEN_BACK;
+	if (pTarget != nullptr)
+	{
+		if (pZ != nullptr && pZ->Width >= targetWidth && pZ->Height >= targetHeight) owner = g_TargetZBuffer;
+		else if (pTarget->ZBufferFlag) owner = Target;
+		else if (targetWidth != g_WindowWidth || targetHeight != g_WindowHeight) return -1;
+	}
+	else
+	{
+		if (pZ != nullptr && pZ->Width == g_WindowWidth && pZ->Height == g_WindowHeight) owner = g_TargetZBuffer;
+	}
+
+	if (owner == DX_SCREEN_BACK) return targetSamples == 1 ? DX_SCREEN_BACK : -1;
+
+	const GraphicHandleData* pOwner = GraphicImage_Find(owner);
+	if (pOwner == nullptr || !pOwner->IsScreen || !pOwner->ZBufferFlag) return -1;
+	const int ownerSamples = pOwner->Samples >= 2 ? pOwner->Samples : 1;
+	return ownerSamples == targetSamples ? owner : -1;
+}
+
 bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pDsv)
 {
 	Microsoft::WRL::ComPtr<ID3D12Resource>* pDepth = nullptr;
 	UINT slot = 0;
 	int width = 0, height = 0, samples = 1;
+	int formatIndex = Screen_ZFormatIndex(g_MainZBufferBitDepth);
 	if (Screen == DX_SCREEN_BACK)
 	{
 		pDepth = std::addressof(g_pBackDepth);
@@ -112,6 +189,8 @@ bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pD
 	{
 		GraphicHandleData* pScreen = GraphicImage_Find(Screen);
 		if (pScreen == nullptr || !pScreen->IsScreen || !pScreen->Texture) return false;
+		if (!pScreen->ZBufferFlag) return false; // 専用のZバッファを持たない画面
+		formatIndex = pScreen->ZBufferFormat;
 		pDepth = std::addressof(pScreen->DepthTexture);
 		slot = 1 + pScreen->ScreenRtvIndex;
 		width = pScreen->Width;
@@ -135,13 +214,14 @@ bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pD
 		resDesc.Height = (UINT)height;
 		resDesc.DepthOrArraySize = 1;
 		resDesc.MipLevels = 1;
-		resDesc.Format = Screen_DepthFormat;
+		const DXGI_FORMAT depthFormat = Screen_DepthFormatOf(formatIndex);
+		resDesc.Format = depthFormat;
 		resDesc.SampleDesc.Count = (UINT)samples;
 		resDesc.SampleDesc.Quality = 0;
 		resDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 		resDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 		D3D12_CLEAR_VALUE clearValue = {};
-		clearValue.Format = Screen_DepthFormat;
+		clearValue.Format = depthFormat;
 		clearValue.DepthStencil.Depth = zSetting.ReversedZ ? 0.0f : 1.0f;
 		clearValue.DepthStencil.Stencil = 0;
 		if (FAILED(g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &resDesc,
@@ -149,7 +229,7 @@ bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pD
 		(*pDepth)->SetName(Screen == DX_SCREEN_BACK ? L"DepthBuffer_Back" : L"DepthBuffer_Screen");
 
 		D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
-		dsvDesc.Format = Screen_DepthFormat;
+		dsvDesc.Format = depthFormat;
 		dsvDesc.ViewDimension = samples > 1 ? D3D12_DSV_DIMENSION_TEXTURE2DMS : D3D12_DSV_DIMENSION_TEXTURE2D;
 		dsvDesc.Flags = D3D12_DSV_FLAG_NONE;
 		g_pDevice->CreateDepthStencilView(pDepth->Get(), &dsvDesc, DsvHandleAt(slot));
@@ -163,7 +243,9 @@ bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pD
 int Screen_ClearDepth(int Screen, bool Create)
 {
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv = {};
-	if (!Screen_GetDepthDSV(Screen, Create, &dsv)) return Create ? -1 : 0;
+	const int owner = ResolveDepthOwner(Screen);
+	if (owner == -1) return 0; // 使うZバッファが無い( 本家も、何もクリアしない )
+	if (!Screen_GetDepthDSV(owner, Create, &dsv)) return Create ? -1 : 0;
 
 	DrawSettingZBuffer zSetting;
 	DrawSetting_GetZBuffer(&zSetting);
@@ -502,16 +584,40 @@ bool Screen_BindTargetWithDepth()
 	D3D12_CPU_DESCRIPTOR_HANDLE rtv = {};
 	if (!GetBoundTargetRtv(&rtv)) return false;
 
+	// 使うZバッファの持ち主を決める( 無ければ、Zなしで描く )
+	const int owner = ResolveDepthOwner(g_BoundTargetHandle);
+	if (owner == -1) return false;
+
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv = {};
-	if (!Screen_GetDepthDSV(g_BoundTargetHandle, false, &dsv))
+	if (!Screen_GetDepthDSV(owner, false, &dsv))
 	{
 		// まだ無いので、作ってクリアする( 作ったばかりの深度バッファは、中身が決まっていない )
 		if (Screen_ClearDepth(g_BoundTargetHandle, true) != 0) return false;
-		if (!Screen_GetDepthDSV(g_BoundTargetHandle, false, &dsv)) return false;
+		if (!Screen_GetDepthDSV(owner, false, &dsv)) return false;
 	}
 
+	g_BoundDepthFormat = OwnerDepthFormatIndex(owner);
 	g_pCmdList->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
 	return true;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 今束ねているZバッファの形式番号
+// ------------------------------------------------------------------------------------------------
+int Screen_GetBoundDepthFormat()
+{
+	return g_BoundDepthFormat;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画面の専用のZバッファを捨てる( 溜まっている描画を出して、GPU の完了を待ってから )
+// ------------------------------------------------------------------------------------------------
+void Screen_ReleaseDepth(int GrHandle)
+{
+	GraphicHandleData* pScreen = GraphicImage_Find(GrHandle);
+	if (pScreen == nullptr || !pScreen->DepthTexture) return;
+	Screen_SyncGpu();
+	pScreen->DepthTexture.Reset();
 }
 
 // ------------------------------------------------------------------------------------------------

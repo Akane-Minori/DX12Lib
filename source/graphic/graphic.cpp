@@ -354,7 +354,7 @@ void FlushCurrentBatch()
 			DrawSetting_GetZBuffer(&zSetting);
 			const unsigned long long zKey = DrawSetting_GetZKey2D();
 			const bool useDepth = zKey != 0 && Screen_BindTargetWithDepth();
-			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(false, g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0));
+			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(false, g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat()));
 			Graphic_SetAlphaTestConstants(0, g_BatchAlphaTest);
 			g_pCmdList->SetGraphicsRoot32BitConstants(1, 1, &zSetting.DrawZ, 0);
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -395,7 +395,7 @@ void FlushCurrentBatch()
 			DrawSetting_GetZBuffer(&zSetting);
 			const unsigned long long zKey = DrawSetting_GetZKey2D();
 			const bool useDepth = zKey != 0 && Screen_BindTargetWithDepth();
-			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(true, g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0));
+			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(true, g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat()));
 			Graphic_SetAlphaTestConstants(0, g_BatchAlphaTest);
 			g_pCmdList->SetGraphicsRoot32BitConstants(1, 1, &zSetting.DrawZ, 0);
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
@@ -436,7 +436,7 @@ void FlushCurrentBatch()
 			DrawSetting_GetZBuffer(&zSetting);
 			const unsigned long long zKey = DrawSetting_GetZKey2D();
 			const bool useDepth = zKey != 0 && Screen_BindTargetWithDepth();
-			g_pCmdList->SetPipelineState(GraphicImage_GetPSO(g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0));
+			g_pCmdList->SetPipelineState(GraphicImage_GetPSO(g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat()));
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
 

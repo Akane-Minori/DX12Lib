@@ -1,8 +1,8 @@
 #ifdef _WIN32
 
-#include "sound.h"
-#include "sound_internal.h"
-#include "../system/log/log.h"
+#include "../sound.h"
+#include "../sound_internal.h"
+#include "../../system/log/log.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX

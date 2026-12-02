@@ -1,10 +1,9 @@
-#include "sound.h"
-
-#include "sound_internal.h"
-#include "../system/system.h"
-#include "../system/handle/handle_internal.h"
-#include "../system/handle/async_loader_internal.h"
-#include "../window/window.h"
+#include "../sound.h"
+#include "../sound_internal.h"
+#include "../../system/system.h"
+#include "../../system/handle/handle_internal.h"
+#include "../../system/handle/async_loader_internal.h"
+#include "../../window/window.h"
 #include <string>
 #include <chrono>
 #include <cmath>
@@ -13,6 +12,125 @@
 #include <thread>
 #include <mutex>
 #include <vector>
+
+
+// 100分の1デシベルを、振幅の倍率にする
+static float Sound_DecibelToRatio(int Hundredth)
+{
+    return std::pow(10.0f, (float)Hundredth / 100.0f / 20.0f);
+}
+
+// 振幅の倍率を、100分の1デシベルにする（0 以下は、下限（-10000）にする）
+static int Sound_RatioToHundredthDecibel(float Ratio)
+{
+    if (Ratio <= 0.0f) return DX_DSBVOLUME_MIN;
+    float decibel = 20.0f * std::log10(Ratio) * 100.0f;
+    if (decibel < (float)DX_DSBVOLUME_MIN) decibel = (float)DX_DSBVOLUME_MIN;    // int に収まらない値を作らないため
+    if (decibel > 0.0f) decibel = 0.0f;
+    return (int)decibel;
+}
+
+// 音量とパンを、バッファに反映する
+//   本家の DirectSound 方式（既定）の合成を写している。
+//   ・音量は -10000〜0 に収める（100分の1デシベル）
+//   ・3D サウンドは、3D のパン（-1〜1）で左右を分け、3D の音量を掛けてから、音量にする
+//     ( 本家は、このあとの左右の合成で、左の音量（TempVolume[0]）を右にも使う。そのまま写している )
+//   ・結果は「大きい方の音量」と「小さい方を下げる量（パン）」になる。miniaudio も、全体の音量と左右のバランスで持つ
+void Sound_RefreshBufferVolume(SoundHandleData* Data, int Index)
+{
+    const int volume = Data->BufferVolume[Index][0];    // 本家の既定の方式は、チャンネル 0 だけを使う
+    const int pan = Data->BufferPan[Index];
+
+    int tempVolume = volume;
+    if (Data->Is3DSound != FALSE)
+    {
+        float left = Sound_DecibelToRatio(volume);
+        const float pan3D = Data->Calc3DPan[Index];
+        if (pan3D < 0.0f) left *= 1.0f + pan3D;
+        // 右（right *= 1.0f - pan3D）は、本家でも、このあと使われない
+        tempVolume = Sound_RatioToHundredthDecibel(left * Data->Calc3DVolume[Index]);
+    }
+    if (tempVolume > 0) tempVolume = 0;
+    else if (tempVolume < DX_DSBVOLUME_MIN) tempVolume = DX_DSBVOLUME_MIN;
+
+    // 左右の割合（10000 が 100%）。パンが負なら右を、正なら左を下げる
+    int calc0;
+    int calc1;
+    if (pan < 0) { calc0 = 10000; calc1 = 10000 + pan; }
+    else         { calc0 = 10000 - pan; calc1 = 10000; }
+    calc0 = calc0 * (tempVolume + 10000) / 10000;
+    calc1 = calc1 * (tempVolume + 10000) / 10000;
+
+    int finalVolume;
+    int finalPan;
+    if (calc0 > calc1)
+    {
+        finalVolume = calc0 - 10000;
+        finalPan = (int)((float)calc1 * (10000.0f / (float)calc0)) - 10000;
+    }
+    else if (calc0 < calc1)
+    {
+        finalVolume = calc1 - 10000;
+        finalPan = -((int)((float)calc0 * (10000.0f / (float)calc1)) - 10000);
+    }
+    else
+    {
+        finalVolume = calc0 - 10000;
+        finalPan = 0;
+    }
+
+    // 音量は全体の倍率、パンは小さい方を下げる量（負なら右、正なら左）
+    ma_sound_set_volume(&Data->Sounds[Index], Sound_DecibelToRatio(finalVolume));
+    float balance = 0.0f;
+    if (finalPan < 0) balance = Sound_DecibelToRatio(finalPan) - 1.0f;
+    else if (finalPan > 0) balance = 1.0f - Sound_DecibelToRatio(-finalPan);
+    ma_sound_set_pan(&Data->Sounds[Index], balance);
+}
+
+void Sound_SetBufferVolumePan(SoundHandleData* Data, int Index, int Volume, int Pan)
+{
+    for (int ch = 0; ch < MAX_CHANNEL_NUM; ch++) Data->BufferVolume[Index][ch] = Volume;    // 本家の SoundBuffer_SetVolumeAll
+    Data->BufferPan[Index] = Pan;
+    Sound_RefreshBufferVolume(Data, Index);
+}
+
+// 1 チャンネルだけ音量を変える（本家の SoundBuffer_SetVolume）
+void Sound_SetBufferChannelVolume(SoundHandleData* Data, int Index, int Channel, int Volume)
+{
+    Data->BufferVolume[Index][Channel] = Volume;
+    Sound_RefreshBufferVolume(Data, Index);
+}
+
+// パンだけ変える（本家の SoundBuffer_SetPan）
+void Sound_SetBufferPan(SoundHandleData* Data, int Index, int Pan)
+{
+    if (Pan < -10000) Pan = -10000;
+    if (Pan > 10000) Pan = 10000;
+    Data->BufferPan[Index] = Pan;
+    Sound_RefreshBufferVolume(Data, Index);
+}
+
+// 周波数を、バッファに反映する（0 は元の周波数。本家は、元の周波数との比で設定する）
+void Sound_SetBufferFrequency(SoundHandleData* data, int Index, int Frequency)
+{
+    float ratio = 1.0f;
+    if (Frequency > 0)
+    {
+        ma_uint32 sampleRate = 0;
+        ma_sound_get_data_format(&data->Sounds[Index], NULL, NULL, &sampleRate, NULL, 0);
+        if (sampleRate != 0) ratio = (float)Frequency / (float)sampleRate;
+    }
+    ma_sound_set_pitch(&data->Sounds[Index], ratio);
+    data->BufferFrequency[Index] = Frequency;
+}
+
+// 元の周波数（サンプリングレート）を調べる。調べられなければ 0
+int Sound_GetOriginalFrequency(SoundHandleData* data)
+{
+    ma_uint32 sampleRate = 0;
+    ma_sound_get_data_format(&data->Sounds[0], NULL, NULL, &sampleRate, NULL, 0);
+    return (int)sampleRate;
+}
 
 // ------------------------------------------------------------------------------------------------
 // 音量・パン（0〜255 を、100分の1デシベルにする計算は、本家と同じ）
@@ -333,4 +451,3 @@ int SetNextPlayFrequencySoundMem(int FrequencyPal, int SoundHandle)
     data->ValidNextPlayFrequency = 1;
     return 0;
 }
-

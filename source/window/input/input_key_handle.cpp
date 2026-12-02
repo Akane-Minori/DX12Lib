@@ -23,6 +23,8 @@
 static InputKeyInputData g_KeyInput[KEYINPUT_MAX_NUM];
 static int g_KeyInputID = 0;                // 次のハンドルの照合 ID
 static InputKeyInputSetting g_Setting = { {}, {}, 0, 0, 0, 0, 0, -1 };
+// IME を使うか。本家は初期化で消さない（InitializeInputCharBuf が引き継ぐ）ので、g_Setting とは別に持つ
+static int g_IMEUseFlag = 0;
 
 // ハンドルのデータを得る（無効なら nullptr）
 static InputKeyInputData* GetKeyInput(int InputHandle)
@@ -669,3 +671,28 @@ int ResetKeyInputStringColor2(int TargetColor)
          TargetColor == DX_KEYINPSTRCOLOR_IME_CONV_WIN_SELECT_STR_BACK) ? 0 : 1;
     return 0;
 }
+
+// IME を使うかどうかを設定する（覚えるだけ。OS の IME の切り替えはしない）
+int SetUseIMEFlag(int UseFlag)
+{
+    g_IMEUseFlag = UseFlag;
+    return 0;
+}
+
+int GetUseIMEFlag(void)
+{
+    return g_IMEUseFlag;
+}
+
+int SetInputStringMaxLengthIMESync(int Flag)
+{
+    g_Setting.IMEInputStringMaxLengthIMESync = Flag;
+    return 0;
+}
+
+int SetIMEInputStringMaxLength(int Length)
+{
+    g_Setting.IMEInputMaxLength = Length;
+    return 0;
+}
+

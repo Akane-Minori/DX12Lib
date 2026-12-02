@@ -43,16 +43,28 @@ void Screen_EndCommands(bool WasOpen);
 // 実際の描画先( ClearDrawScreen で設定したもの )を、記録中のコマンドリストに設定し直す( 別の画面に描いたあとに呼ぶ )
 void Screen_RestoreBoundTarget();
 
-// 描画先( DX_SCREEN_BACK か、MakeScreen の画面 )の深度バッファの DSV を取得する。成功なら true
-// Create が true なら、まだ無いときに作る。false なら、作ってあるときだけ取得する( 無ければ false )
-// 深度バッファの形式
-const DXGI_FORMAT Screen_DepthFormat = DXGI_FORMAT_D32_FLOAT;
+// Zバッファの形式番号( 0：16ビット、1：24ビット、2：32ビット )。ビット数が 24、32 以外( 16、0、ほかの値 )なら 0( 本家と同じ )
+int Screen_ZFormatIndex(int BitDepth);
+// 形式番号から、DXGI の形式( 0：D16_UNORM、1：D24_UNORM_S8_UINT、2：D32_FLOAT )
+DXGI_FORMAT Screen_DepthFormatOf(int FormatIndex);
 
+// SetDrawZBuffer で指定した画像( 既定は DX_SCREEN_BACK )。描画先ごとに、どのZバッファを使うかを決めるのに使う
+extern int g_TargetZBuffer;
+// SetZBufferBitDepth で指定した、裏画面のZバッファのビット深度( 0：指定なし。16 として使う )
+extern int g_MainZBufferBitDepth;
+
+// Zバッファの持ち主( DX_SCREEN_BACK か、専用のZバッファを持つ MakeScreen の画面 )の DSV を取得する。成功なら true
+// Create が true なら、まだ無いときに作る。false なら、作ってあるときだけ取得する( 無ければ false )
 bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pDsv);
-// 描画先の深度バッファをクリアする( リバースZなら 0.0、そうでなければ 1.0 )。記録中のコマンドリストに積む
+// 描画先( Screen )が使うZバッファをクリアする( リバースZなら 0.0、そうでなければ 1.0 )。記録中のコマンドリストに積む
+// 使うZバッファは、本家の規則で決まる( SetDrawZBuffer の指定、描画先の専用のもの、裏画面のもの )。無ければ何もせず 0
 // Create が false なら、作ってあるときだけクリアする( 作ってなければ何もせず 0 )。作れなかったら -1
 int Screen_ClearDepth(int Screen, bool Create);
-// 実際の描画先に、深度バッファも一緒に束ねる( 深度バッファが無ければ、作ってクリアする )。成功なら true
-// 束ねたあとは、描く前に PSO の深度の設定が、これと合っている必要がある。描き終わったら、Screen_RestoreBoundTarget で、深度なしに戻す
+// 実際の描画先に、使うZバッファも一緒に束ねる( Zバッファが無ければ、作ってクリアする )。成功なら true( 使うZバッファが無いときは false )
+// 束ねたあとは、描く前に PSO の深度の設定が、これと合っている必要がある( 形式は Screen_GetBoundDepthFormat )。描き終わったら、Screen_RestoreBoundTarget で、深度なしに戻す
 bool Screen_BindTargetWithDepth();
+// 今束ねているZバッファの形式番号( Screen_BindTargetWithDepth が true を返した直後だけ有効 )
+int Screen_GetBoundDepthFormat();
+// 画面の専用のZバッファを捨てる( GPU の完了を待ってから。次に使うときに、作り直される )
+void Screen_ReleaseDepth(int GrHandle);
 

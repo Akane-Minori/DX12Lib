@@ -1,5 +1,5 @@
 // ================================================================================================
-// DX12Lib の確認用プログラム( ブレンドモード：NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR。アルファテスト、Zバッファの設定と深度バッファ、Zバッファを使った図形と画像の描画、Zバッファへの描画( ToZBuffer ) )
+// DX12Lib の確認用プログラム( ブレンドモード：NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR。アルファテスト、Zバッファの設定と深度バッファ、Zバッファを使った図形と画像の描画、Zバッファへの描画( ToZBuffer )、Zバッファの作成設定と描画先ごとのZバッファ )
 // 起動して 3 フレーム目に確認を実行して、結果をコンソールに出す。W キーで、もう一度実行する。ESC で終了。
 // 期待値は、本家の D3D11 のブレンド表( g_DefaultBlendDescArray )と、描画準備のブレンドモードの決め方から出した。
 // 行頭は「blend:」。行末の「(expected ...)」と合わない行には「<-- NG」が付く。
@@ -576,6 +576,162 @@ static void CheckZBufferDraw(int img, int imgA)
 	SetDrawZ(0.2f);
 }
 
+// ZBuffer の 4( 作成設定、SetDrawZBuffer、SetUseGraphZBuffer など )。期待値は、本家の D3D11 のコードから出した。
+// ・SetZBufferSize は何もしない。SetZBufferBitDepth は初期化前だけ有効( 初期化後は、不正な値でも、何もせず 0 )
+// ・CopyGraphZBufferImage は、入口の確認だけして 0( ハンドルが無効なら -1 )。本家の D3D11 は、コピーを行わない
+// ・SetUseGraphZBuffer：ハンドルが無効、または描画できる画像ではないなら -1
+// ・描画先が画面のとき：SetDrawZBuffer の画像が、描画先以上の大きさなら、その画像のZバッファを使う。そうでなければ、描画先の専用のZバッファ。
+//   専用のZバッファが無く、大きさも裏画面と違うなら、Zバッファなしで描く( 重ねた図形は、Z に関係なく、あとのものが上になる )
+// ・描画先が裏画面のとき：SetDrawZBuffer の画像が、裏画面と同じ大きさなら、その画像のZバッファを使う
+// 確かめ方：16x16 の画面の同じ場所に、z 0.5 の赤、z 0.7 の青を重ねて描く。Zバッファが使われれば、青は隠れて赤。使われなければ、青
+static void RedThenBlue(const char* label, unsigned int expected)
+{
+	ZBox8(0, 0, 0.5f, GetColor(200, 0, 0));
+	ZBox8(0, 0, 0.7f, GetColor(0, 0, 200));
+	CheckPixel(label, 4, 4, expected);
+}
+
+static void CheckZBufferApi(int img, int imgA)
+{
+	const unsigned int red = GetColor(200, 0, 0);
+	const unsigned int blue = GetColor(0, 0, 200);
+	const unsigned int black = GetColor(0, 0, 0);
+	char name[96];
+
+	// ---- 設定の保存と取得、戻り値 ----
+	CheckInt("zbuf2 GetDrawValidGraphCreateZBufferFlag: default", GetDrawValidGraphCreateZBufferFlag(), TRUE);
+	CheckInt("zbuf2 SetDrawValidGraphCreateZBufferFlag( FALSE ): return", SetDrawValidGraphCreateZBufferFlag(FALSE), 0);
+	CheckInt("zbuf2 GetDrawValidGraphCreateZBufferFlag( FALSE )", GetDrawValidGraphCreateZBufferFlag(), FALSE);
+	SetDrawValidGraphCreateZBufferFlag(TRUE);
+	CheckInt("zbuf2 GetDrawValidGraphCreateZBufferFlag( TRUE )", GetDrawValidGraphCreateZBufferFlag(), TRUE);
+	CheckInt("zbuf2 GetCreateDrawValidGraphZBufferBitDepth: default", GetCreateDrawValidGraphZBufferBitDepth(), 16);
+	CheckInt("zbuf2 SetCreateDrawValidGraphZBufferBitDepth( 24 ): return", SetCreateDrawValidGraphZBufferBitDepth(24), 0);
+	CheckInt("zbuf2 GetCreateDrawValidGraphZBufferBitDepth( 24 )", GetCreateDrawValidGraphZBufferBitDepth(), 24);
+	SetCreateDrawValidGraphZBufferBitDepth(0);
+	CheckInt("zbuf2 GetCreateDrawValidGraphZBufferBitDepth( 0 ): 16", GetCreateDrawValidGraphZBufferBitDepth(), 16);
+	SetCreateDrawValidGraphZBufferBitDepth(99);
+	CheckInt("zbuf2 GetCreateDrawValidGraphZBufferBitDepth( 99 ): not checked", GetCreateDrawValidGraphZBufferBitDepth(), 99);
+	SetCreateDrawValidGraphZBufferBitDepth(0);
+	CheckInt("zbuf2 SetZBufferSize( 640, 480 ): return", SetZBufferSize(640, 480), 0);
+	CheckInt("zbuf2 SetZBufferBitDepth( 24 ) after init: return", SetZBufferBitDepth(24), 0);
+	CheckInt("zbuf2 SetZBufferBitDepth( 15 ) after init: return( ignored )", SetZBufferBitDepth(15), 0);
+	CheckInt("zbuf2 CopyGraphZBufferImage( invalid ): return", CopyGraphZBufferImage(-1, -1), -1);
+	CheckInt("zbuf2 CopyGraphZBufferImage( valid ): return", CopyGraphZBufferImage(img, img), 0);
+	CheckInt("zbuf2 SetDrawZBuffer( DX_SCREEN_BACK ): return", SetDrawZBuffer(DX_SCREEN_BACK), 0);
+	CheckInt("zbuf2 SetDrawZBuffer( invalid handle ): return", SetDrawZBuffer(-1), 0);
+	SetDrawZBuffer(DX_SCREEN_BACK);
+	CheckInt("zbuf2 SetUseGraphZBuffer( invalid ): return", SetUseGraphZBuffer(-1, TRUE), -1);
+	CheckInt("zbuf2 SetUseGraphZBuffer( not drawable ): return", SetUseGraphZBuffer(imgA, TRUE), -1);
+
+	// ---- 描画先ごとのZバッファ ----
+	int sw = 0, sh = 0;
+	GetScreenState(&sw, &sh, nullptr);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	SetUseZBufferFlag(TRUE);
+	SetWriteZBufferFlag(TRUE);
+	SetZBufferCmpType(DX_CMP_LESSEQUAL);
+
+	const int sA = MakeScreen(16, 16, FALSE);
+	const int sB = MakeScreen(16, 16, FALSE);
+	const int sSmall = MakeScreen(8, 8, FALSE);
+
+	// 専用のZバッファ( 既定 )
+	SetDrawScreen(sB);
+	ClearDrawScreen();
+	RedThenBlue("zbuf2 own ZBuffer( default ): blue hidden", red);
+
+	// SetDrawZBuffer( 同じ大きさの画像 )：sA のZバッファ( z 0.5 )を使うので、sB に描く z 0.7 の青は隠れる
+	SetDrawScreen(sA);
+	ClearDrawScreen();
+	ZBox8(0, 0, 0.5f, red);
+	SetDrawScreen(sB);
+	ClearDrawScreen(); // 指定の前に、sB 自身のZバッファをクリアしておく( 指定後は、指定した画像のZバッファがクリアされる )
+	CheckInt("zbuf2 SetDrawZBuffer( sA ): return", SetDrawZBuffer(sA), 0);
+	ZBox8(0, 0, 0.7f, blue);
+	CheckPixel("zbuf2 SetDrawZBuffer( sA, same size ): z 0.7 hidden", 4, 4, black);
+	SetDrawZBuffer(DX_SCREEN_BACK);
+	ClearDrawScreen();
+	ZBox8(0, 0, 0.7f, blue);
+	CheckPixel("zbuf2 SetDrawZBuffer( BACK ): own ZBuffer, z 0.7 passes", 4, 4, blue);
+
+	// SetDrawZBuffer( 描画先より小さい画像 )：使われない( 描画先自身のZバッファを使う )
+	SetDrawScreen(sSmall);
+	ClearDrawScreen();
+	ZBox8(0, 0, 0.5f, red);
+	SetDrawScreen(sB);
+	ClearDrawScreen();
+	SetDrawZBuffer(sSmall);
+	RedThenBlue("zbuf2 SetDrawZBuffer( smaller image ): not used", red);
+	SetDrawZBuffer(DX_SCREEN_BACK);
+
+	// SetUseGraphZBuffer( FALSE )：専用のZバッファが無く、大きさも裏画面と違うので、Zバッファなし。TRUE で、また使える
+	CheckInt("zbuf2 SetUseGraphZBuffer( sB, FALSE ): return", SetUseGraphZBuffer(sB, FALSE), 0);
+	ClearDrawScreen();
+	RedThenBlue("zbuf2 SetUseGraphZBuffer( FALSE ): no ZBuffer, blue drawn", blue);
+	CheckInt("zbuf2 SetUseGraphZBuffer( sB, TRUE ): return", SetUseGraphZBuffer(sB, TRUE), 0);
+	ClearDrawScreen();
+	RedThenBlue("zbuf2 SetUseGraphZBuffer( TRUE ): ZBuffer again", red);
+
+	// ビット深度( 24、32、16 )：どれも、同じように使える
+	const int depths[3] = { 24, 32, 16 };
+	for (int i = 0; i < 3; i++)
+	{
+		std::snprintf(name, sizeof(name), "zbuf2 SetUseGraphZBuffer( sB, TRUE, %d ): return", depths[i]);
+		CheckInt(name, SetUseGraphZBuffer(sB, TRUE, depths[i]), 0);
+		ClearDrawScreen();
+		std::snprintf(name, sizeof(name), "zbuf2 SetUseGraphZBuffer( %d bit ): ZBuffer works", depths[i]);
+		RedThenBlue(name, red);
+	}
+
+	// 作成設定：専用のZバッファを作らない画面
+	SetDrawValidGraphCreateZBufferFlag(FALSE);
+	const int sC = MakeScreen(16, 16, FALSE);
+	SetDrawValidGraphCreateZBufferFlag(TRUE);
+	SetDrawScreen(sC);
+	ClearDrawScreen();
+	RedThenBlue("zbuf2 MakeScreen( create flag FALSE ): no ZBuffer", blue);
+
+	// 作成設定：ビット深度 24
+	SetCreateDrawValidGraphZBufferBitDepth(24);
+	const int sD = MakeScreen(16, 16, FALSE);
+	SetCreateDrawValidGraphZBufferBitDepth(0);
+	SetDrawScreen(sD);
+	ClearDrawScreen();
+	RedThenBlue("zbuf2 MakeScreen( bit depth 24 ): ZBuffer works", red);
+
+	// 描画先が裏画面：裏画面と同じ大きさの画像のZバッファを使う。違う大きさの画像は、使わない
+	const int sW = MakeScreen(sw, sh, FALSE);
+	SetDrawScreen(sW);
+	ClearDrawScreen();
+	ZBox8(0, 0, 0.5f, red);
+	SetDrawScreen(DX_SCREEN_BACK);
+	ClearDrawScreen();
+	SetDrawZBuffer(sW);
+	ZBox8(0, 0, 0.7f, blue);
+	CheckPixel("zbuf2 SetDrawZBuffer( same size as back ): back uses it, z 0.7 hidden", 4, 4, black);
+	SetDrawZBuffer(DX_SCREEN_BACK);
+	ClearDrawScreen();
+	ZBox8(0, 0, 0.7f, blue);
+	CheckPixel("zbuf2 SetDrawZBuffer( BACK ): back own ZBuffer, z 0.7 passes", 4, 4, blue);
+	SetDrawZBuffer(sA);
+	ClearDrawScreen();
+	RedThenBlue("zbuf2 SetDrawZBuffer( other size ) on back: not used", red);
+
+	// 後始末
+	SetDrawZBuffer(DX_SCREEN_BACK);
+	ClearDrawScreen();
+	DeleteGraph(sA);
+	DeleteGraph(sB);
+	DeleteGraph(sSmall);
+	DeleteGraph(sC);
+	DeleteGraph(sD);
+	DeleteGraph(sW);
+	SetUseZBufferFlag(FALSE);
+	SetWriteZBufferFlag(FALSE);
+	SetZBufferCmpType(DX_CMP_LESSEQUAL);
+	SetDrawZ(0.2f);
+}
+
 // Zバッファ( 設定の保存、深度バッファの作成とクリア )
 // 期待値は、本家の初期値( 有効 FALSE、書き込み FALSE、比較 LESSEQUAL、バイアス 0、DrawZ 0.2、リバースZ FALSE )と、
 // 設定関数の動き( 2D と 3D の両方を書く版、3D だけを書く版。常に 0 を返す。SetUseReversedZ は初期化後は -1 )から出した。
@@ -748,6 +904,7 @@ int main()
 			CheckAlphaTest(img);
 			CheckZDraw2D(img);
 			CheckZBufferDraw(img, imgA);
+			CheckZBufferApi(img, imgA);
 			CheckZBuffer();
 			printf("blend: NG count = %d (expected 0)\n", g_NgCount);
 			printf("===== COMPLETE (main100) =====\n");
