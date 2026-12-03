@@ -1,15 +1,22 @@
 // ================================================================================================
-// DX12Lib の確認用プログラム( ブレンドモード：NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR。アルファテスト、Zバッファの設定と深度バッファ、Zバッファを使った図形と画像の描画、Zバッファへの描画( ToZBuffer )、Zバッファの作成設定と描画先ごとのZバッファ )
+// DX12Lib の確認用プログラム( ブレンドモード：NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR。アルファテスト、Zバッファの設定と深度バッファ、Zバッファを使った図形と画像の描画、Zバッファへの描画( ToZBuffer )、Zバッファの作成設定と描画先ごとのZバッファ、マスク( 段階 1：データとマスク画面のバッファ ) )
 // 起動して 3 フレーム目に確認を実行して、結果をコンソールに出す。W キーで、もう一度実行する。ESC で終了。
 // 期待値は、本家の D3D11 のブレンド表( g_DefaultBlendDescArray )と、描画準備のブレンドモードの決め方から出した。
 // 行頭は「blend:」。行末の「(expected ...)」と合わない行には「<-- NG」が付く。
 // ================================================================================================
 #include "dx12lib.h"
 #include "graphic/draw_setting/draw_setting_internal.h"
+#include "graphic/mask/mask.h"
+#include "graphic/mask/mask_internal.h"
+#include "system/handle/handle_internal.h"
+#include "system/handle/async_loader_internal.h"
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <thread>
 #include <vector>
+
+int SetUseASyncLoadFlag(int Flag); // system.cpp( ヘッダーには、まだ宣言が無い )
 
 static int g_NgCount = 0;
 
@@ -859,6 +866,311 @@ static void CheckZBuffer()
 	CheckInt("zbuf ClearDrawScreenZBuffer( DX_SCREEN_BACK ): return", ClearDrawScreenZBuffer(), 0);
 }
 
+// ------------------------------------------------------------------------------------------------
+// マスク( 段階 1：マスクデータとマスク画面のバッファ。描画への効果は、まだ無い )
+// 期待値は、本家の DxMask.cpp から出した。
+// ・DrawMask：NONE は上書き、BLACK( 黒が透過 )は OR、WHITE( 白が透過 )は AND、それ以外の値は何もしない
+// ・DrawMaskToDirectData：NONE は上書き、それ以外は、透過色( WHITE は 0xff、それ以外は 0 )の画素を飛ばす
+// ・DrawFillMask：タイルの起点は ( x1, y1 )。描画エリアで切っても、並びはずれない
+// ・FillMaskScreen：描画先の高さの分だけ塗る。LoadMask：各画素の青の値が、マスクの値になる
+// 行頭は「blend:」のまま、ラベルは「mask」で始める。マスク画面の中身は、GraphicMask_GetBuffer で読む。
+// ------------------------------------------------------------------------------------------------
+static int MaskAt(int x, int y)
+{
+	int pitch = 0, sx = 0, sy = 0;
+	const unsigned char* buf = GraphicMask_GetBuffer(&pitch, &sx, &sy);
+	if (buf == nullptr || x < 0 || y < 0 || x >= sx || y >= sy) return -1;
+	return buf[y * pitch + x];
+}
+
+// マスク画面の ( x, y ) から w x h を読んで、expected と比べる( 並べて出す )
+static void CheckMaskRect(const char* label, int x, int y, int w, int h, const unsigned char* expected)
+{
+	char got[512], want[512];
+	int ng = 0;
+	for (int i = 0; i < w * h; i++)
+	{
+		const int v = MaskAt(x + i % w, y + i / w);
+		if (v != expected[i]) ng = 1;
+		std::snprintf(got + i * 3, 4, "%02X ", v & 0xff);
+		std::snprintf(want + i * 3, 4, "%02X ", expected[i]);
+	}
+	got[w * h * 3 - 1] = '\0';
+	want[w * h * 3 - 1] = '\0';
+	if (ng) g_NgCount++;
+	std::printf("blend: %-52s = %s (expected %s)%s\n", label, got, want, ng ? " <-- NG" : "");
+}
+
+// マスク画面の ( x, y ) の w x h( 8x8 まで )を、v で埋める( メモリ版で書く )
+static void MaskPutRect(int x, int y, int w, int h, unsigned char v)
+{
+	unsigned char data[64];
+	std::memset(data, v, sizeof(data));
+	DrawMaskToDirectData(x, y, w, h, data, DX_MASKTRANS_NONE);
+}
+
+static int MakeMaskFrom(int w, int h, const unsigned char* data)
+{
+	const int m = MakeMask(w, h);
+	if (m != -1) SetDataToMask(w, h, data, m);
+	return m;
+}
+
+// 8x8 の PNG( 画素 ( x, y ) の青が x + y * 8 + 1、赤 200、緑 100 )を書く
+static bool WriteMaskTestPng(const char* path)
+{
+	unsigned char px[8 * 8 * 3];
+	for (int y = 0; y < 8; y++)
+	{
+		for (int x = 0; x < 8; x++)
+		{
+			unsigned char* p = px + (y * 8 + x) * 3;
+			p[0] = 200; p[1] = 100; p[2] = (unsigned char)(x + y * 8 + 1);
+		}
+	}
+	return WriteTestPng(path, 8, 8, 3, px);
+}
+
+// 非同期で作る( MakeMask、LoadMask、LoadDivMask )
+//   非同期ローダーは、まだ DX12Lib_Init で起動されないので、ここで起動して、終わったら閉じる
+static void CheckMaskASync(const char* path)
+{
+	const bool ownLoader = AsyncLoader_Initialize(std::this_thread::get_id()) == 0;
+	if (ownLoader) CheckInt("mask async: AsyncLoader_Setup", AsyncLoader_Setup(4), 0);
+
+	SetUseASyncLoadFlag(TRUE);
+	const int ah = LoadMask(path);
+	const int am = MakeMask(5, 3);
+	int ad[4];
+	const int adr = LoadDivMask(path, 4, 2, 2, 4, 4, ad);
+	const int abad = LoadMask("main100_no_such_file.png");
+	SetUseASyncLoadFlag(FALSE);
+
+	CheckInt("mask async LoadMask: handle returned", ah != -1 ? 1 : 0, 1);
+	CheckInt("mask async MakeMask: handle returned", am != -1 ? 1 : 0, 1);
+	CheckInt("mask async LoadDivMask: return", adr, 0);
+	CheckInt("mask async LoadMask( no file ): handle returned", abad != -1 ? 1 : 0, 1);
+
+	WaitHandleASyncLoadAll();
+	DeleteRequestHandleDelete(TRUE);
+
+	CheckInt("mask async LoadMask: finished", CheckHandleASyncLoad(ah), 0);
+	int w = 0, h = 0;
+	CheckInt("mask async LoadMask: GetMaskSize return", GetMaskSize(&w, &h, ah), 0);
+	CheckInt("mask async LoadMask: width", w, 8);
+	CheckInt("mask async LoadMask: height", h, 8);
+	FillMaskScreen(FALSE);
+	DrawMask(30, 30, ah, DX_MASKTRANS_NONE);
+	CheckInt("mask async LoadMask: pixel( 0, 0 )", MaskAt(30, 30), 1);
+	CheckInt("mask async LoadMask: pixel( 7, 7 )", MaskAt(37, 37), 64);
+
+	CheckInt("mask async MakeMask: GetMaskSize return", GetMaskSize(&w, &h, am), 0);
+	CheckInt("mask async MakeMask: width", w, 5);
+	CheckInt("mask async MakeMask: height", h, 3);
+
+	CheckInt("mask async LoadDivMask: GetMaskSize return", GetMaskSize(&w, &h, ad[3]), 0);
+	CheckInt("mask async LoadDivMask: width", w, 4);
+	DrawMask(50, 40, ad[3], DX_MASKTRANS_NONE);
+	CheckInt("mask async LoadDivMask: 4th block pixel( 0, 0 )", MaskAt(50, 40), 37);
+
+	CheckInt("mask async LoadMask( no file ): deleted after failure", CheckHandleASyncLoad(abad), -1);
+
+	DeleteMask(ah);
+	DeleteMask(am);
+	for (int i = 0; i < 4; i++) DeleteMask(ad[i]);
+
+	if (ownLoader)
+	{
+		AsyncLoader_Close();
+		AsyncLoader_Terminate();
+	}
+}
+
+static void CheckMask()
+{
+	const char* path = "main100_tmp_mask.png";
+	// FillMaskScreen は描画先の高さの分を塗る。確認は 320x200 の画面で行う( ここに来た時の描画先は、裏画面 )
+	const int maskScr = MakeScreen(320, 200, FALSE);
+	SetDrawScreen(maskScr);
+	ClearDrawScreen();
+	SetDrawArea(0, 0, 320, 200);
+	DeleteMaskScreen();
+
+	// マスクデータ( マスク画面が無い間 )
+	const unsigned char d4[4] = { 0x3c, 0x00, 0xff, 0x3c };
+	const int m1 = MakeMaskFrom(2, 2, d4);
+	int w = 0, h = 0;
+	CheckInt("mask MakeMask( 2, 2 ): valid", m1 != -1 ? 1 : 0, 1);
+	CheckInt("mask GetMaskSize: return", GetMaskSize(&w, &h, m1), 0);
+	CheckInt("mask GetMaskSize: width", w, 2);
+	CheckInt("mask GetMaskSize: height", h, 2);
+	CheckInt("mask GetMaskSize( invalid ): return", GetMaskSize(&w, &h, -1), -1);
+	CheckInt("mask SetDataToMask( size differs ): return", SetDataToMask(3, 2, d4, m1), -1);
+	CheckInt("mask before CreateMaskScreen: no buffer", GraphicMask_GetBuffer(nullptr, nullptr, nullptr) == nullptr ? 1 : 0, 1);
+	CheckInt("mask DrawMask( no mask screen ): return", DrawMask(0, 0, m1, DX_MASKTRANS_NONE), 0);
+	CheckInt("mask DrawMask( invalid handle ): return", DrawMask(0, 0, -1, DX_MASKTRANS_NONE), -1);
+	CheckInt("mask FillMaskScreen( no mask screen ): return", FillMaskScreen(TRUE), -1);
+	CheckInt("mask SetUseMaskScreenFlag( no mask screen ): return", SetUseMaskScreenFlag(TRUE), -1);
+
+	// マスク画面の作成
+	CheckInt("mask CreateMaskScreen: return", CreateMaskScreen(), 0);
+	int pitch = 0, sx = 0, sy = 0, scrX = 0, scrY = 0;
+	GraphicMask_GetBuffer(&pitch, &sx, &sy);
+	GetScreenState(&scrX, &scrY, nullptr);
+	CheckInt("mask CreateMaskScreen: width", sx, scrX);
+	CheckInt("mask CreateMaskScreen: height", sy, scrY);
+	CheckInt("mask CreateMaskScreen: pitch( multiple of 4 )", pitch >= sx && pitch % 4 == 0 ? 1 : 0, 1);
+	CheckInt("mask CreateMaskScreen: first pixel is 0", MaskAt(0, 0), 0);
+	CheckInt("mask CreateMaskScreen: last pixel is 0", MaskAt(sx - 1, sy - 1), 0);
+	CheckInt("mask SetUseMaskScreenFlag( FALSE ): return", SetUseMaskScreenFlag(FALSE), 0);
+	CheckInt("mask SetUseMaskScreenFlag( TRUE ): return", SetUseMaskScreenFlag(TRUE), 0);
+
+	// FillMaskScreen( 描画先の高さ 200 行だけ )
+	CheckInt("mask FillMaskScreen( TRUE ): return", FillMaskScreen(TRUE), 0);
+	CheckInt("mask FillMaskScreen( TRUE ): first pixel", MaskAt(0, 0), 0xff);
+	CheckInt("mask FillMaskScreen( TRUE ): row end( 199 )", MaskAt(sx - 1, 199), 0xff);
+	CheckInt("mask FillMaskScreen( TRUE ): row 200 untouched", MaskAt(0, 200), 0);
+	CheckInt("mask FillMaskScreen( FALSE ): return", FillMaskScreen(FALSE), 0);
+	CheckInt("mask FillMaskScreen( FALSE ): first pixel", MaskAt(0, 0), 0);
+	CheckInt("mask FillMaskScreen( FALSE ): row end( 199 )", MaskAt(sx - 1, 199), 0);
+
+	// DrawMask：マスク画面の ( 10, 10 ) の 2x2 を 0x0f にして、マスク( 3C 00 / FF 3C )を描く。( 9, 9 ) の 4x4 を見る
+	const unsigned char eNone[16] = { 0,0,0,0,  0,0x3c,0x00,0,  0,0xff,0x3c,0,  0,0,0,0 };
+	const unsigned char eOr[16] =   { 0,0,0,0,  0,0x3f,0x0f,0,  0,0xff,0x3f,0,  0,0,0,0 };
+	const unsigned char eAnd[16] =  { 0,0,0,0,  0,0x0c,0x00,0,  0,0x0f,0x0c,0,  0,0,0,0 };
+	const unsigned char eKeep[16] = { 0,0,0,0,  0,0x0f,0x0f,0,  0,0x0f,0x0f,0,  0,0,0,0 };
+	FillMaskScreen(FALSE); MaskPutRect(10, 10, 2, 2, 0x0f);
+	CheckInt("mask DrawMask( NONE ): return", DrawMask(10, 10, m1, DX_MASKTRANS_NONE), 0);
+	CheckMaskRect("mask DrawMask( NONE ): overwrite", 9, 9, 4, 4, eNone);
+	FillMaskScreen(FALSE); MaskPutRect(10, 10, 2, 2, 0x0f);
+	DrawMask(10, 10, m1, DX_MASKTRANS_BLACK);
+	CheckMaskRect("mask DrawMask( BLACK ): OR", 9, 9, 4, 4, eOr);
+	FillMaskScreen(FALSE); MaskPutRect(10, 10, 2, 2, 0x0f);
+	DrawMask(10, 10, m1, DX_MASKTRANS_WHITE);
+	CheckMaskRect("mask DrawMask( WHITE ): AND", 9, 9, 4, 4, eAnd);
+	FillMaskScreen(FALSE); MaskPutRect(10, 10, 2, 2, 0x0f);
+	DrawMask(10, 10, m1, 9);
+	CheckMaskRect("mask DrawMask( TransMode 9 ): not changed", 9, 9, 4, 4, eKeep);
+
+	// DrawMask：描画エリアで切る( x = 11 の列だけ )
+	const unsigned char d55[4] = { 0x55, 0x55, 0x55, 0x55 };
+	const int m2 = MakeMaskFrom(2, 2, d55);
+	const unsigned char eClip[16] = { 0,0,0,0,  0,0,0x55,0,  0,0,0x55,0,  0,0,0,0 };
+	FillMaskScreen(FALSE);
+	SetDrawArea(11, 10, 12, 12);
+	DrawMask(10, 10, m2, DX_MASKTRANS_NONE);
+	SetDrawArea(0, 0, 320, 200);
+	CheckMaskRect("mask DrawMask: clipped by DrawArea", 9, 9, 4, 4, eClip);
+
+	// マスクの幅が 4 の倍数でないとき( 3x2 )
+	const unsigned char d6[6] = { 1, 2, 3, 4, 5, 6 };
+	const int m6 = MakeMaskFrom(3, 2, d6);
+	const unsigned char ePitch[20] = { 0,0,0,0,0,  0,1,2,3,0,  0,4,5,6,0,  0,0,0,0,0 };
+	FillMaskScreen(FALSE);
+	DrawMask(20, 20, m6, DX_MASKTRANS_NONE);
+	CheckMaskRect("mask DrawMask( 3x2 ): data kept without padding", 19, 19, 5, 4, ePitch);
+
+	// DrawFillMask：2x2( 1 2 / 3 4 )を、( 5, 5 )〜( 10, 9 )にタイル状に並べる。( 4, 4 ) の 7x6 を見る
+	const unsigned char d1234[4] = { 1, 2, 3, 4 };
+	const int m3 = MakeMaskFrom(2, 2, d1234);
+	const unsigned char eFill[42] = {
+		0,0,0,0,0,0,0,
+		0,1,2,1,2,1,0,
+		0,3,4,3,4,3,0,
+		0,1,2,1,2,1,0,
+		0,3,4,3,4,3,0,
+		0,0,0,0,0,0,0 };
+	FillMaskScreen(FALSE);
+	CheckInt("mask DrawFillMask: return", DrawFillMask(5, 5, 10, 9, m3), 0);
+	CheckMaskRect("mask DrawFillMask: tile", 4, 4, 7, 6, eFill);
+	// 描画エリアで切っても、並びはずれない( x 7〜8、y 6〜7 だけ。( 6, 5 ) の 4x4 を見る )
+	const unsigned char eFillClip[16] = { 0,0,0,0,  0,3,4,0,  0,1,2,0,  0,0,0,0 };
+	FillMaskScreen(FALSE);
+	SetDrawArea(7, 6, 9, 8);
+	DrawFillMask(5, 5, 10, 9, m3);
+	SetDrawArea(0, 0, 320, 200);
+	CheckMaskRect("mask DrawFillMask: clipped, tile phase kept", 6, 5, 4, 4, eFillClip);
+
+	// メモリ版：DrawMaskToDirectData( NONE 以外は、透過色の画素を飛ばす。DrawMask の OR / AND とは違う )
+	const unsigned char eDNone[16] = { 0,0,0,0,  0,0x3c,0x00,0,  0,0xff,0x3c,0,  0,0,0,0 };
+	const unsigned char eDBlack[16] = { 0,0,0,0,  0,0x3c,0x0f,0,  0,0xff,0x3c,0,  0,0,0,0 };
+	const unsigned char eDWhite[16] = { 0,0,0,0,  0,0x3c,0x00,0,  0,0x0f,0x3c,0,  0,0,0,0 };
+	FillMaskScreen(FALSE); MaskPutRect(10, 10, 2, 2, 0x0f);
+	CheckInt("mask DrawMaskToDirectData( NONE ): return", DrawMaskToDirectData(10, 10, 2, 2, d4, DX_MASKTRANS_NONE), 0);
+	CheckMaskRect("mask DrawMaskToDirectData( NONE ): overwrite", 9, 9, 4, 4, eDNone);
+	FillMaskScreen(FALSE); MaskPutRect(10, 10, 2, 2, 0x0f);
+	DrawMaskToDirectData(10, 10, 2, 2, d4, DX_MASKTRANS_BLACK);
+	CheckMaskRect("mask DrawMaskToDirectData( BLACK ): skips 00", 9, 9, 4, 4, eDBlack);
+	FillMaskScreen(FALSE); MaskPutRect(10, 10, 2, 2, 0x0f);
+	DrawMaskToDirectData(10, 10, 2, 2, d4, DX_MASKTRANS_WHITE);
+	CheckMaskRect("mask DrawMaskToDirectData( WHITE ): skips FF", 9, 9, 4, 4, eDWhite);
+	FillMaskScreen(FALSE);
+	CheckInt("mask DrawFillMaskToDirectData: return", DrawFillMaskToDirectData(5, 5, 10, 9, 2, 2, d1234), 0);
+	CheckMaskRect("mask DrawFillMaskToDirectData: same as DrawFillMask", 4, 4, 7, 6, eFill);
+
+	// マスク画面を作り直しても、中身は残る。削除すると、バッファが無くなる
+	FillMaskScreen(FALSE);
+	DrawMask(20, 20, m6, DX_MASKTRANS_NONE);
+	CheckInt("mask CreateMaskScreen( again ): return", CreateMaskScreen(), 0);
+	CheckInt("mask CreateMaskScreen( again ): content kept", MaskAt(21, 20), 2);
+	CheckInt("mask DeleteMaskScreen: return", DeleteMaskScreen(), 0);
+	CheckInt("mask DeleteMaskScreen: no buffer", GraphicMask_GetBuffer(nullptr, nullptr, nullptr) == nullptr ? 1 : 0, 1);
+	CheckInt("mask DeleteMaskScreen: FillMaskScreen return", FillMaskScreen(TRUE), -1);
+	CheckInt("mask CreateMaskScreen( after delete ): return", CreateMaskScreen(), 0);
+	CheckInt("mask CreateMaskScreen( after delete ): cleared", MaskAt(21, 20), 0);
+
+	// DeleteMask
+	const int md = MakeMask(2, 2);
+	CheckInt("mask DeleteMask: return", DeleteMask(md), 0);
+	CheckInt("mask DeleteMask: handle invalid", GetMaskSize(&w, &h, md), -1);
+
+	// LoadMask、LoadDivMask( 8x8 の PNG。画素 ( x, y ) の青が x + y * 8 + 1 )
+	CheckInt("mask setup: PNG written", WriteMaskTestPng(path) ? 1 : 0, 1);
+	const int lm = LoadMask(path);
+	CheckInt("mask LoadMask: valid", lm != -1 ? 1 : 0, 1);
+	CheckInt("mask LoadMask: GetMaskSize return", GetMaskSize(&w, &h, lm), 0);
+	CheckInt("mask LoadMask: width", w, 8);
+	CheckInt("mask LoadMask: height", h, 8);
+	FillMaskScreen(FALSE);
+	DrawMask(30, 30, lm, DX_MASKTRANS_NONE);
+	CheckInt("mask LoadMask: pixel( 0, 0 ) = blue", MaskAt(30, 30), 1);
+	CheckInt("mask LoadMask: pixel( 7, 0 )", MaskAt(37, 30), 8);
+	CheckInt("mask LoadMask: pixel( 0, 7 )", MaskAt(30, 37), 57);
+	CheckInt("mask LoadMask: pixel( 7, 7 )", MaskAt(37, 37), 64);
+	CheckInt("mask LoadMask( no file ): return", LoadMask("main100_no_such_file.png"), -1);
+
+	int dv[4];
+	CheckInt("mask LoadDivMask: return", LoadDivMask(path, 4, 2, 2, 4, 4, dv), 0);
+	CheckInt("mask LoadDivMask: GetMaskSize return", GetMaskSize(&w, &h, dv[0]), 0);
+	CheckInt("mask LoadDivMask: width", w, 4);
+	CheckInt("mask LoadDivMask: height", h, 4);
+	FillMaskScreen(FALSE);
+	DrawMask(40, 40, dv[1], DX_MASKTRANS_NONE);
+	DrawMask(50, 40, dv[3], DX_MASKTRANS_NONE);
+	DrawMask(60, 40, dv[2], DX_MASKTRANS_NONE);
+	CheckInt("mask LoadDivMask: 2nd block pixel( 0, 0 )", MaskAt(40, 40), 5);
+	CheckInt("mask LoadDivMask: 2nd block pixel( 3, 3 )", MaskAt(43, 43), 32);
+	CheckInt("mask LoadDivMask: 4th block pixel( 0, 0 )", MaskAt(50, 40), 37);
+	CheckInt("mask LoadDivMask: 3rd block pixel( 0, 0 )", MaskAt(60, 40), 33);
+	int dvBad[4];
+	CheckInt("mask LoadDivMask( too large ): return", LoadDivMask(path, 4, 2, 2, 5, 4, dvBad), -1);
+	CheckInt("mask LoadDivMask( too large ): handles are -1", dvBad[0] == -1 && dvBad[3] == -1 ? 1 : 0, 1);
+
+	// InitMask：全てのマスクデータを消す
+	CheckInt("mask InitMask: return", InitMask(), 0);
+	CheckInt("mask InitMask: LoadMask handle invalid", GetMaskSize(&w, &h, lm), -1);
+	CheckInt("mask InitMask: LoadDivMask handle invalid", GetMaskSize(&w, &h, dv[0]), -1);
+
+	// 非同期( 同じ PNG を使う )
+	CheckMaskASync(path);
+
+	std::remove(path);
+	InitMask();
+	DeleteMaskScreen();
+	SetDrawScreen(DX_SCREEN_BACK);
+	DeleteGraph(maskScr);
+}
+
 int main()
 {
 	SetGraphMode(1280, 720, 32);
@@ -906,6 +1218,7 @@ int main()
 			CheckZBufferDraw(img, imgA);
 			CheckZBufferApi(img, imgA);
 			CheckZBuffer();
+			CheckMask();
 			printf("blend: NG count = %d (expected 0)\n", g_NgCount);
 			printf("===== COMPLETE (main100) =====\n");
 			SetDrawScreen(DX_SCREEN_BACK);
@@ -920,5 +1233,6 @@ int main()
 	DX12Lib_End();
 	return 0;
 }
+
 
 

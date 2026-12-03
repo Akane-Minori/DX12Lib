@@ -79,7 +79,7 @@ static int LoadMusicMem_Static(int MusicHandle, const char* FileName, int ASyncT
     if (Music_Find(MusicHandle, ASyncThread) == nullptr) return -1;
 
     std::vector<unsigned char> buffer;
-    if (Music_ReadWholeFile(FileName, &buffer) != 0) return -1;
+    if (File_ReadWholeFile(FileName, &buffer) != 0) return -1;
 
     return LoadMusicMemByMemImage_Static(MusicHandle, buffer.empty() ? (const void*)"" : (const void*)&buffer[0], buffer.size(), ASyncThread);
 }

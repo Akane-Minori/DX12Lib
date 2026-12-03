@@ -1,4 +1,5 @@
 #include "../sound.h"
+#include "../sound_internal.h"
 
 // stb_vorbis は、宣言だけを読む（実装は sound_vorbis.cpp）
 #define STB_VORBIS_NO_STDIO
@@ -18,51 +19,13 @@
 #include <windows.h>
 #endif
 
-// ------------------------------------------------------------------------------------------------
-// ファイルを丸ごと読む（パスは UTF-8。Windows ではワイド文字に直して開く）
-// ------------------------------------------------------------------------------------------------
-static int Tag_ReadWholeFile(const char* Path, std::vector<unsigned char>* Out)
-{
-    if (Path == nullptr) return -1;
-
-    FILE* fp = nullptr;
-#ifdef _WIN32
-    const int count = MultiByteToWideChar(CP_UTF8, 0, Path, -1, nullptr, 0);
-    if (count <= 0) return -1;
-    std::wstring wide((size_t)count, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, Path, -1, &wide[0], count);
-    fp = _wfopen(wide.c_str(), L"rb");
-#else
-    fp = std::fopen(Path, "rb");
-#endif
-    if (fp == nullptr) return -1;
-
-    std::fseek(fp, 0, SEEK_END);
-    const long size = std::ftell(fp);
-    std::fseek(fp, 0, SEEK_SET);
-    if (size < 0)
-    {
-        std::fclose(fp);
-        return -1;
-    }
-
-    Out->resize((size_t)size);
-    if (size > 0 && std::fread(&(*Out)[0], 1, (size_t)size, fp) != (size_t)size)
-    {
-        std::fclose(fp);
-        return -1;
-    }
-    std::fclose(fp);
-    return 0;
-}
-
 // Ogg Vorbis として開く
 //   ファイルが読めなければ -1。読めたら 0（Ogg Vorbis でなければ、*ppVorbis は nullptr）
 //   Data は、stb_vorbis を閉じるまで生かしておく
 static int Tag_OpenOggVorbis(const char* FileName, std::vector<unsigned char>* Data, stb_vorbis** ppVorbis)
 {
     *ppVorbis = nullptr;
-    if (Tag_ReadWholeFile(FileName, Data) != 0) return -1;
+    if (File_ReadWholeFile(FileName, Data) != 0) return -1;
     if (Data->empty() || Data->size() > (size_t)INT_MAX) return 0;
 
     int error = 0;

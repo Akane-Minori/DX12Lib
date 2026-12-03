@@ -16,7 +16,7 @@
 // ------------------------------------------------------------------------------------------------
 
 // ファイルを丸ごと読む（パスは UTF-8。Windows ではワイド文字に直して開く）
-int Music_ReadWholeFile(const char* Path, std::vector<unsigned char>* Out)
+int File_ReadWholeFile(const char* Path, std::vector<unsigned char>* Out)
 {
     if (Path == nullptr) return -1;
 

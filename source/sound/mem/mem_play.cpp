@@ -1,3 +1,13 @@
+// Windows では、PlaySound は mmsystem.h のマクロで PlaySoundA（または PlaySoundW）に置き換わる。
+// 呼ぶ側（利用者）が windows.h を読んでいると、PlaySound が PlaySoundA になるので、
+// 定義する側も同じ状態にそろえる（sound.h より前に読む）。
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <mmsystem.h>
+#endif
+
 #include "../sound.h"
 #include "../sound_internal.h"
 #include "../../system/system.h"

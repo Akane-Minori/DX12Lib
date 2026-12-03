@@ -1,12 +1,13 @@
 // 文字列の入力ハンドル（本家 DxInputString.cpp のキー入力データ）。
 // 文字列は、本家の wchar_t（Windows）と同じく UTF-16 の単位で持つ。
 // 引数と戻り値の文字列の形式は SetUseCharCodeFormat で、文字の位置もその形式で数える。
-// 入力の編集は input_key_handle_edit.cpp。描画と IME の切り替えは、まだ無い。
+// 入力の編集は input_key_handle_edit.cpp。描画は、まだ無い。
 #include "input.h"
 #include "input_internal.h"
 #include "../../graphic/draw_setting/draw_setting.h"    // GetColor
 #include "../../system/charcode/charcode.h"
 #include "../../system/clock.h"
+#include "../../system/system.h"                // TRUE, FALSE
 #include "../../system/handle/handle_internal.h"        // ハンドル値の形
 
 #include <climits>
@@ -24,7 +25,15 @@ static InputKeyInputData g_KeyInput[KEYINPUT_MAX_NUM];
 static int g_KeyInputID = 0;                // 次のハンドルの照合 ID
 static InputKeyInputSetting g_Setting = { {}, {}, 0, 0, 0, 0, 0, -1 };
 // IME を使うか。本家は初期化で消さない（InitializeInputCharBuf が引き継ぐ）ので、g_Setting とは別に持つ
-static int g_IMEUseFlag = 0;
+static int g_IMEUseFlag = FALSE;
+// キー入力ハンドルがあるあいだ IME を使う、内部用の使用状態（本家 IMEUseFlag_System。初期化で消える）
+static int g_IMEUseFlagSystem = FALSE;
+
+// IME を使うかの状態を更新する（本家 RefreshIMEFlag）
+static void RefreshIMEFlag(void)
+{
+    Input_IME_Refresh(g_IMEUseFlag || g_IMEUseFlagSystem, FALSE);
+}
 
 // ハンドルのデータを得る（無効なら nullptr）
 static InputKeyInputData* GetKeyInput(int InputHandle)
@@ -333,6 +342,7 @@ void InputKeyInput_Reset(void)
     g_KeyInputID = 0;
 
     std::memset(&g_Setting, 0, sizeof(g_Setting));
+    g_IMEUseFlagSystem = FALSE;
     g_Setting.ActiveInputHandle = -1;
     g_Setting.CBrinkWait = KEYINPUT_CURSOR_BRINK_WAIT;
     g_Setting.CBrinkDrawFlag = 1;
@@ -401,6 +411,10 @@ int MakeKeyInput(size_t MaxStrLength, int CancelValidFlag, int SingleCharOnlyFla
     g_KeyInputID++;
     if (g_KeyInputID >= (HANDLEVALUE_CHECK_MASK >> HANDLEVALUE_CHECK_ADDRESS)) g_KeyInputID = 0;
 
+    // 半角文字のみではない場合は IME を有効にする
+    g_IMEUseFlagSystem = SingleCharOnlyFlag ? FALSE : TRUE;
+    RefreshIMEFlag();
+
     ClearInputCharBuf();
     return HandleValue_Make(KEYINPUT_HANDLETYPE, Index, Input->ID);
 }
@@ -412,6 +426,18 @@ int DeleteKeyInput(int InputHandle)
 
     FreeKeyInput(Input);
     if (g_Setting.ActiveInputHandle == InputHandle) g_Setting.ActiveInputHandle = -1;
+
+    // すべてのキー入力が無効になっていれば IME は無効にする
+    bool AllUnused = true;
+    for (const InputKeyInputData& Data : g_KeyInput)
+    {
+        if (Data.UseFlag) { AllUnused = false; break; }
+    }
+    if (AllUnused)
+    {
+        g_IMEUseFlagSystem = FALSE;
+        RefreshIMEFlag();
+    }
     return 0;
 }
 
@@ -444,6 +470,10 @@ int SetActiveKeyInput(int InputHandle)
     if (Input == nullptr)
     {
         g_Setting.ActiveInputHandle = -1;
+
+        // IME を無効にする
+        g_IMEUseFlagSystem = FALSE;
+        RefreshIMEFlag();
     }
     else
     {
@@ -451,6 +481,10 @@ int SetActiveKeyInput(int InputHandle)
         g_Setting.ActiveInputHandle = InputHandle;
         Input->EndFlag = 0;
         Input->CancellFlag = 0;
+
+        // 半角文字限定ではない場合は IME を有効にする
+        g_IMEUseFlagSystem = Input->SingleCharOnlyFlag ? FALSE : TRUE;
+        RefreshIMEFlag();
     }
     return 0;
 }
@@ -499,6 +533,35 @@ int GetKeyInputString(char* StrBuffer, int InputHandle)
     const std::vector<char> Src = ToUTF16LEBytes(Input->Buffer, UnitLength(Input->Buffer));
     ConvString(Src.data(), -1, DX_CHARCODEFORMAT_UTF16LE, StrBuffer, BUFFERBYTES_CANCEL, GetUseCharCodeFormat());
     return 0;
+}
+
+int SetKeyInputNumber(int Number, int InputHandle)
+{
+    InputKeyInputData* Input = GetKeyInput(InputHandle);
+    if (Input == nullptr) return -1;
+
+    const std::string Text = std::to_string(Number);
+    const std::vector<unsigned short> Units(Text.begin(), Text.end());
+    SetBuffer(Input, Units.data(), (int)Units.size());
+    return 0;
+}
+
+int GetKeyInputNumber(int InputHandle)
+{
+    const InputKeyInputData* Input = GetKeyInput(InputHandle);
+    if (Input == nullptr) return -1;
+
+    for (const unsigned short* P = Input->Buffer; *P != 0; P++)
+    {
+        if (*P == '.')
+        {
+            // 範囲外は、本家の _FTOL（x86 の変換）と同じく INT_MIN にする
+            const float Value = (float)ToDouble(Input->Buffer);
+            if (!(Value > -2147483904.0f && Value < 2147483648.0f)) return INT_MIN;
+            return (int)Value;
+        }
+    }
+    return ToInt(Input->Buffer);
 }
 
 int SetKeyInputNumberToFloat(float Number, int InputHandle)
@@ -645,6 +708,72 @@ int SetKeyInputStringColor2(int TargetColor, unsigned int Color)
     return 0;
 }
 
+// まとめて色を設定する（本家 NS_SetKeyInputStringColor）。下位 32 ビットを使う
+static void SetColorValue(int Target, unsigned long long Color)
+{
+    g_Setting.Color[Target] = (unsigned int)Color;
+    g_Setting.ColorEnable[Target] = TRUE;
+}
+
+int SetKeyInputStringColor(unsigned long long NmlStr, unsigned long long NmlCur, unsigned long long IMEStrBack, unsigned long long IMECur,
+                           unsigned long long IMELine, unsigned long long IMESelectStr, unsigned long long IMEModeStr, unsigned long long NmlStrE,
+                           unsigned long long IMESelectStrE, unsigned long long IMEModeStrE, unsigned long long IMESelectWinE,
+                           unsigned long long IMESelectWinF, unsigned long long SelectStrBackColor, unsigned long long SelectStrColor,
+                           unsigned long long SelectStrEdgeColor, unsigned long long IMEStr, unsigned long long IMEStrE)
+{
+    const unsigned long long NoChange = (unsigned long long)-1;
+
+    if (NmlStr != NoChange)
+    {
+        SetColorValue(DX_KEYINPSTRCOLOR_NORMAL_STR, NmlStr);
+        SetColorValue(DX_KEYINPSTRCOLOR_IME_CONV_WIN_STR, NmlStr);
+    }
+    if (NmlCur != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_NORMAL_CURSOR, NmlCur);
+    if (IMEStrBack != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_STR_BACK, IMEStrBack);
+    if (IMECur != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_CURSOR, IMECur);
+    if (IMELine != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_LINE, IMELine);
+    if (IMESelectStr != NoChange)
+    {
+        // 本家は、選択対象の「背景」と変換候補ウインドウの選択文字列に入れる
+        SetColorValue(DX_KEYINPSTRCOLOR_IME_SELECT_STR_BACK, IMESelectStr);
+        SetColorValue(DX_KEYINPSTRCOLOR_IME_CONV_WIN_SELECT_STR, IMESelectStr);
+    }
+    if (IMEModeStr != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_MODE_STR, IMEModeStr);
+    if (NmlStrE != NoChange)
+    {
+        SetColorValue(DX_KEYINPSTRCOLOR_NORMAL_STR_EDGE, NmlStrE);
+        SetColorValue(DX_KEYINPSTRCOLOR_IME_CONV_WIN_STR_EDGE, NmlStrE);
+    }
+    if (IMESelectStrE != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_CONV_WIN_SELECT_STR_EDGE, IMESelectStrE);
+    if (IMEModeStrE != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_MODE_STR_EDGE, IMEModeStrE);
+
+    if (IMESelectWinE != NoChange)
+    {
+        SetColorValue(DX_KEYINPSTRCOLOR_IME_CONV_WIN_EDGE, IMESelectWinE);
+    }
+    else if (IMEStrBack != NoChange)
+    {
+        g_Setting.Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_EDGE] = g_Setting.Color[DX_KEYINPSTRCOLOR_IME_STR_BACK];
+    }
+
+    // 次の 4 つは、指定が無いと既定の色になる
+    if (IMESelectWinF != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_CONV_WIN_BACK, IMESelectWinF);
+    else g_Setting.Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_BACK] = GetColor(0, 0, 0);
+
+    if (SelectStrBackColor != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_SELECT_STR_BACK, SelectStrBackColor);
+    else g_Setting.Color[DX_KEYINPSTRCOLOR_SELECT_STR_BACK] = GetColor(255, 255, 255);
+
+    if (SelectStrColor != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_SELECT_STR, SelectStrColor);
+    else g_Setting.Color[DX_KEYINPSTRCOLOR_SELECT_STR] = GetColor(0, 0, 0);
+
+    if (SelectStrEdgeColor != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_SELECT_STR_EDGE, SelectStrEdgeColor);
+    else g_Setting.Color[DX_KEYINPSTRCOLOR_SELECT_STR_EDGE] = GetColor(128, 128, 128);
+
+    if (IMEStr != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_STR, IMEStr);
+    if (IMEStrE != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_STR_EDGE, IMEStrE);   // 縁を使うようにもなる
+    return 0;
+}
+
 int ResetKeyInputStringColor2(int TargetColor)
 {
     // 本家の既定の色（DX_KEYINPSTRCOLOR_* の順。赤、緑、青）
@@ -672,10 +801,11 @@ int ResetKeyInputStringColor2(int TargetColor)
     return 0;
 }
 
-// IME を使うかどうかを設定する（覚えるだけ。OS の IME の切り替えはしない）
+// IME を使うかどうかを設定する
 int SetUseIMEFlag(int UseFlag)
 {
     g_IMEUseFlag = UseFlag;
+    RefreshIMEFlag();
     return 0;
 }
 

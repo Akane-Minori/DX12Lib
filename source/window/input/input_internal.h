@@ -129,6 +129,30 @@ InputKeyInputData* InputKeyInput_GetData(int InputHandle);
 void InputKeyInput_ResetCursorBrinkCount(void);
 void InputKeyInput_ClearActive(void);
 
+// IME の状態（OS ごとに実装する。Windows は input_string_win.cpp。Windows 以外は input_string.cpp が未使用として返す）
+struct InputIMEState
+{
+    const unsigned short* InputString;          // 入力中の文字列（UTF-16、終端 0）
+    int InputPoint;                             // カーソルの位置（文字単位）
+    const int* ClauseData;                      // 文節の位置
+    int ClauseNum;
+    const unsigned char* CharAttr;              // 文字の属性
+    int CharAttrNum;
+    int CandidateNum;                           // 変換候補の数
+    const unsigned short* const* CandidateStrings;
+    int CandidateSelection;
+};
+// IME を使うかの状態を OS に反映する（本家 RefreshIMEFlag）
+void Input_IME_Refresh(int NewUseFlag, int Always);
+// OS に設定している IME の使用状態（テスト用）
+int Input_IME_IsEnabled(void);
+// IME を使っていなければ nullptr
+const InputIMEState* Input_IME_GetState(void);
+// 入力モードの文字列（UTF-16、128 単位以内）。IME を使っていなければ -1
+int Input_IME_GetModeStr(unsigned short* Buffer);
+// 入力中の文字列を変える
+void Input_IME_SetCompositionString(const unsigned short* String);
+
 // 文字の受け口。OS ごとに実装する（Windows は input_string_win.cpp）
 void Input_AttachCharReceiver(void* GlfwWindow);
 void Input_DetachCharReceiver(void);

@@ -20,7 +20,7 @@ int MusicPF_Init()
 {
     if (IsDirectMusicMode() != 0)
     {
-        const int result = MusicDM_Init();
+        const int result = Dm_Init();
 
         // ローダーかパフォーマンスを作れなかったときは、MCI に切り替えて続ける（本家と同じ）
         if (result == -1) g_MidiSoundMode = DX_MIDIMODE_MCI;
@@ -35,32 +35,32 @@ int MusicPF_Init()
 int MusicPF_End()
 {
     Mci_End();
-    MusicDM_End();
+    Dm_End();
     return 0;
 }
 
 int MusicPF_Load(MusicHandleData* Data)
 {
-    if (IsDirectMusicMode() != 0) return MusicDM_Load(Data);
+    if (IsDirectMusicMode() != 0) return Dm_Load(Data);
     return Mci_Load(Data);
 }
 
 int MusicPF_Terminate(MusicHandleData* Data)
 {
     // DirectMusic のセグメントは、どの形式でも解放する（本家の TerminateMidiHandle_PF）
-    MusicDM_Terminate(Data);
+    Dm_Terminate(Data);
     return Mci_Terminate(Data);
 }
 
 int MusicPF_Play(MusicHandleData* Data, int PlayType)
 {
-    if (IsDirectMusicMode() != 0) return MusicDM_Play(Data, PlayType);
+    if (IsDirectMusicMode() != 0) return Dm_Play(Data, PlayType);
     return Mci_Play(Data, PlayType);
 }
 
 int MusicPF_Stop(MusicHandleData* Data)
 {
-    if (IsDirectMusicMode() != 0) return MusicDM_Stop(Data);
+    if (IsDirectMusicMode() != 0) return Dm_Stop(Data);
     return Mci_Stop(Data);
 }
 
@@ -73,25 +73,25 @@ int MusicPF_Check(MusicHandleData* Data)
 
 int MusicPF_Process(MusicHandleData* Data)
 {
-    if (IsDirectMusicMode() != 0) return MusicDM_Process(Data);
+    if (IsDirectMusicMode() != 0) return Dm_Process(Data);
     return Mci_Process(Data);
 }
 
 int MusicPF_GetMemPosition(MusicHandleData* Data)
 {
-    if (IsDirectMusicMode() != 0) return MusicDM_GetMemPosition(Data);
+    if (IsDirectMusicMode() != 0) return Dm_GetMemPosition(Data);
     return Mci_GetMemPosition(Data);
 }
 
 int MusicPF_SetVolume(int Volume)
 {
-    if (IsDirectMusicMode() != 0) return MusicDM_SetVolume(Volume);
+    if (IsDirectMusicMode() != 0) return Dm_SetVolume(Volume);
     return Mci_SetVolume(Volume);
 }
 
 int MusicPF_GetPosition()
 {
-    if (IsDirectMusicMode() != 0) return MusicDM_GetPosition();
+    if (IsDirectMusicMode() != 0) return Dm_GetPosition();
     return Mci_GetPosition();
 }
 

@@ -814,6 +814,41 @@ static void CheckKeyInputHandleNumber()
 
 	Check("key input number", "set invalid", SetKeyInputNumberToFloat(1.0f, -1), -1);
 	Check("key input number", "get invalid", (long long)GetKeyInputNumberToFloat(-1), -1);
+
+	// 整数版
+	Check("key input number", "int set", SetKeyInputNumber(12345, h), 0);
+	Check("key input number", "int set : string", KeyStringIs(h, "12345"), 1);
+	SetKeyInputNumber(-7, h);
+	Check("key input number", "int set : minus", KeyStringIs(h, "-7"), 1);
+	SetKeyInputNumber(0, h);
+	Check("key input number", "int set : 0", KeyStringIs(h, "0"), 1);
+	SetKeyInputNumber(123456, s);
+	Check("key input number", "int set : max length", KeyStringIs(s, "1234"), 1);
+	SetKeyInputNumber(-2147483647 - 1, h);
+	Check("key input number", "int set : INT_MIN", KeyStringIs(h, "-2147483648"), 1);
+
+	SetKeyInputString("3.9", h);
+	Check("key input number", "int get : 3.9", GetKeyInputNumber(h), 3);
+	SetKeyInputString("-3.9", h);
+	Check("key input number", "int get : -3.9", GetKeyInputNumber(h), -3);
+	SetKeyInputString("42abc", h);
+	Check("key input number", "int get : 42abc", GetKeyInputNumber(h), 42);
+	SetKeyInputString("  -17", h);
+	Check("key input number", "int get : space -17", GetKeyInputNumber(h), -17);
+	SetKeyInputString("1.5e2", h);
+	Check("key input number", "int get : 1.5e2", GetKeyInputNumber(h), 150);
+	SetKeyInputString("1e3", h);
+	Check("key input number", "int get : 1e3 (no dot)", GetKeyInputNumber(h), 1);
+	SetKeyInputString("abc", h);
+	Check("key input number", "int get : abc", GetKeyInputNumber(h), 0);
+	SetKeyInputString("99999999999", h);
+	Check("key input number", "int get : over int (no dot)", GetKeyInputNumber(h), 2147483647);
+	SetKeyInputString("99999999999.5", h);
+	Check("key input number", "int get : over int (dot)", (long long)GetKeyInputNumber(h), -2147483648LL);
+	SetKeyInputString("-99999999999.5", h);
+	Check("key input number", "int get : under int (dot)", (long long)GetKeyInputNumber(h), -2147483648LL);
+	Check("key input number", "int set invalid", SetKeyInputNumber(1, -1), -1);
+	Check("key input number", "int get invalid", GetKeyInputNumber(-1), -1);
 	InitKeyInput();
 }
 
@@ -851,6 +886,57 @@ static void CheckKeyInputHandleSetting()
 	SetKeyInputCursorBrinkFlag(FALSE);
 	SetKeyInputStringEndCharaMode(DX_KEYINPSTR_ENDCHARAMODE_OVERWRITE);
 
+	// まとめて色を設定する（本家 SetKeyInputStringColor）
+	const unsigned long long keep = (unsigned long long)-1;
+	ResetKeyInputStringColor2(DX_KEYINPSTRCOLOR_IME_STR_EDGE);
+	Check("key input color", "all : edge is disabled", setting->ColorEnable[DX_KEYINPSTRCOLOR_IME_STR_EDGE], 0);
+	Check("key input color", "all : return", SetKeyInputStringColor(0x111111, 0x222222, 0x333333, 0x444444, 0x555555, 0x666666, 0x777777, 0x888888,
+		0x999999, 0xaaaaaa, 0xbbbbbb, 0xcccccc, 0xdddddd, 0xeeeeee, 0x123456, 0x654321, 0xabcdef), 0);
+	Check("key input color", "NmlStr : normal str", setting->Color[DX_KEYINPSTRCOLOR_NORMAL_STR], 0x111111);
+	Check("key input color", "NmlStr : conv win str", setting->Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_STR], 0x111111);
+	Check("key input color", "NmlCur", setting->Color[DX_KEYINPSTRCOLOR_NORMAL_CURSOR], 0x222222);
+	Check("key input color", "IMEStrBack", setting->Color[DX_KEYINPSTRCOLOR_IME_STR_BACK], 0x333333);
+	Check("key input color", "IMECur", setting->Color[DX_KEYINPSTRCOLOR_IME_CURSOR], 0x444444);
+	Check("key input color", "IMELine", setting->Color[DX_KEYINPSTRCOLOR_IME_LINE], 0x555555);
+	Check("key input color", "IMESelectStr : select str back", setting->Color[DX_KEYINPSTRCOLOR_IME_SELECT_STR_BACK], 0x666666);
+	Check("key input color", "IMESelectStr : conv win select str", setting->Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_SELECT_STR], 0x666666);
+	Check("key input color", "IMESelectStr : select str is not changed", setting->Color[DX_KEYINPSTRCOLOR_IME_SELECT_STR] != 0x666666 ? 1 : 0, 1);
+	Check("key input color", "IMEModeStr", setting->Color[DX_KEYINPSTRCOLOR_IME_MODE_STR], 0x777777);
+	Check("key input color", "NmlStrE : normal str edge", setting->Color[DX_KEYINPSTRCOLOR_NORMAL_STR_EDGE], 0x888888);
+	Check("key input color", "NmlStrE : conv win str edge", setting->Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_STR_EDGE], 0x888888);
+	Check("key input color", "IMESelectStrE", setting->Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_SELECT_STR_EDGE], 0x999999);
+	Check("key input color", "IMEModeStrE", setting->Color[DX_KEYINPSTRCOLOR_IME_MODE_STR_EDGE], 0xaaaaaa);
+	Check("key input color", "IMESelectWinE", setting->Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_EDGE], 0xbbbbbb);
+	Check("key input color", "IMESelectWinF", setting->Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_BACK], 0xcccccc);
+	Check("key input color", "SelectStrBackColor", setting->Color[DX_KEYINPSTRCOLOR_SELECT_STR_BACK], 0xdddddd);
+	Check("key input color", "SelectStrColor", setting->Color[DX_KEYINPSTRCOLOR_SELECT_STR], 0xeeeeee);
+	Check("key input color", "SelectStrEdgeColor", setting->Color[DX_KEYINPSTRCOLOR_SELECT_STR_EDGE], 0x123456);
+	Check("key input color", "IMEStr", setting->Color[DX_KEYINPSTRCOLOR_IME_STR], 0x654321);
+	Check("key input color", "IMEStrE", setting->Color[DX_KEYINPSTRCOLOR_IME_STR_EDGE], 0xabcdef);
+	Check("key input color", "IMEStrE : edge is enabled", setting->ColorEnable[DX_KEYINPSTRCOLOR_IME_STR_EDGE], 1);
+
+	// すべて -1：変えないものは変わらず、4 つは既定の色に戻る
+	Check("key input color", "keep : return", SetKeyInputStringColor(keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep), 0);
+	Check("key input color", "keep : normal str", setting->Color[DX_KEYINPSTRCOLOR_NORMAL_STR], 0x111111);
+	Check("key input color", "keep : ime line", setting->Color[DX_KEYINPSTRCOLOR_IME_LINE], 0x555555);
+	Check("key input color", "keep : conv win edge", setting->Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_EDGE], 0xbbbbbb);
+	Check("key input color", "keep : ime str", setting->Color[DX_KEYINPSTRCOLOR_IME_STR], 0x654321);
+	Check("key input color", "keep : conv win back is black", setting->Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_BACK], 0x000000);
+	Check("key input color", "keep : select str back is white", setting->Color[DX_KEYINPSTRCOLOR_SELECT_STR_BACK], 0xffffff);
+	Check("key input color", "keep : select str is black", setting->Color[DX_KEYINPSTRCOLOR_SELECT_STR], 0x000000);
+	Check("key input color", "keep : select str edge is gray", setting->Color[DX_KEYINPSTRCOLOR_SELECT_STR_EDGE], 0x808080);
+
+	// IMESelectWinE が -1 で IMEStrBack が指定されると、変換候補ウインドウの縁も同じ色になる
+	SetKeyInputStringColor(keep, keep, 0x777777, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep);
+	Check("key input color", "ime str back", setting->Color[DX_KEYINPSTRCOLOR_IME_STR_BACK], 0x777777);
+	Check("key input color", "conv win edge follows ime str back", setting->Color[DX_KEYINPSTRCOLOR_IME_CONV_WIN_EDGE], 0x777777);
+
+	// 下位 32 ビットを使う。32 ビットの全ビットが 1 でも「変えない」ではない
+	SetKeyInputStringColor(0x1234500000abcdefULL, 0xffffffffULL, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep, keep);
+	Check("key input color", "upper 32 bits are ignored", setting->Color[DX_KEYINPSTRCOLOR_NORMAL_STR], 0xabcdef);
+	Check("key input color", "0xffffffff is a color", setting->Color[DX_KEYINPSTRCOLOR_NORMAL_CURSOR], 0xffffffff);
+	for (int colorIndex = 0; colorIndex < DX_KEYINPSTRCOLOR_NUM; colorIndex++) ResetKeyInputStringColor2(colorIndex);
+
 	// 日本語入力の設定（本家は値を覚えるだけ。IME の使用は既定 FALSE）
 	Check("ime setting", "use flag : default", GetUseIMEFlag(), 0);
 	Check("ime setting", "use flag : set", SetUseIMEFlag(5), 0);
@@ -867,6 +953,42 @@ static void CheckKeyInputHandleSetting()
 	Check("ime setting", "sync : value", setting->IMEInputStringMaxLengthIMESync, 1);
 	Check("ime setting", "sync : reset", SetInputStringMaxLengthIMESync(FALSE), 0);
 	Check("ime setting", "sync : value after reset", setting->IMEInputStringMaxLengthIMESync, 0);
+
+	// IME の使用状態（本家 RefreshIMEFlag。キー入力ハンドルがあるあいだも使う）
+	Check("ime enable", "use flag : on", SetUseIMEFlag(TRUE), 0);
+	Check("ime enable", "use flag : enabled", Input_IME_IsEnabled(), 1);
+	Check("ime enable", "use flag : off", SetUseIMEFlag(FALSE), 0);
+	const int imeMulti = MakeKeyInput(4, FALSE, FALSE, FALSE);
+	Check("ime enable", "make : normal handle enables", Input_IME_IsEnabled(), 1);
+	const int imeSingle = MakeKeyInput(4, FALSE, TRUE, FALSE);
+	Check("ime enable", "make : single char handle disables", Input_IME_IsEnabled(), 0);
+	Check("ime enable", "active : normal handle", SetActiveKeyInput(imeMulti), 0);
+	Check("ime enable", "active : normal handle enables", Input_IME_IsEnabled(), 1);
+	Check("ime enable", "active : single char handle", SetActiveKeyInput(imeSingle), 0);
+	Check("ime enable", "active : single char handle disables", Input_IME_IsEnabled(), 0);
+	SetActiveKeyInput(imeMulti);
+	Check("ime enable", "active : normal again", Input_IME_IsEnabled(), 1);
+	Check("ime enable", "active : none", SetActiveKeyInput(-1), 0);
+	Check("ime enable", "active : none disables", Input_IME_IsEnabled(), 0);
+	Check("ime enable", "use flag keeps enabled", SetUseIMEFlag(TRUE), 0);
+	Check("ime enable", "use flag keeps enabled : value", Input_IME_IsEnabled(), 1);
+	Check("ime enable", "active : none keeps use flag", SetActiveKeyInput(-1), 0);
+	Check("ime enable", "active : none keeps use flag : value", Input_IME_IsEnabled(), 1);
+	SetUseIMEFlag(FALSE);
+	DeleteKeyInput(imeMulti);
+	DeleteKeyInput(imeSingle);
+
+	// 入力中ではないときの日本語入力の関数
+	const IMEINPUTDATA* imeData = GetIMEInputData();
+	Check("ime input", "data : not composing", imeData == nullptr ? 1 : 0, 1);
+	char imeMode[16] = "x";
+	Check("ime input", "mode str : ime is off", GetIMEInputModeStr(imeMode), -1);
+	Check("ime input", "mode str : buffer is kept", imeMode[0], 'x');
+	Check("ime input", "mode str : NULL", GetIMEInputModeStr(nullptr), -1);
+	Check("ime input", "set string : not composing", SetIMEInputString("abc"), 0);
+	Check("ime input", "set string with len : not composing", SetIMEInputStringWithStrLen("abc", 2), 0);
+	Check("ime input", "set string : NULL", SetIMEInputString(nullptr), -1);
+	Check("ime input", "set string with len : NULL", SetIMEInputStringWithStrLen(nullptr, 2), -1);
 
 	const int h = MakeKeyInput(8, TRUE, FALSE, FALSE);
 	Check("key input setting", "draw area", SetKeyInputDrawArea(1, 2, 30, 40, h), 0);

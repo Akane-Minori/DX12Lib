@@ -416,6 +416,8 @@ int ProcessActKeyInput(void);                                   // アクティ�
 int SetKeyInputString(const char* String, int InputHandle);
 int SetKeyInputStringWithStrLen(const char* String, size_t StringLength, int InputHandle);
 int GetKeyInputString(char* StrBuffer, int InputHandle);
+int SetKeyInputNumber(int Number, int InputHandle);             // 10 進の文字列にする
+int GetKeyInputNumber(int InputHandle);                         // '.' があれば小数として読み、切り捨てる
 int SetKeyInputNumberToFloat(float Number, int InputHandle);    // 小数点以下 6 桁の文字列にする
 float GetKeyInputNumberToFloat(int InputHandle);
 
@@ -432,6 +434,12 @@ int SetKeyInputCursorBrinkTime(int Time);
 int SetKeyInputCursorBrinkFlag(int Flag);
 int SetKeyInputStringEndCharaMode(int EndCharaMode);            // DX_KEYINPSTR_ENDCHARAMODE_*
 int SetKeyInputStringColor2(int TargetColor, unsigned int Color);   // DX_KEYINPSTRCOLOR_*
+// まとめて設定する。-1 の引数は変えない（ただし IMESelectWinF、SelectStrBackColor、SelectStrColor、SelectStrEdgeColor は -1 だと既定値に戻る）。下位 32 ビットを使う
+int SetKeyInputStringColor(unsigned long long NmlStr, unsigned long long NmlCur, unsigned long long IMEStrBack, unsigned long long IMECur,
+                           unsigned long long IMELine, unsigned long long IMESelectStr, unsigned long long IMEModeStr, unsigned long long NmlStrE,
+                           unsigned long long IMESelectStrE, unsigned long long IMEModeStrE, unsigned long long IMESelectWinE,
+                           unsigned long long IMESelectWinF, unsigned long long SelectStrBackColor, unsigned long long SelectStrColor,
+                           unsigned long long SelectStrEdgeColor, unsigned long long IMEStr, unsigned long long IMEStrE);
 int ResetKeyInputStringColor2(int TargetColor);
 
 // 日本語入力（input_key_handle.cpp）
@@ -439,6 +447,30 @@ int SetUseIMEFlag(int UseFlag);                                 // IME を使う
 int GetUseIMEFlag(void);
 int SetInputStringMaxLengthIMESync(int Flag);                   // IME の最大文字数を MakeKeyInput に合わせるか
 int SetIMEInputStringMaxLength(int Length);                     // IME で一度に入力できる最大文字数（0 は制限なし）
+int GetIMEInputModeStr(char* GetBuffer);                        // IME の入力モードの文字列（IME を使っていなければ -1）
+int SetIMEInputString(const char* String);                      // IME で入力中の文字列を変える（入力中でなければ何もしない）
+int SetIMEInputStringWithStrLen(const char* String, size_t StringLength);
+
+// IME で入力中の文字列の情報（文字列と位置は SetUseCharCodeFormat の形式。位置はバイト単位）
+struct IMEINPUTCLAUSEDATA
+{
+    int Position;                       // 何バイト目から
+    int Length;                         // 何バイトか
+};
+struct IMEINPUTDATA
+{
+    const char* InputString;            // 入力中の文字列
+    int CursorPosition;                 // カーソルの位置（バイト単位）
+    const IMEINPUTCLAUSEDATA* ClauseData;   // 文節の情報
+    int ClauseNum;                      // 文節の数
+    int SelectClause;                   // 選択中の文節（-1 はどの文節にも属さない）
+    int CandidateNum;                   // 変換候補の数（0 は変換中ではない）
+    const char** CandidateList;         // 変換候補の文字列
+    int SelectCandidate;                // 選択中の変換候補
+    int ConvertFlag;                    // 文字変換中か
+};
+// 入力中でなければ nullptr。次に呼ぶまで有効
+const IMEINPUTDATA* GetIMEInputData(void);
 
 
 

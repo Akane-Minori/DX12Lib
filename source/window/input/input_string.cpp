@@ -8,9 +8,12 @@
 
 #include <chrono>
 #include <cstring>
+#include <string>
 #include <thread>
+#include <vector>
 
 #define CHARBUFFER_SIZE     (1024)          // 文字コードバッファ容量
+#define IME_ATTR_INPUT      (0)             // 文字の属性：入力中（本家 ATTR_INPUT）
 
 static unsigned short g_CharBuffer[CHARBUFFER_SIZE + 1];
 static int g_StPoint = 0;                   // 次に取り出す位置
@@ -237,5 +240,183 @@ int GetCtrlCodeCmp(char Char)
         if (Code == Char) return 1;
     }
     return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 日本語入力（IME の状態は OS ごとの受け口が持つ。Windows は input_string_win.cpp）
+// ------------------------------------------------------------------------------------------------
+#ifndef _WIN32
+void Input_IME_Refresh(int, int) {}
+int Input_IME_IsEnabled(void) { return 0; }
+const InputIMEState* Input_IME_GetState(void) { return nullptr; }
+int Input_IME_GetModeStr(unsigned short*) { return -1; }
+void Input_IME_SetCompositionString(const unsigned short*) {}
+#endif
+
+// UTF-16 の先頭から Point 単位のあいだにある文字数（本家 GetStringPoint2_WCHAR_T）
+static int CountCharsInUnits(const unsigned short* String, int Point)
+{
+    int i = 0;
+    int p = 0;
+    while (i < Point)
+    {
+        if (String[i] == 0) break;
+        if (String[i] >= 0xD800 && String[i] <= 0xDBFF && String[i + 1] != 0) i += 2;
+        else i++;
+        p++;
+    }
+    return p;
+}
+
+// UTF-16 の先頭から Units 単位（負なら終端まで）を、SetUseCharCodeFormat の形式の文字列にする。
+// 戻り値は終端のバイトも含む
+static std::string ConvFromUTF16(const unsigned short* String, int Units)
+{
+    int Length = 0;
+    while (String[Length] != 0 && (Units < 0 || Length < Units)) Length++;
+
+    std::vector<char> Src((size_t)Length * 2 + 2, 0);
+    for (int i = 0; i < Length; i++)
+    {
+        Src[(size_t)i * 2] = (char)(String[i] & 0xff);
+        Src[(size_t)i * 2 + 1] = (char)(String[i] >> 8);
+    }
+
+    const int Format = GetUseCharCodeFormat();
+    const int Size = ConvString(Src.data(), -1, DX_CHARCODEFORMAT_UTF16LE, nullptr, BUFFERBYTES_CANCEL, Format);
+    if (Size <= 0) return std::string();
+
+    std::vector<char> Dest((size_t)Size + 4, 0);
+    ConvString(Src.data(), -1, DX_CHARCODEFORMAT_UTF16LE, Dest.data(), Dest.size(), Format);
+    return std::string(Dest.data(), (size_t)Size);
+}
+
+// 変換した文字列の、終端までのバイト数（本家の strlen。UTF-16 や UTF-32 の形式では位置がずれる）
+static int ByteLengthOf(const std::string& Converted)
+{
+    return (int)std::strlen(Converted.c_str());
+}
+
+int GetIMEInputModeStr(char* GetBuffer)
+{
+    if (GetBuffer == nullptr) return -1;
+
+    unsigned short Mode[129] = {};
+    if (Input_IME_GetModeStr(Mode) == -1) return -1;
+
+    const std::string Converted = ConvFromUTF16(Mode, -1);
+    std::memcpy(GetBuffer, Converted.data(), Converted.size());
+    return 0;
+}
+
+const IMEINPUTDATA* GetIMEInputData(void)
+{
+    static IMEINPUTDATA Data;
+    static std::string InputString;
+    static std::vector<IMEINPUTCLAUSEDATA> Clauses;
+    static std::vector<std::string> CandidateStrings;
+    static std::vector<const char*> CandidatePointers;
+
+    // IME を使っていない、または入力中ではないときは何も返さない
+    const InputIMEState* State = Input_IME_GetState();
+    if (State == nullptr || State->InputString[0] == 0) return nullptr;
+
+    std::memset(&Data, 0, sizeof(Data));
+
+    // 文字列とカーソルの位置
+    InputString = ConvFromUTF16(State->InputString, -1);
+    Data.InputString = InputString.c_str();
+    const int CharPositionW = CountCharsInUnits(State->InputString, State->InputPoint);
+    Data.CursorPosition = ByteLengthOf(ConvFromUTF16(State->InputString, CharPositionW));
+
+    // 文節の情報
+    Clauses.clear();
+    Data.SelectClause = -1;
+    if (State->ClauseNum > 1)
+    {
+        Data.ClauseNum = State->ClauseNum - 1;
+        Clauses.resize((size_t)Data.ClauseNum);
+        for (int i = 0; i < Data.ClauseNum; i++)
+        {
+            const int CharPosition0 = CountCharsInUnits(State->InputString, State->ClauseData[i]);
+            const int CharPosition1 = CountCharsInUnits(State->InputString, State->ClauseData[i + 1]);
+            const int BytePosition0 = ByteLengthOf(ConvFromUTF16(State->InputString, CharPosition0));
+            const int BytePosition1 = ByteLengthOf(ConvFromUTF16(State->InputString, CharPosition1));
+            Clauses[(size_t)i].Position = BytePosition0;
+            Clauses[(size_t)i].Length = BytePosition1 - BytePosition0;
+            if (CharPosition0 == CharPositionW) Data.SelectClause = i;
+        }
+        Data.ClauseData = Clauses.data();
+    }
+    else
+    {
+        Data.ClauseNum = 0;
+        Data.ClauseData = nullptr;
+    }
+
+    // 変換候補の情報
+    CandidateStrings.clear();
+    CandidatePointers.clear();
+    if (State->CandidateNum > 0)
+    {
+        for (int i = 0; i < State->CandidateNum; i++) CandidateStrings.push_back(ConvFromUTF16(State->CandidateStrings[i], -1));
+        for (int i = 0; i < State->CandidateNum; i++) CandidatePointers.push_back(CandidateStrings[(size_t)i].c_str());
+        Data.CandidateList = CandidatePointers.data();
+        Data.CandidateNum = State->CandidateNum;
+        Data.SelectCandidate = State->CandidateSelection;
+    }
+    else
+    {
+        Data.CandidateList = nullptr;
+        Data.CandidateNum = 0;
+        Data.SelectCandidate = 0;
+    }
+
+    // 文字変換中かどうか（入力中の文字が 1 つも無ければ変換中）
+    if (State->CharAttrNum == 0)
+    {
+        Data.ConvertFlag = FALSE;
+    }
+    else
+    {
+        int i = 0;
+        while (i < State->CharAttrNum && State->CharAttr[i] != IME_ATTR_INPUT) i++;
+        Data.ConvertFlag = i == State->CharAttrNum ? TRUE : FALSE;
+    }
+    return &Data;
+}
+
+static int SetIMEInputStringCommon(const char* String, int SrcLength)
+{
+    if (String == nullptr) return -1;
+
+    const int Format = GetUseCharCodeFormat();
+    const int Size = ConvString(String, SrcLength, Format, nullptr, BUFFERBYTES_CANCEL, DX_CHARCODEFORMAT_UTF16LE);
+    if (Size < 2) return -1;
+
+    std::vector<char> Bytes((size_t)Size + 2, 0);
+    ConvString(String, SrcLength, Format, Bytes.data(), Bytes.size(), DX_CHARCODEFORMAT_UTF16LE);
+    std::vector<unsigned short> Units((size_t)Size / 2 + 1, 0);
+    for (size_t i = 0; i < (size_t)Size / 2; i++)
+    {
+        Units[i] = (unsigned short)((unsigned char)Bytes[i * 2] | ((unsigned char)Bytes[i * 2 + 1] << 8));
+    }
+
+    // 入力中でなければ何もしない
+    const InputIMEState* State = Input_IME_GetState();
+    if (State == nullptr || State->InputString[0] == 0) return 0;
+
+    Input_IME_SetCompositionString(Units.data());
+    return 0;
+}
+
+int SetIMEInputString(const char* String)
+{
+    return SetIMEInputStringCommon(String, -1);
+}
+
+int SetIMEInputStringWithStrLen(const char* String, size_t StringLength)
+{
+    return SetIMEInputStringCommon(String, (int)StringLength);
 }
 

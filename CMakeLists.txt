@@ -116,6 +116,7 @@ add_library(DX12Library STATIC
     "source/graphic/draw_setting/draw_setting.cpp"
     "source/graphic/screen/screen.cpp"
     "source/graphic/screen/screen_base.cpp"
+    "source/graphic/mask/mask.cpp"
     
     "source/sound/sound.cpp"
     "source/sound/mem/mem_handle.cpp"

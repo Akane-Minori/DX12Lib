@@ -16,7 +16,7 @@ int Sound_End();
 int Sound_ProcessPlayFinishDelete();    // 再生が終わった「自動削除」のハンドルを削除する（ProcessMessage から呼ぶ）
 
 // ------------------------------------------------------------------------------------------------
-// サウンドハンドル（sound.cpp と sound_3d.cpp で共有する）
+// サウンドハンドル（mem / stream / 3d の各 cpp で共有する）
 //   1つのハンドルが BufferNum 個の ma_sound を持つ（同じファイルを重ねて鳴らすため）。
 //   同じファイルのデータは miniaudio のリソースマネージャが共有するので、メモリは増えない。
 // ------------------------------------------------------------------------------------------------
@@ -25,7 +25,7 @@ const int MAX_BUFFER_NUM = 10;          // 本家の MAX_SOUNDBUFFER_NUM
 const int DX_DSBVOLUME_MIN = -10000;    // 本家と同じ
 const int MAX_CHANNEL_NUM = 8;          // 本家の SOUNDBUFFER_MAX_CHANNEL_NUM
 
-struct SoundStream;                 // ストリーム再生用のデータ（sound.cpp で定義）
+struct SoundStream;                 // ストリーム再生用のデータ（stream/stream.cpp で定義）
 
 struct SoundHandleData
 {
@@ -63,7 +63,7 @@ struct SoundHandleData
     long long LoopStartSamplePosition;
     int BufferFrequency[MAX_BUFFER_NUM];    // バッファごとに、最後に設定した周波数（0 は元の周波数。本家の SOUNDBUFFER::Frequency）
 
-    // ---- 3D サウンド（sound_3d.cpp）----
+    // ---- 3D サウンド（3d/3d.cpp）----
     //   位置・半径・速度は、Set3DSoundOneMetre で割った値（メートル単位）で持つ（本家と同じ）。
     int Is3DSound;                  // 3D サウンドか
     VECTOR Base3DPosition;          // 既定は (0, 0, 0)
@@ -84,7 +84,7 @@ struct SoundHandleData
     SOUND3D_REVERB_PARAM ReverbParam;
 };
 
-// ---- sound.cpp が提供する ----
+// ---- mem/mem_handle.cpp と mem/mem_param.cpp が提供する ----
 HandleTable* Sound_GetTable();
 int Sound_IsInitialized();
 SoundHandleData* Sound_Check(int SoundHandle);                      // 有効なサウンドハンドルならデータ、無効なら NULL
@@ -92,30 +92,30 @@ int Sound_IsBufferPlaying(SoundHandleData* Data, int Index);
 void Sound_SetBufferVolumePan(SoundHandleData* Data, int Index, int Volume, int Pan);   // 音量とパンを覚えて、反映する
 void Sound_RefreshBufferVolume(SoundHandleData* Data, int Index);                       // 覚えている音量とパンを、3D の計算結果も入れて反映し直す
 
-// ---- sound.cpp が、sound_param.cpp / sound_position.cpp / sound_stream.cpp にも提供する ----
+// ---- g_EngineInitialized は sound.cpp が、それ以外は mem/mem_param.cpp が提供する（mem/mem_position.cpp、stream/stream.cpp も使う）----
 extern int g_EngineInitialized;
 int Sound_GetOriginalFrequency(SoundHandleData* data);
 void Sound_SetBufferChannelVolume(SoundHandleData* Data, int Index, int Channel, int Volume);
 void Sound_SetBufferPan(SoundHandleData* Data, int Index, int Pan);
 void Sound_SetBufferFrequency(SoundHandleData* data, int Index, int Frequency);
 
-// ---- sound_position.cpp が、sound_stream.cpp にも提供する ----
+// ---- mem/mem_position.cpp が提供する（stream/stream.cpp も使う）----
 long long Sound_GetTotalSample(SoundHandleData* data);
 int Sound_GetBlockAlign(SoundHandleData* data);
 int Sound_GetSamplesPerSec(SoundHandleData* data);
 long long Sound_MilliSecToSample(int SamplesPerSec, long long MilliSec);
 long long Sound_SampleToMilliSec(int SamplesPerSec, long long Sample);
 
-// ---- sound_stream.cpp が提供する ----
+// ---- stream/stream.cpp が提供する ----
 void Stream_Destroy(SoundStream* s);
 
-// ---- sound.cpp が、sound_music.cpp にも提供する ----
+// ---- mem/mem_load.cpp が、music/music.cpp にも提供する ----
 int LoadSoundMemBase_UseGParam(const char* FileName, int BufferNum, int UnionHandle, int ASyncLoadFlag, int ASyncThread);
 
 // ------------------------------------------------------------------------------------------------
-// ミュージックハンドル（MIDI。sound_music.cpp）
+// ミュージックハンドル（MIDI。music/music.cpp）
 //   本家の MIDIHANDLEDATA / MIDISYSTEMDATA と同じ構成。環境ごとの処理（MusicPF_...）は
-//   Windows が sound_midi_win.cpp（MCI と、演奏形態の呼び分け）と sound_midi_dm.cpp（DirectMusic）、それ以外が sound_midi_tsf.cpp（TinySoundFont）
+//   Windows が music/music_midi_win.cpp（演奏形態の呼び分け）と music/music_midi_mci.cpp（MCI）と music/music_midi_dm.cpp（DirectMusic）、それ以外が music/music_midi_tsf.cpp（TinySoundFont）
 // ------------------------------------------------------------------------------------------------
 const int MAX_MUSIC_NUM = 256;          // 本家の MAX_MUSIC_NUM
 
@@ -148,7 +148,7 @@ int Music_Init();                   // Sound_Init から呼ぶ
 int Music_End();                    // Sound_End から、エンジンを消す前に呼ぶ
 int Music_Process();                // Sound_ProcessPlayFinishDelete から呼ぶ（ProcessMusicMem）
 
-// ---- 環境ごとの処理（sound_midi_win.cpp / sound_midi_tsf.cpp が提供する。本家の ..._PF）----
+// ---- 環境ごとの処理（music/music_midi_win.cpp / music/music_midi_tsf.cpp が提供する。本家の ..._PF）----
 int MusicPF_Init();
 int MusicPF_End();
 int MusicPF_Load(MusicHandleData* Data);                // 読み込みの環境依存処理
@@ -161,24 +161,24 @@ int MusicPF_GetMemPosition(MusicHandleData* Data);
 int MusicPF_SetVolume(int Volume);
 int MusicPF_GetPosition();
 
-// ---- DirectMusic による演奏（sound_midi_dm.cpp が提供する。Windows のみ。sound_midi_win.cpp が、演奏形態を見て呼び分ける）----
+// ---- DirectMusic による演奏（music/music_midi_dm.cpp が提供する。Windows のみ。music/music_midi_win.cpp が、演奏形態を見て呼び分ける）----
 #ifdef _WIN32
-int MusicDM_Init();                                     // 0:成功  -1:MCI に切り替えて続ける失敗  -2:全体の初期化失敗にする失敗
-int MusicDM_End();
-int MusicDM_Load(MusicHandleData* Data);
-int MusicDM_Terminate(MusicHandleData* Data);
-int MusicDM_Play(MusicHandleData* Data, int PlayType);
-int MusicDM_Stop(MusicHandleData* Data);
-int MusicDM_Process(MusicHandleData* Data);
-int MusicDM_GetMemPosition(MusicHandleData* Data);
-int MusicDM_SetVolume(int Volume);
-int MusicDM_GetPosition();
+int Dm_Init();                                     // 0:成功  -1:MCI に切り替えて続ける失敗  -2:全体の初期化失敗にする失敗
+int Dm_End();
+int Dm_Load(MusicHandleData* Data);
+int Dm_Terminate(MusicHandleData* Data);
+int Dm_Play(MusicHandleData* Data, int PlayType);
+int Dm_Stop(MusicHandleData* Data);
+int Dm_Process(MusicHandleData* Data);
+int Dm_GetMemPosition(MusicHandleData* Data);
+int Dm_SetVolume(int Volume);
+int Dm_GetPosition();
 #endif
 
-// ---- sound_beep.cpp が提供する ----
+// ---- beep/beep.cpp が提供する ----
 void Beep_End();                                                    // ビープ音の後始末（Sound_End から、エンジンを消す前に呼ぶ）
 
-// ---- sound_3d.cpp が提供する ----
+// ---- 3d/3d.cpp が提供する ----
 int Sound3D_Init();
 int Sound3D_End();
 int Sound3D_GetCreateFlag();                                        // SetCreate3DSoundFlag の値
@@ -212,7 +212,7 @@ int MusicHandle_Initialize(HandleInfo* Info);
 int MusicHandle_Terminate(HandleInfo* Info);
 
 // ---- file/file.cpp が提供する ----
-int Music_ReadWholeFile(const char* Path, std::vector<unsigned char>* Out);     // ファイルを丸ごと読む（パスは UTF-8）
+int File_ReadWholeFile(const char* Path, std::vector<unsigned char>* Out);     // ファイルを丸ごと読む（パスは UTF-8）
 
 // ---- music/music_midi_mci.cpp が提供する（Windows のみ。music/music_midi_win.cpp が、演奏形態を見て呼び分ける）----
 #ifdef _WIN32

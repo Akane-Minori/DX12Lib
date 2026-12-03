@@ -346,7 +346,7 @@ static std::string Dm_ToUtf8(const wchar_t* Str)
 //          -1 : ローダーかパフォーマンスを作れなかった（本家は、MCI に切り替えて初期化を続ける）
 //          -2 : それ以外の失敗（本家は、サウンドシステム全体の初期化失敗にする）
 //   失敗のときは、確保したものを、すべて解放する
-int MusicDM_Init()
+int Dm_Init()
 {
     if (g_DmPerformance != nullptr) return 0;
 
@@ -362,7 +362,7 @@ int MusicDM_Init()
         g_DmLoader = nullptr;
         LogFileAdd("DirectMusicLoader8 オブジェクトの作成に失敗しました\n");
         LogFileAdd("前バージョンでの初期化処理に移ります\n");
-        MusicDM_End();
+        Dm_End();
         return -1;
     }
 
@@ -372,7 +372,7 @@ int MusicDM_Init()
         g_DmPerformance = nullptr;
         LogFileAdd("DirectMusicPerformance オブジェクトの作成に失敗しました\n");
         LogFileAdd("前バージョンでの初期化処理に移ります\n");
-        MusicDM_End();      // ローダーも解放する
+        Dm_End();      // ローダーも解放する
         return -1;
     }
 
@@ -384,7 +384,7 @@ int MusicDM_Init()
         if (FAILED(CoCreateInstance(kClsidDirectMusic, nullptr, CLSCTX_INPROC_SERVER, kIidDirectMusic, (void**)&dmusic)))
         {
             LogFileAdd("DirectMusic オブジェクトの取得に失敗しました\n");
-            MusicDM_End();
+            Dm_End();
             return -2;
         }
 
@@ -392,7 +392,7 @@ int MusicDM_Init()
         {
             dmusic->Release();
             LogFileAdd("DirectMusic8 オブジェクトの取得に失敗しました\n");
-            MusicDM_End();
+            Dm_End();
             return -2;
         }
 
@@ -441,7 +441,7 @@ int MusicDM_Init()
         if (hr != S_OK)
         {
             LogFileAdd("DirectMusicPerformanceオブジェクトの初期化に失敗しました\n");
-            MusicDM_End();
+            Dm_End();
             return -2;
         }
     }
@@ -453,7 +453,7 @@ int MusicDM_Init()
 }
 
 // DirectMusic の後始末（初期化していなくても呼べる）
-int MusicDM_End()
+int Dm_End()
 {
     // すべてのサウンドの再生を止める
     if (g_DmPerformance != nullptr)
@@ -480,7 +480,7 @@ int MusicDM_End()
 }
 
 // 読み込み：メモリ上のデータから DirectMusicSegment8 を作る
-int MusicDM_Load(MusicHandleData* Data)
+int Dm_Load(MusicHandleData* Data)
 {
     if (g_DmLoader == nullptr || g_DmPerformance == nullptr) return -1;
 
@@ -509,7 +509,7 @@ int MusicDM_Load(MusicHandleData* Data)
 }
 
 // ハンドルの後始末：セグメントの解放
-int MusicDM_Terminate(MusicHandleData* Data)
+int Dm_Terminate(MusicHandleData* Data)
 {
     D_IDirectMusicSegment8* segment = (D_IDirectMusicSegment8*)Data->DirectMusicSegment;
     if (segment == nullptr) return 0;
@@ -525,7 +525,7 @@ int MusicDM_Terminate(MusicHandleData* Data)
 }
 
 // 演奏開始
-int MusicDM_Play(MusicHandleData* Data, int PlayType)
+int Dm_Play(MusicHandleData* Data, int PlayType)
 {
     D_IDirectMusicSegment8* segment = (D_IDirectMusicSegment8*)Data->DirectMusicSegment;
     if (segment == nullptr || g_DmPerformance == nullptr) return -1;
@@ -555,7 +555,7 @@ int MusicDM_Play(MusicHandleData* Data, int PlayType)
 }
 
 // 演奏停止
-int MusicDM_Stop(MusicHandleData* Data)
+int Dm_Stop(MusicHandleData* Data)
 {
     if (g_DmPerformance == nullptr) return 0;
     g_DmPerformance->StopEx((D_IDirectMusicSegment8*)Data->DirectMusicSegment, 0, 0);
@@ -563,7 +563,7 @@ int MusicDM_Stop(MusicHandleData* Data)
 }
 
 // 周期的処理：演奏中かを調べて、ハンドルの演奏中フラグに反映する
-int MusicDM_Process(MusicHandleData* Data)
+int Dm_Process(MusicHandleData* Data)
 {
     if (g_DmPerformance == nullptr) return 0;
 
@@ -582,7 +582,7 @@ int MusicDM_Process(MusicHandleData* Data)
 }
 
 // 現在の再生位置（ミリ秒）。セグメントの状態が取れなければ -1
-static int Dm_GetPosition(int StartTime)
+static int Dm_CalcPosition(int StartTime)
 {
     if (g_DmPerformance == nullptr) return -1;
 
@@ -601,19 +601,19 @@ static int Dm_GetPosition(int StartTime)
 }
 
 // ハンドルの現在の再生位置（ハンドルの演奏開始時間からの経過）
-int MusicDM_GetMemPosition(MusicHandleData* Data)
+int Dm_GetMemPosition(MusicHandleData* Data)
 {
-    return Dm_GetPosition(Data->StartTime);
+    return Dm_CalcPosition(Data->StartTime);
 }
 
 // 現在の再生位置（本家は、g_Midi.StartTime を引く。DirectMusic では、これに値を入れる処理がないので 0 のまま）
-int MusicDM_GetPosition()
+int Dm_GetPosition()
 {
-    return Dm_GetPosition(g_Midi.StartTime);
+    return Dm_CalcPosition(g_Midi.StartTime);
 }
 
 // 再生音量のセット（マスター音量）
-int MusicDM_SetVolume(int Volume)
+int Dm_SetVolume(int Volume)
 {
     if (g_DmPerformance == nullptr) return 0;
 

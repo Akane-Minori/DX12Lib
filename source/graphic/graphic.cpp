@@ -3,6 +3,7 @@
 #include "image/image_internal.h"
 #include "filter/filter_internal.h"
 #include "text/text_internal.h"
+#include "mask/mask_internal.h"
 #include "screen/screen_internal.h"
 #include "draw_setting/draw_setting_internal.h"
 
@@ -265,6 +266,7 @@ int DirectX_Init()
 	if (GraphicImage_Init() != 0) return -1;
 	if (GraphicFilter_Init() != 0) return -1;
 	if (GraphicText_Init() != 0) return -1;
+	if (GraphicMask_Init() != 0) return -1;
 
 	return 0;
 }
@@ -272,6 +274,7 @@ int DirectX_Init()
 
 void DirectX_End()
 {
+	GraphicMask_End();
 	GraphicText_End();
 	GraphicFilter_End();
 	GraphicImage_End();
@@ -463,6 +466,7 @@ void FlushCurrentBatch()
 
 	g_BatchKind = BatchKind::None;
 }
+
 
 
 
