@@ -50,6 +50,15 @@ int SleepThread(int WaitTime);
 // データの CRC32 のハッシュ値を計算する（一般的な CRC-32。SrcData が NULL のときは 0）
 unsigned int HashCRC32(const void* SrcData, size_t SrcDataSize);
 
+// 矩形のクリッピング( 本家 RectClipping。Rect を ClippuRect の中に収める。Rect か ClippuRect が NULL のときは -1 )
+int RectClipping(RECT* Rect, const RECT* ClippuRect);
+
+// 矩形の left が right より値が大きい場合などの誤りを補正する( 本家 RectAdjust。Rect が NULL のときは -1 )
+int RectAdjust(RECT* Rect);
+
+// 矩形の幅と高さを求める( 本家 GetRectSize。Width、Height が NULL のときはその値を書かない。Rect が NULL のときは -1 )
+int GetRectSize(const RECT* Rect, int* Width, int* Height);
+
 // 描画先画面の切り替え
 
 int GetUseASyncLoadFlag(void);

@@ -15,6 +15,9 @@ static int g_BoundDepthFormat = 0; // 今束ねているZバッファの形式�
 
 // 実際に描画先として設定されている画面( ClearDrawScreen で更新。SetDrawScreen だけでは変わらない )
 static int g_BoundTargetHandle = DX_SCREEN_BACK;
+// マスク用：実際の描画先の RTV の差し替え( Screen_SetTargetOverride )
+static bool g_HasTargetOverride = false;
+static D3D12_CPU_DESCRIPTOR_HANDLE g_TargetOverrideRtv = {};
 
 // コマンドリストが記録中(Reset済み・Close前)かどうか
 bool g_CmdListOpen = false;
@@ -545,6 +548,12 @@ void Screen_EndCommands(bool WasOpen)
 // 実際の描画先の RTV を取得する( 画像として使われたあとなら、描画先の状態へ戻す )。取得できなければ false
 static bool GetBoundTargetRtv(D3D12_CPU_DESCRIPTOR_HANDLE* pRtv)
 {
+	if (g_HasTargetOverride)
+	{
+		*pRtv = g_TargetOverrideRtv;
+		return true;
+	}
+
 	if (g_BoundTargetHandle == DX_SCREEN_BACK)
 	{
 		if (g_BackBufferState != D3D12_RESOURCE_STATE_RENDER_TARGET) return false; // まだ描画先になっていない
@@ -557,6 +566,39 @@ static bool GetBoundTargetRtv(D3D12_CPU_DESCRIPTOR_HANDLE* pRtv)
 	if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->Texture) return false;
 	GraphicImage_TransitionScreenToRenderTarget(g_BoundTargetHandle); // 画像として使われたあとなら、描画先の状態へ戻す
 	*pRtv = pHandle->ScreenRtvHandle;
+	return true;
+}
+
+void Screen_SetTargetOverride(const D3D12_CPU_DESCRIPTOR_HANDLE* pRtv)
+{
+	g_HasTargetOverride = (pRtv != nullptr);
+	if (pRtv != nullptr) g_TargetOverrideRtv = *pRtv;
+}
+
+// マスク用：実際の描画先の情報
+bool Screen_GetBoundTargetInfo(ScreenBoundTargetInfo* pInfo)
+{
+	if (!g_CmdListOpen) return false;
+
+	if (g_BoundTargetHandle == DX_SCREEN_BACK)
+	{
+		if (g_BackBufferState != D3D12_RESOURCE_STATE_RENDER_TARGET) return false; // まだ描画先になっていない
+		pInfo->pResource = g_pColorBuffer[g_FrameIndex].Get();
+		pInfo->Rtv = g_pHeapRTV->GetCPUDescriptorHandleForHeapStart();
+		pInfo->Rtv.ptr += g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) * g_FrameIndex;
+	}
+	else
+	{
+		GraphicHandleData* pHandle = GraphicImage_Find(g_BoundTargetHandle);
+		if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->Texture) return false;
+		if (pHandle->MsTexture) return false; // マルチサンプルの画面は、まだ対応しない
+		GraphicImage_TransitionScreenToRenderTarget(g_BoundTargetHandle); // 画像として使われたあとなら、描画先の状態へ戻す
+		pInfo->pResource = pHandle->Texture.Get();
+		pInfo->Rtv = pHandle->ScreenRtvHandle;
+	}
+	pInfo->Format = g_CurrentTargetFormat;
+	pInfo->Width = g_CurrentTargetWidth;
+	pInfo->Height = g_CurrentTargetHeight;
 	return true;
 }
 

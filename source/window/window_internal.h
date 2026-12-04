@@ -10,3 +10,9 @@ int Window_Init();
 void Window_End();
 // ウィンドウのイベントを処理する(ProcessMessage から呼ぶ)。閉じる要求が出ていたら -1、出ていなければ 0
 int Window_ProcessEvents();
+
+// ウインドウ関係の設定を読む( テスト用 )
+// SetUseDisplayIndex で設定したディスプレイの番号( 設定していなければ -1 )
+int Window_GetUseDisplayIndex(void);
+// SetChangeScreenModeGraphicsSystemResetFlag の設定( TRUE:リセットする )
+int Window_GetChangeScreenModeResetFlag(void);

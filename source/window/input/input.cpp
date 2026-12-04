@@ -46,7 +46,8 @@ void Input_SetBackend(const InputBackend* Backend)
     g_HasBackend = 1;
 }
 
-void Input_Reset(void)
+// マウスの履歴とホイールの移動量を空にする（表示フラグは触らない）
+static void ClearMouseHistory(void)
 {
     g_MouseLogNum = 0;
     std::memset(g_MouseLog, 0, sizeof(g_MouseLog));
@@ -56,7 +57,26 @@ void Input_Reset(void)
     std::memset(g_MouseDownLog, 0, sizeof(g_MouseDownLog));
     g_WheelZ = 0;
     g_WheelHZ = 0;
+}
+
+void Input_Reset(void)
+{
+    ClearMouseHistory();
     g_MouseDispFlag = 1;
+}
+
+// 本家は、終了処理のあとに初期化処理を行い、入力の状態をゼロに戻す。
+// 残すもの：デッドゾーンの既定値、パッドとキーの割り当て、マウスの表示（本家ではウインドウ側のデータ）
+// 触らないもの：キー入力ハンドル、IME、文字バッファ（本家でも別のデータ）
+int ReSetupInputSystem(void)
+{
+    ClearMouseHistory();
+
+    // パッドの一覧と状態を作り直す（個別のデッドゾーンは既定値に戻る）。
+    // 読み取り口が無いときは失敗するが、本家も、パッドが 0 台のときは初期化に成功する
+    ReSetupJoypad();
+
+    return 0;
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input/input.h"
+#include "../system/types.h"     // RECT
 #include <stddef.h>                 // size_t
 
 
@@ -47,6 +48,19 @@ int SetFullScreenResolutionMode(int ResolutionMode);
 int SetFullScreenScalingMode(int ScalingMode, int FitScaling = 0);
 // 画面のフルスクリーンアンチエイリアスモードを設定する( DX12Lib_Init の前でのみ有効。今は、値を保存するだけ )
 int SetFullSceneAntiAliasingMode(int Samples, int Quality);
+
+// フルスクリーン解像度モードを取得する( UseResolutionMode は実際に使うモード。今はフルスクリーンが無いので ResolutionMode と同じ。要らない項目は NULL )
+int GetFullScreenResolutionMode(int* ResolutionMode, int* UseResolutionMode);
+// フルスクリーン解像度モードを取得する( GetFullScreenResolutionMode の UseResolutionMode で取れる値 )
+int GetUseFullScreenResolutionMode(void);
+// フルスクリーンモードで使っているディスプレイモードを取得する( ウインドウモードでは全て -1。今は常にウインドウモード )
+DISPLAYMODEDATA GetFullScreenUseDisplayMode(void);
+// 画面モード変更時にグラフィックスシステムの設定やハンドルをリセットするかを設定する( TRUE:する  FALSE:しない。今は、値を保存するだけ )
+int SetChangeScreenModeGraphicsSystemResetFlag(int Flag);
+// 通常使用しない( 本家も何もしない )
+int SetWindowDrawRect(const RECT* DrawRect);
+// ウインドウを表示するディスプレイを設定する( 負の値は、カーソルがあるディスプレイ。範囲外は -1。今は、値を保存するだけ )
+int SetUseDisplayIndex(int Index);
 
 // ------------------------------------------------------------------------------------------------
 // クリップボード（文字列の形式は SetUseCharCodeFormat。DX12Lib_Init の前は使えない）

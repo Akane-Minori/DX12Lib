@@ -90,6 +90,8 @@ void DirectX_End();
 // 溜まっている描画をすべて実際にコマンドリストへ発行する
 // ( ScreenFlipの先頭や、描画先を切り替える前などに呼ぶ )
 void FlushCurrentBatch();
+// 同じ。ただし、マスクが有効でも、マスクを使わずに出す( mask_draw.cpp が、描画先を差し替えて出すときに使う )
+void Graphic_FlushBatchNoMask();
 
 // 1フレーム分の頂点バッファの使用量を戻す( ScreenFlip の最後、GPUの完了を待ったあとに呼ぶ )
 void Graphic_ResetFrameBuffers();

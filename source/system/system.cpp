@@ -602,3 +602,61 @@ int SetNotInputFlag(int Flag)
 	return 0;
 }
 
+// 矩形のクリッピング( 本家 RectClipping と同じ式 )
+int RectClipping(RECT* Rect, const RECT* ClippuRect)
+{
+	if (Rect == NULL || ClippuRect == NULL)
+	{
+		return -1;
+	}
+
+	if( Rect->left   > Rect->right        ) Rect->right  = Rect->left ;
+	else if( Rect->right  < Rect->left         ) Rect->left   = Rect->right ;
+
+	if( Rect->top    > Rect->bottom       ) Rect->bottom = Rect->top ;
+	else if( Rect->bottom < Rect->top          ) Rect->top    = Rect->bottom ;
+
+	if( Rect->bottom > ClippuRect->bottom ) Rect->bottom = ClippuRect->bottom ;
+	else if( Rect->bottom < ClippuRect->top    ) Rect->bottom = ClippuRect->top ;
+
+	if( Rect->top    > ClippuRect->bottom ) Rect->top    = ClippuRect->bottom ;
+	else if( Rect->top    < ClippuRect->top    ) Rect->top    = ClippuRect->top ;
+
+	if( Rect->right  > ClippuRect->right  ) Rect->right  = ClippuRect->right ;
+	else if( Rect->right  < ClippuRect->left   ) Rect->right  = ClippuRect->left ;
+
+	if( Rect->left   > ClippuRect->right  ) Rect->left   = ClippuRect->right ;
+	else if( Rect->left   < ClippuRect->left   ) Rect->left   = ClippuRect->left ;
+
+	return 0;
+}
+
+// 矩形の left が right より値が大きい場合などの誤りを補正する( 本家 RectAdjust )
+int RectAdjust(RECT* Rect)
+{
+	int Temp;
+
+	if (Rect == NULL)
+	{
+		return -1;
+	}
+
+	if (Rect->left > Rect->right ) { Temp = Rect->left; Rect->left = Rect->right;  Rect->right  = Temp; }
+	if (Rect->top  > Rect->bottom) { Temp = Rect->top;  Rect->top  = Rect->bottom; Rect->bottom = Temp; }
+
+	return 0;
+}
+
+// 矩形の幅と高さを求める( 本家 GetRectSize )
+int GetRectSize(const RECT* Rect, int* Width, int* Height)
+{
+	if (Rect == NULL)
+	{
+		return -1;
+	}
+
+	if (Width  != NULL) *Width  = Rect->right  - Rect->left;
+	if (Height != NULL) *Height = Rect->bottom - Rect->top;
+
+	return 0;
+}

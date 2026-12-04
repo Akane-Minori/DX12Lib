@@ -20,6 +20,9 @@ GLFWwindow* g_pWindow;
 
 // フルスクリーン関係の設定値( フルスクリーン対応時に使う。今は保存するだけ )
 static int g_FullScreenResolutionMode = DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW;
+static int g_ChangeScreenModeResetFlag = TRUE;               // 画面モード変更時にリセットするか( 本家の初期値はリセットする )
+static int g_ValidUseDisplayIndex = FALSE;                  // g_UseDisplayIndex が有効か
+static int g_UseDisplayIndex = 0;                           // SetUseDisplayIndex で設定したディスプレイの番号
 static int g_FullScreenScalingMode = DX_FSSCALINGMODE_BILINEAR;
 static int g_FullScreenFitScaling = FALSE;
 static int g_FSAASamples = 0;
@@ -343,6 +346,94 @@ int SetFullScreenResolutionMode(int ResolutionMode)
 
     g_FullScreenResolutionMode = ResolutionMode;
     return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// フルスクリーン解像度モードを取得する( 本家は、実際に使うモードをフルスクリーンへの切り替えで決める。今はフルスクリーンが無いので設定値と同じ )
+// ------------------------------------------------------------------------------------------------
+int GetFullScreenResolutionMode(int* ResolutionMode, int* UseResolutionMode)
+{
+    if (ResolutionMode != nullptr) *ResolutionMode = g_FullScreenResolutionMode;
+    if (UseResolutionMode != nullptr) *UseResolutionMode = g_FullScreenResolutionMode;
+    return 0;
+}
+
+int GetUseFullScreenResolutionMode(void)
+{
+    return g_FullScreenResolutionMode;
+}
+
+// ------------------------------------------------------------------------------------------------
+// フルスクリーンモードで使っているディスプレイモード( 本家は、ウインドウモードならエラー値。今は常にウインドウモード )
+// ------------------------------------------------------------------------------------------------
+DISPLAYMODEDATA GetFullScreenUseDisplayMode(void)
+{
+    const DISPLAYMODEDATA ErrorResult = { -1, -1, -1, -1 };
+    return ErrorResult;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画面モード変更時にグラフィックスシステムをリセットするかの設定( 今は、値を保存するだけ )
+// ------------------------------------------------------------------------------------------------
+int SetChangeScreenModeGraphicsSystemResetFlag(int Flag)
+{
+    g_ChangeScreenModeResetFlag = Flag ? TRUE : FALSE;
+    return 0;
+}
+
+int Window_GetChangeScreenModeResetFlag(void)
+{
+    return g_ChangeScreenModeResetFlag;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 通常使用しない( 本家も何もしない )
+// ------------------------------------------------------------------------------------------------
+int SetWindowDrawRect(const RECT* /* DrawRect */)
+{
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// ウインドウを表示するディスプレイを設定する( 今は、値を保存するだけ )
+// ------------------------------------------------------------------------------------------------
+int SetUseDisplayIndex(int Index)
+{
+    SetupDisplayInfo();
+
+    // 負の値は、カーソルがあるディスプレイにする( 本家は Windows 以外では 0 )
+    if (Index < 0)
+    {
+#ifdef _WIN32
+        POINT MousePos;
+        GetCursorPos(&MousePos);
+
+        int i;
+        for (i = 0; i < (int)g_Displays.size(); i++)
+        {
+            const RECT& Rect = g_Displays[i].DesktopRect;
+            if (Rect.left <= MousePos.x && MousePos.x < Rect.right &&
+                Rect.top <= MousePos.y && MousePos.y < Rect.bottom)
+            {
+                break;
+            }
+        }
+        if (i != (int)g_Displays.size()) Index = i;
+#else
+        Index = 0;
+#endif
+    }
+
+    if (Index < 0 || Index >= (int)g_Displays.size()) return -1;
+
+    g_ValidUseDisplayIndex = TRUE;
+    g_UseDisplayIndex = Index;
+    return 0;
+}
+
+int Window_GetUseDisplayIndex(void)
+{
+    return g_ValidUseDisplayIndex ? g_UseDisplayIndex : -1;
 }
 
 // ------------------------------------------------------------------------------------------------

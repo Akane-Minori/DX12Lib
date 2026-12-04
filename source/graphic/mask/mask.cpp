@@ -1,6 +1,7 @@
-// マスク( 段階 1：マスクデータとマスク画面のバッファ。描画への効果は、まだ無い。読み込みは、非同期にも対応 )
+// マスク( マスクデータとマスク画面のバッファ。描画への効果は mask_draw.cpp。読み込みは、非同期にも対応 )
 #include "mask.h"
 #include "mask_internal.h"
+#include "../graphic_internal.h"
 #include "../draw_setting/draw_setting_internal.h"
 #include "../screen/screen.h"
 #include "../../system/system.h"
@@ -42,6 +43,9 @@ struct MaskState
 	int CreateMaskFlag;                         // マスク画面が作られているか
 	int MaskUseFlag;                            // マスクを使うか
 	int MaskValidFlag;                          // MaskUseFlag && CreateMaskFlag
+	int MaskReverseEffectFlag;                  // 反転効果( 0 でない：マスク値が 255 の画素だけ描く )
+	RECT DirtyRect;                            // マスク画像( GPU 側 )へ、まだ転送していない範囲
+	int HasDirty;
 };
 static MaskState g_Mask = {};
 
@@ -105,6 +109,7 @@ void GraphicMask_End()
 	InitMask();
 	g_Mask.InitializeFlag = FALSE;
 	HandleTable_Terminate(Mask_GetTable());
+	GraphicMaskDraw_End();
 }
 
 // 確認用：マスク画面のバッファを読む
@@ -114,6 +119,66 @@ const unsigned char* GraphicMask_GetBuffer(int* Pitch, int* SizeX, int* SizeY)
 	if (SizeX) *SizeX = g_Mask.MaskBufferSizeX;
 	if (SizeY) *SizeY = g_Mask.MaskBufferSizeY;
 	return g_Mask.MaskBuffer;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 描画への効果( mask_draw.cpp )が読む状態
+// ------------------------------------------------------------------------------------------------
+bool GraphicMask_IsValid()
+{
+	return g_Mask.InitializeFlag != FALSE && g_Mask.MaskValidFlag != FALSE && g_Mask.MaskBuffer != nullptr;
+}
+
+bool GraphicMask_GetDrawInfo(GraphicMaskDrawInfo* pInfo)
+{
+	if (!GraphicMask_IsValid()) return false;
+	pInfo->Buffer = g_Mask.MaskBuffer;
+	pInfo->Pitch = g_Mask.MaskBufferPitch;
+	pInfo->SizeX = g_Mask.MaskBufferSizeX;
+	pInfo->SizeY = g_Mask.MaskBufferSizeY;
+	pInfo->Reverse = g_Mask.MaskReverseEffectFlag;
+	return true;
+}
+
+bool GraphicMask_TakeDirtyRect(RECT* pRect)
+{
+	if (!g_Mask.HasDirty) return false;
+	*pRect = g_Mask.DirtyRect;
+	g_Mask.HasDirty = FALSE;
+	return true;
+}
+
+// マスク画面のバッファの、指定の範囲が変わったことを覚える( バッファの内側に収める )
+static void Mask_MarkDirty(int Left, int Top, int Right, int Bottom)
+{
+	Left = (std::max)(Left, 0);
+	Top = (std::max)(Top, 0);
+	Right = (std::min)(Right, g_Mask.MaskBufferSizeX);
+	Bottom = (std::min)(Bottom, g_Mask.MaskBufferSizeY);
+	if (Left >= Right || Top >= Bottom) return;
+
+	if (!g_Mask.HasDirty)
+	{
+		g_Mask.DirtyRect = { Left, Top, Right, Bottom };
+		g_Mask.HasDirty = TRUE;
+		return;
+	}
+	g_Mask.DirtyRect.left = (std::min)((int)g_Mask.DirtyRect.left, Left);
+	g_Mask.DirtyRect.top = (std::min)((int)g_Mask.DirtyRect.top, Top);
+	g_Mask.DirtyRect.right = (std::max)((int)g_Mask.DirtyRect.right, Right);
+	g_Mask.DirtyRect.bottom = (std::max)((int)g_Mask.DirtyRect.bottom, Bottom);
+}
+
+void GraphicMask_MarkAllDirty()
+{
+	g_Mask.HasDirty = FALSE;
+	Mask_MarkDirty(0, 0, g_Mask.MaskBufferSizeX, g_Mask.MaskBufferSizeY);
+}
+
+// マスクの状態や中身を変える前に呼ぶ( 溜まっている描画を、今のマスクで出し切る。本家が、描画のたびに今のマスクで合成するのと同じ )
+static void Mask_BeforeChange()
+{
+	FlushCurrentBatch();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -178,6 +243,7 @@ static void Mask_DrawToDirectData(int DrawX, int DrawY, unsigned char* DestBuf, 
 				if (src[i] != transColor) dest[i] = src[i];
 		}
 	}
+	Mask_MarkDirty(rect.left, rect.top, rect.right, rect.bottom);
 }
 
 // マスク画面のバッファを作る。既にあれば、大きいほうに合わせて作り直し、中身を残す
@@ -208,6 +274,7 @@ static int Mask_CreateScreenBuffer(int Width, int Height)
 	g_Mask.MaskBufferPitch = pitch;
 	g_Mask.MaskBufferSizeX = Width;
 	g_Mask.MaskBufferSizeY = Height;
+	GraphicMask_MarkAllDirty();
 	return 0;
 }
 
@@ -218,6 +285,7 @@ int CreateMaskScreen(void)
 {
 	if (g_Mask.InitializeFlag == FALSE) return -1;
 
+	Mask_BeforeChange();
 	int sizeX = 0, sizeY = 0;
 	GetScreenState(&sizeX, &sizeY, nullptr);
 	if (Mask_CreateScreenBuffer(sizeX, sizeY) < 0) return -1;
@@ -234,6 +302,7 @@ int DeleteMaskScreen(void)
 {
 	if (g_Mask.InitializeFlag == FALSE) return -1;
 
+	Mask_BeforeChange();
 	if (g_Mask.MaskUseFlag) SetUseMaskScreenFlag(FALSE);
 
 	if (g_Mask.MaskBuffer != nullptr)
@@ -241,6 +310,7 @@ int DeleteMaskScreen(void)
 		std::free(g_Mask.MaskBuffer);
 		g_Mask.MaskBuffer = nullptr;
 	}
+	g_Mask.HasDirty = FALSE;
 
 	g_Mask.CreateMaskFlag = FALSE;
 	g_Mask.MaskValidFlag = g_Mask.MaskUseFlag && g_Mask.CreateMaskFlag;
@@ -252,6 +322,7 @@ int SetUseMaskScreenFlag(int ValidFlag)
 	if (g_Mask.InitializeFlag == FALSE) return -1;
 	if (g_Mask.MaskBuffer == nullptr) return -1;
 
+	Mask_BeforeChange();
 	g_Mask.MaskUseFlag = ValidFlag;
 	g_Mask.MaskValidFlag = g_Mask.MaskUseFlag && g_Mask.CreateMaskFlag;
 	return 0;
@@ -265,8 +336,12 @@ int FillMaskScreen(int Flag)
 	// 描画先の高さの分だけ塗る( 本家と同じ。バッファより高い描画先のときは、バッファの外まで書く )
 	int w = 0, h = 0;
 	if (GetDrawScreenSize(&w, &h) != 0) return -1;
+	Mask_BeforeChange();
 	if (h > 0)
+	{
 		std::memset(g_Mask.MaskBuffer, Flag ? 0xff : 0, (size_t)g_Mask.MaskBufferPitch * (size_t)h);
+		Mask_MarkDirty(0, 0, g_Mask.MaskBufferSizeX, h);
+	}
 	return 0;
 }
 
@@ -564,6 +639,7 @@ int DrawMask(int x, int y, int MaskHandle, int TransMode)
 	RECT rect = { x, y, x + mask->MaskWidth, y + mask->MaskHeight };
 	if (!Mask_ClipRect(&rect)) return 0;
 
+	Mask_BeforeChange();
 	const int count = rect.right - rect.left;
 	for (int py = rect.top; py < rect.bottom; py++)
 	{
@@ -584,6 +660,7 @@ int DrawMask(int x, int y, int MaskHandle, int TransMode)
 			break;
 		}
 	}
+	Mask_MarkDirty(rect.left, rect.top, rect.right, rect.bottom);
 	return 0;
 }
 
@@ -599,6 +676,7 @@ int DrawFillMask(int x1, int y1, int x2, int y2, int MaskHandle)
 	RECT rect = { x1, y1, x2, y2 };
 	if (!Mask_ClipRect(&rect)) return 0;
 
+	Mask_BeforeChange();
 	// タイルの起点は、( x1, y1 )。描画エリアで切り取られても、並びはずれない
 	for (int py = rect.top; py < rect.bottom; py++)
 	{
@@ -607,6 +685,7 @@ int DrawFillMask(int x1, int y1, int x2, int y2, int MaskHandle)
 		for (int px = rect.left; px < rect.right; px++)
 			dest[px] = srcRow[(px - x1) % mask->MaskWidth];
 	}
+	Mask_MarkDirty(rect.left, rect.top, rect.right, rect.bottom);
 	return 0;
 }
 
@@ -616,6 +695,7 @@ int DrawMaskToDirectData(int x, int y, int Width, int Height, const void* MaskDa
 	if (g_Mask.MaskBuffer == nullptr) return 0;
 	if (MaskData == nullptr) return 0;
 
+	Mask_BeforeChange();
 	Mask_DrawToDirectData(x, y, g_Mask.MaskBuffer, g_Mask.MaskBufferPitch,
 		Width, Height, (const unsigned char*)MaskData, TransMode);
 	return 0;

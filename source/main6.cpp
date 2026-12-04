@@ -6,6 +6,7 @@
 #include "dx12lib.h"
 #include "system/system_internal.h"     // g_MainWindowHandle
 #include "window/input/input_internal.h"  // 偽のパッドに差し替える
+#include "window/window_internal.h" // Window_GetUseDisplayIndex など
 #include "system/ini.h"
 #include <climits>
 #include <cstdio>
@@ -1773,6 +1774,69 @@ static void CheckJoypad()
 }
 
 // ------------------------------------------------------------------------------------------------
+// ReSetupInputSystem( 本家は、状態をゼロに戻して、設定は残す )
+// ------------------------------------------------------------------------------------------------
+static void CheckReSetupInput()
+{
+	InputJoypadBackend realBackend;
+	const int hasReal = Input_GetJoypadBackend(&realBackend);
+
+	std::memset(g_Fake, 0, sizeof(g_Fake));
+	ConnectFake(0, FAKE_DS4_GUID, 14);
+	const InputJoypadBackend fake = { FakeIsPresent, FakeGetGUID, FakeGetAxes, FakeGetButtons, FakeGetHats, FakeGetTimeMs };
+	Input_SetJoypadBackend(&fake);
+
+	// 残すもの：既定のデッドゾーン、キーの割り当て
+	const double prevDefaultDeadZone = GetJoypadDefaultDeadZoneAll();
+	SetJoypadDefaultDeadZoneAll(0.2);
+	SetJoypadInputToKeyInput(DX_INPUT_PAD1, 1 << 20, KEY_INPUT_Z);
+
+	// 戻すもの：ホイール、マウスのログ、パッドの一覧、個別のデッドゾーン
+	GetMouseWheelRotVolF(TRUE);
+	GetMouseHWheelRotVolF(TRUE);
+	ClearMouseLog();
+	SendWheel(WM_MOUSEWHEEL, 240);
+	SendWheel(WM_MOUSEHWHEEL, 120);
+	SendInputMessage(WM_LBUTTONDOWN, MK_LBUTTON, 0);
+	SendInputMessage(WM_LBUTTONUP, 0, 0);
+	Check("re setup input", "before : wheel", GetMouseWheelRotVol(FALSE), 2);
+	Check("re setup input", "before : horizontal wheel", GetMouseHWheelRotVol(FALSE), 1);
+	Check("re setup input", "before : mouse log", GetMouseInputLog(nullptr, nullptr, nullptr, FALSE), 0);
+	Check("re setup input", "before : pad num", GetJoypadNum(), 1);
+	SetJoypadDeadZone(DX_INPUT_PAD1, 0.6);
+	Check("re setup input", "before : PAD1 dead zone x1000000", Micro(GetJoypadDeadZone(DX_INPUT_PAD1)), 600000);
+
+	ConnectFake(1, FAKE_XINPUT_GUID, 10);		// 調べ直しの通知は出さない
+	Check("re setup input", "new pad is not found yet", GetJoypadNum(), 1);
+
+	Check("re setup input", "return", ReSetupInputSystem(), 0);
+
+	Check("re setup input", "wheel is cleared", GetMouseWheelRotVol(FALSE), 0);
+	Check("re setup input", "horizontal wheel is cleared", GetMouseHWheelRotVol(FALSE), 0);
+	Check("re setup input", "mouse log is cleared", GetMouseInputLog(nullptr, nullptr, nullptr, FALSE), -1);
+	Check("re setup input", "pad num is updated", GetJoypadNum(), 2);
+	Check("re setup input", "XInput pad comes first", CheckJoypadXInput(DX_INPUT_PAD1), 1);
+	Check("re setup input", "PAD1 dead zone returns to default", Micro(GetJoypadDeadZone(DX_INPUT_PAD1)), 200000);
+	Check("re setup input", "default dead zone is kept", Micro(GetJoypadDefaultDeadZoneAll()), 200000);
+
+	SendKey('Z', KEY_INPUT_Z, true);
+	Check("re setup input", "key map is kept", ReadFakeInput(DX_INPUT_KEY_PAD1) & (1 << 20), 1 << 20);
+	SendKey('Z', KEY_INPUT_Z, false);
+
+	// 後始末：戻す前に、割り当てと既定値を元に戻す
+	SetJoypadInputToKeyInput(DX_INPUT_PAD1, 1 << 20, -1);
+	SetJoypadDefaultDeadZoneAll(prevDefaultDeadZone);
+	std::memset(g_Fake, 0, sizeof(g_Fake));
+	Input_SetJoypadBackend(hasReal ? &realBackend : nullptr);
+
+	// 読み取り口が無いときも、戻り値は 0
+	Input_SetJoypadBackend(nullptr);
+	Check("re setup input", "no joypad backend : return", ReSetupInputSystem(), 0);
+	Check("re setup input", "no joypad backend : pad num", GetJoypadNum(), 0);
+	Input_SetJoypadBackend(hasReal ? &realBackend : nullptr);
+}
+
+// ------------------------------------------------------------------------------------------------
 // 入力ハンドルの編集( ProcessActKeyInput。期待値は本家の式 )。クリップボードの中身は書き換わる
 // ------------------------------------------------------------------------------------------------
 static void TypeText(const char* text)
@@ -2355,6 +2419,196 @@ static void CheckIni()
 }
 
 
+// 矩形関数の確認用
+#define RECT_TEST_UNTOUCHED 12345   // 書き込まれていないことを見分ける値
+
+// 矩形の 4 つの値を確かめる
+static void CheckRectValue(const char* name, const RECT& r, int left, int top, int right, int bottom)
+{
+	Check("rect", name, r.left == left && r.top == top && r.right == right && r.bottom == bottom ? 1 : 0, 1);
+	Check("rect", name, r.left, left);
+	Check("rect", name, r.top, top);
+	Check("rect", name, r.right, right);
+	Check("rect", name, r.bottom, bottom);
+}
+
+// 1 つの矩形をクリッピングして、戻り値と結果を確かめる
+static void CheckRectClipOne(const char* name, RECT r, const RECT& clip, int left, int top, int right, int bottom)
+{
+	const int result = RectClipping(&r, &clip);
+	Check("rect", name, result, 0);
+	CheckRectValue(name, r, left, top, right, bottom);
+}
+
+static void CheckRectClipping()
+{
+	const RECT clip = { 0, 0, 100, 100 };
+	const RECT clip2 = { 20, 30, 80, 90 };
+
+	CheckRectClipOne("clip inside", RECT{ 10, 20, 50, 60 }, clip, 10, 20, 50, 60);
+	CheckRectClipOne("clip overflow", RECT{ -10, -20, 150, 200 }, clip, 0, 0, 100, 100);
+	CheckRectClipOne("clip reversed", RECT{ 50, 60, 10, 20 }, clip, 50, 60, 50, 60);
+	CheckRectClipOne("clip outside bottom right", RECT{ 150, 160, 200, 210 }, clip, 100, 100, 100, 100);
+	CheckRectClipOne("clip outside top left", RECT{ -50, -60, -10, -20 }, clip, 0, 0, 0, 0);
+	CheckRectClipOne("clip offset area", RECT{ 0, 0, 100, 100 }, clip2, 20, 30, 80, 90);
+
+	RECT r = { 10, 20, 50, 60 };
+	Check("rect", "clip null rect", RectClipping(NULL, &clip), -1);
+	Check("rect", "clip null clip", RectClipping(&r, NULL), -1);
+	CheckRectValue("clip null clip untouched", r, 10, 20, 50, 60);
+}
+
+static void CheckRectAdjust()
+{
+	RECT r1 = { 50, 60, 10, 20 };
+	Check("rect", "adjust both", RectAdjust(&r1), 0);
+	CheckRectValue("adjust both", r1, 10, 20, 50, 60);
+
+	RECT r2 = { 10, 60, 50, 20 };
+	Check("rect", "adjust vertical only", RectAdjust(&r2), 0);
+	CheckRectValue("adjust vertical only", r2, 10, 20, 50, 60);
+
+	RECT r3 = { 10, 20, 50, 60 };
+	Check("rect", "adjust none", RectAdjust(&r3), 0);
+	CheckRectValue("adjust none", r3, 10, 20, 50, 60);
+
+	RECT r4 = { 5, 5, 5, 5 };
+	Check("rect", "adjust equal", RectAdjust(&r4), 0);
+	CheckRectValue("adjust equal", r4, 5, 5, 5, 5);
+
+	Check("rect", "adjust null", RectAdjust(NULL), -1);
+}
+
+static void CheckRectSize()
+{
+	const RECT r = { 10, 20, 50, 70 };
+	const RECT reversed = { 50, 70, 10, 20 };
+	int w = RECT_TEST_UNTOUCHED;
+	int h = RECT_TEST_UNTOUCHED;
+
+	Check("rect", "size result", GetRectSize(&r, &w, &h), 0);
+	Check("rect", "size width", w, 40);
+	Check("rect", "size height", h, 50);
+
+	Check("rect", "size reversed result", GetRectSize(&reversed, &w, &h), 0);
+	Check("rect", "size reversed width", w, -40);
+	Check("rect", "size reversed height", h, -50);
+
+	w = RECT_TEST_UNTOUCHED;
+	h = RECT_TEST_UNTOUCHED;
+	Check("rect", "size width null result", GetRectSize(&r, NULL, &h), 0);
+	Check("rect", "size width null width untouched", w, RECT_TEST_UNTOUCHED);
+	Check("rect", "size width null height", h, 50);
+
+	w = RECT_TEST_UNTOUCHED;
+	h = RECT_TEST_UNTOUCHED;
+	Check("rect", "size height null result", GetRectSize(&r, &w, NULL), 0);
+	Check("rect", "size height null width", w, 40);
+	Check("rect", "size height null height untouched", h, RECT_TEST_UNTOUCHED);
+
+	Check("rect", "size both null", GetRectSize(&r, NULL, NULL), 0);
+	Check("rect", "size null rect", GetRectSize(NULL, &w, &h), -1);
+}
+
+static void CheckRect()
+{
+	CheckRectClipping();
+	CheckRectAdjust();
+	CheckRectSize();
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// ウインドウモードの設定( 解像度モード、画面モード変更時のリセット、表示するディスプレイ )
+// ------------------------------------------------------------------------------------------------
+#define WINDOW_TEST_FS_DESKTOP_MODE 12345       // 書き込まれていないことを見分ける値
+
+static void CheckFullScreenMode()
+{
+	int mode = WINDOW_TEST_FS_DESKTOP_MODE;
+	int useMode = WINDOW_TEST_FS_DESKTOP_MODE;
+
+	Check("fullscreen mode", "default : return", GetFullScreenResolutionMode(&mode, &useMode), 0);
+	Check("fullscreen mode", "default : mode", mode, DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW);
+	Check("fullscreen mode", "default : use mode", useMode, DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW);
+
+	SetFullScreenResolutionMode(DX_FSRESOLUTIONMODE_NATIVE);
+	Check("fullscreen mode", "NATIVE : return", GetFullScreenResolutionMode(&mode, &useMode), 0);
+	Check("fullscreen mode", "NATIVE : mode", mode, DX_FSRESOLUTIONMODE_NATIVE);
+	Check("fullscreen mode", "NATIVE : use mode", useMode, DX_FSRESOLUTIONMODE_NATIVE);
+	Check("fullscreen mode", "NATIVE : GetUse", GetUseFullScreenResolutionMode(), DX_FSRESOLUTIONMODE_NATIVE);
+
+	SetFullScreenResolutionMode(DX_FSRESOLUTIONMODE_MAXIMUM);
+	mode = WINDOW_TEST_FS_DESKTOP_MODE;
+	useMode = WINDOW_TEST_FS_DESKTOP_MODE;
+	Check("fullscreen mode", "mode NULL : return", GetFullScreenResolutionMode(nullptr, &useMode), 0);
+	Check("fullscreen mode", "mode NULL : use mode", useMode, DX_FSRESOLUTIONMODE_MAXIMUM);
+	Check("fullscreen mode", "use mode NULL : return", GetFullScreenResolutionMode(&mode, nullptr), 0);
+	Check("fullscreen mode", "use mode NULL : mode", mode, DX_FSRESOLUTIONMODE_MAXIMUM);
+	Check("fullscreen mode", "both NULL : return", GetFullScreenResolutionMode(nullptr, nullptr), 0);
+	SetFullScreenResolutionMode(DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW);
+	Check("fullscreen mode", "restored : GetUse", GetUseFullScreenResolutionMode(), DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW);
+
+	// ウインドウモードでは、エラー値
+	const DISPLAYMODEDATA use = GetFullScreenUseDisplayMode();
+	Check("fullscreen mode", "use display mode : Width", use.Width, -1);
+	Check("fullscreen mode", "use display mode : Height", use.Height, -1);
+	Check("fullscreen mode", "use display mode : ColorBitDepth", use.ColorBitDepth, -1);
+	Check("fullscreen mode", "use display mode : RefreshRate", use.RefreshRate, -1);
+}
+
+static void CheckChangeScreenModeReset()
+{
+	Check("change screen mode", "default is reset", Window_GetChangeScreenModeResetFlag(), TRUE);
+	Check("change screen mode", "FALSE : return", SetChangeScreenModeGraphicsSystemResetFlag(FALSE), 0);
+	Check("change screen mode", "FALSE : value", Window_GetChangeScreenModeResetFlag(), FALSE);
+	Check("change screen mode", "5 : return", SetChangeScreenModeGraphicsSystemResetFlag(5), 0);
+	Check("change screen mode", "5 is TRUE", Window_GetChangeScreenModeResetFlag(), TRUE);
+
+	const RECT rect = { 1, 2, 3, 4 };
+	Check("window draw rect", "return", SetWindowDrawRect(&rect), 0);
+	Check("window draw rect", "NULL return", SetWindowDrawRect(nullptr), 0);
+}
+
+static void CheckUseDisplayIndex()
+{
+	const int num = GetDisplayNum();
+	Check("use display", "display num is positive", num > 0 ? 1 : 0, 1);
+
+	// 範囲外は失敗して、今の設定は変わらない
+	Check("use display", "0 : return", SetUseDisplayIndex(0), 0);
+	Check("use display", "0 : value", Window_GetUseDisplayIndex(), 0);
+	Check("use display", "num : return", SetUseDisplayIndex(num), -1);
+	Check("use display", "num + 100 : return", SetUseDisplayIndex(num + 100), -1);
+	Check("use display", "out of range keeps value", Window_GetUseDisplayIndex(), 0);
+
+	// 負の値：カーソルがあるディスプレイ( カーソルを各ディスプレイの中央に動かして確かめ、最後に元へ戻す )
+	POINT saved;
+	GetCursorPos(&saved);
+	int primaryIndex = 0;
+	for (int i = 0; i < num; i++)
+	{
+		int x = 0, y = 0, w = 0, h = 0, isPrimary = 0;
+		GetDisplayInfo(i, &x, &y, &w, &h, &isPrimary);
+		if (isPrimary) primaryIndex = i;
+		SetCursorPos(x + w / 2, y + h / 2);
+		Check("use display", "cursor on display : return", SetUseDisplayIndex(-1), 0);
+		Check("use display", "cursor on display : value", Window_GetUseDisplayIndex(), i);
+	}
+	SetCursorPos(saved.x, saved.y);
+
+	// 後始末：本家の初期値( 主ディスプレイ )に合わせる
+	SetUseDisplayIndex(primaryIndex);
+}
+
+static void CheckWindowMode()
+{
+	CheckFullScreenMode();
+	CheckChangeScreenModeReset();
+	CheckUseDisplayIndex();
+}
+
+
 int main()
 {
 	// 初期化の前の値( 後の確認で使う )
@@ -2403,12 +2657,15 @@ int main()
 			CheckInputChar();
 			CheckKeyInputHandle();
 			CheckJoypad();
+			CheckReSetupInput();
 			CheckKeyInputEdit();
 			Check("rand", "seeded at init", firstRandSeeded ? 1 : 0, 1);
 			CheckRand();
 			CheckTime();
 			CheckMinorSystem();
 			CheckIni();
+			CheckRect();
+			CheckWindowMode();
 			Check("is init", "before init", isInitBefore, FALSE);
 			Check("is init", "after init", DxLib_IsInit(), TRUE);
 			printf("window summary: NG count = %d (expected 0)\n", g_NgCount);

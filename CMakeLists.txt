@@ -65,11 +65,14 @@ compile_hlsl("${SHADER_DIR}/image.hlsl"     VSMain vs_5_0 g_ImageVS     "${SHADE
 compile_hlsl("${SHADER_DIR}/image.hlsl"     PSMain ps_5_0 g_ImagePS     "${SHADER_GEN_DIR}/image_ps.h")
 compile_hlsl("${SHADER_DIR}/filter.hlsl"    VSMain vs_5_0 g_FilterVS    "${SHADER_GEN_DIR}/filter_vs.h")
 compile_hlsl("${SHADER_DIR}/filter.hlsl"    PSMain ps_5_0 g_FilterPS    "${SHADER_GEN_DIR}/filter_ps.h")
+compile_hlsl("${SHADER_DIR}/mask.hlsl"      VSMain vs_5_0 g_MaskVS      "${SHADER_GEN_DIR}/mask_vs.h")
+compile_hlsl("${SHADER_DIR}/mask.hlsl"      PSMain ps_5_0 g_MaskPS      "${SHADER_GEN_DIR}/mask_ps.h")
 
 add_custom_target(CompileShaders DEPENDS
     "${SHADER_GEN_DIR}/primitive_vs.h" "${SHADER_GEN_DIR}/primitive_ps.h"
     "${SHADER_GEN_DIR}/image_vs.h"     "${SHADER_GEN_DIR}/image_ps.h"
     "${SHADER_GEN_DIR}/filter_vs.h"    "${SHADER_GEN_DIR}/filter_ps.h"
+    "${SHADER_GEN_DIR}/mask_vs.h"      "${SHADER_GEN_DIR}/mask_ps.h"
 )
 
 # インクルード
@@ -117,6 +120,7 @@ add_library(DX12Library STATIC
     "source/graphic/screen/screen.cpp"
     "source/graphic/screen/screen_base.cpp"
     "source/graphic/mask/mask.cpp"
+    "source/graphic/mask/mask_draw.cpp"
     
     "source/sound/sound.cpp"
     "source/sound/mem/mem_handle.cpp"

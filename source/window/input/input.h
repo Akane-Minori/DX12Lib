@@ -371,6 +371,7 @@ int CheckJoypadXInput(int InputType);                           // XInput のパ
 int GetJoypadType(int InputType);                               // DX_PADTYPE_*（XInput は DX_PADTYPE_XBOX_ONE）。番号が範囲外なら -1
 int GetJoypadXInputState(int InputType, XINPUT_STATE* XInputState);     // XInput の生の値。XInput でなければ -1（取得先は 0 で埋める）
 int ReSetupJoypad(void);                                        // ジョイパッドを調べ直す（接続が変わると ProcessMessage の中で自動で行う）
+int ReSetupInputSystem(void);                                   // 入力システムを初期化し直す（ホイールとマウスの履歴を空にして、パッドを調べ直す。常に 0）
 int GetJoypadDirectInputState(int InputType, DINPUT_JOYSTATE* DInputState);  // DirectInput 形式の値。番号が範囲外か、取得先が NULL なら -1
 int GetJoypadInputState(int InputType);                         // 方向とボタンの状態（PAD_INPUT_* のビット）。DX_INPUT_KEY を付けるとキーも反映する
 int GetJoypadAnalogInput(int* XBuf, int* YBuf, int InputType);          // 左スティック（-1000 ～ 1000）

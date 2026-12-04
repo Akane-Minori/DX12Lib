@@ -43,6 +43,20 @@ void Screen_EndCommands(bool WasOpen);
 // 実際の描画先( ClearDrawScreen で設定したもの )を、記録中のコマンドリストに設定し直す( 別の画面に描いたあとに呼ぶ )
 void Screen_RestoreBoundTarget();
 
+// マスク用：実際の描画先の情報
+//   pResource：描画先のテクスチャ( 描画中は RENDER_TARGET の状態 )、Rtv：その RTV。マルチサンプルの画面や、描画先として使えない状態のときは、取得できない( false )
+struct ScreenBoundTargetInfo
+{
+	ID3D12Resource* pResource;
+	D3D12_CPU_DESCRIPTOR_HANDLE Rtv;
+	ScreenFormat Format;
+	int Width;
+	int Height;
+};
+bool Screen_GetBoundTargetInfo(ScreenBoundTargetInfo* pInfo);
+// マスク用：実際の描画先の RTV を、別のものに差し替える( Screen_RestoreBoundTarget と Screen_BindTargetWithDepth が、差し替えたものを使う )。nullptr で元に戻す
+void Screen_SetTargetOverride(const D3D12_CPU_DESCRIPTOR_HANDLE* pRtv);
+
 // Zバッファの形式番号( 0：16ビット、1：24ビット、2：32ビット )。ビット数が 24、32 以外( 16、0、ほかの値 )なら 0( 本家と同じ )
 int Screen_ZFormatIndex(int BitDepth);
 // 形式番号から、DXGI の形式( 0：D16_UNORM、1：D24_UNORM_S8_UINT、2：D32_FLOAT )

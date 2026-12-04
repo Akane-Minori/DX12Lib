@@ -9,3 +9,36 @@ void GraphicMask_End();
 // 確認用：マスク画面のバッファを読む。マスク画面が無ければ NULL
 //   Pitch、SizeX、SizeY には、1 行のバイト数と、マスク画面の大きさが入る( 不要なら NULL )
 const unsigned char* GraphicMask_GetBuffer(int* Pitch, int* SizeX, int* SizeY);
+
+// ------------------------------------------------------------------------------------------------
+// 描画への効果
+//   mask.cpp が状態を持ち、mask_draw.cpp が、描画の前後でコピーと合成をする( 本家の MASK_BEGIN / MASK_END に当たる )
+// ------------------------------------------------------------------------------------------------
+#include <d3d12.h>
+
+// マスクが有効か( マスク画面があり、使う設定のとき )
+bool GraphicMask_IsValid();
+
+// 合成に使うマスクの状態。マスクが有効なときだけ、取得できる
+struct GraphicMaskDrawInfo
+{
+	const unsigned char* Buffer; // マスク画面のバッファ( 1 画素 1 バイト )
+	int Pitch;                   // 1 行のバイト数
+	int SizeX, SizeY;            // マスク画面の大きさ
+	int Reverse;                 // 反転効果( 0 でない：マスク値が 255 の画素だけ描く )
+};
+bool GraphicMask_GetDrawInfo(GraphicMaskDrawInfo* pInfo);
+
+// マスク画像( GPU 側 )へ、まだ転送していない範囲を取り出す( 取り出すと、無くなる )。無ければ false
+bool GraphicMask_TakeDirtyRect(RECT* pRect);
+// 全体を、未転送にする( マスク画像を作り直したとき )
+void GraphicMask_MarkAllDirty();
+
+// ---- mask_draw.cpp ----
+// 溜まっている描画を、マスクを使って出す( FlushCurrentBatch が、マスクが有効なときに呼ぶ )
+//   マスクを効かせられない描画先( マルチサンプルの画面など )のときは、マスクなしで出す
+void GraphicMaskDraw_FlushBatch();
+// GPU の完了を待ったあとに呼ぶ( 転送用の一時リソースを捨てる )
+void GraphicMaskDraw_ResetFrame();
+// 終了( GPU 側のリソースを全て解放する )
+void GraphicMaskDraw_End();

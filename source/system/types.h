@@ -62,3 +62,14 @@ typedef struct tagINT4
 {
 	int x, y, z, w;
 } INT4;
+
+// 矩形( 本家 DxLib.h の RECT。Windows では windows.h の RECT と同じもの。Windows 以外では同じ形を定義する )
+#ifdef _WIN32
+struct tagRECT;
+typedef struct tagRECT RECT;
+#else
+typedef struct tagRECT
+{
+	long left, top, right, bottom;
+} RECT;
+#endif

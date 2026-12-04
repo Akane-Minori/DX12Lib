@@ -317,6 +317,7 @@ void Graphic_ResetFrameBuffers()
 	g_LineVBUsed = 0;
 	g_ImageInstanceVBUsed = 0;
 	g_FrameBufferOverflowLogged = false;
+	GraphicMaskDraw_ResetFrame();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -325,6 +326,14 @@ void Graphic_ResetFrameBuffers()
 //   まだ実行されていない前のバッチの頂点まで書き換わってしまう )
 // ------------------------------------------------------------------------------------------------
 void FlushCurrentBatch()
+{
+	// マスクが有効なら、マスクを使って出す( 前処理、描画、後処理は、mask_draw.cpp。描画の本体は、下の Graphic_FlushBatchNoMask )
+	if (g_BatchKind != BatchKind::None && GraphicMask_IsValid()) GraphicMaskDraw_FlushBatch();
+	else Graphic_FlushBatchNoMask();
+}
+
+// マスクを使わずに、今溜めているバッチを実際に発行する
+void Graphic_FlushBatchNoMask()
 {
 	switch (g_BatchKind)
 	{

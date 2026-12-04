@@ -1,5 +1,5 @@
 // ================================================================================================
-// DX12Lib の確認用プログラム( ブレンドモード：NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR。アルファテスト、Zバッファの設定と深度バッファ、Zバッファを使った図形と画像の描画、Zバッファへの描画( ToZBuffer )、Zバッファの作成設定と描画先ごとのZバッファ、マスク( 段階 1：データとマスク画面のバッファ ) )
+// DX12Lib の確認用プログラム( ブレンドモード：NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR。アルファテスト、Zバッファの設定と深度バッファ、Zバッファを使った図形と画像の描画、Zバッファへの描画( ToZBuffer )、Zバッファの作成設定と描画先ごとのZバッファ、マスク( データとマスク画面のバッファ、描画への効果 ) )
 // 起動して 3 フレーム目に確認を実行して、結果をコンソールに出す。W キーで、もう一度実行する。ESC で終了。
 // 期待値は、本家の D3D11 のブレンド表( g_DefaultBlendDescArray )と、描画準備のブレンドモードの決め方から出した。
 // 行頭は「blend:」。行末の「(expected ...)」と合わない行には「<-- NG」が付く。
@@ -1171,6 +1171,117 @@ static void CheckMask()
 	DeleteGraph(maskScr);
 }
 
+// ---- マスクの描画への効果 ----
+// マスク画面の ( x, y ) から、幅 16、高さ h の範囲に、列ごとのマスク値を敷く( 左から、4 列：0xff、4 列：0x01、8 列：0 )
+static void MaskPutPattern(int x, int y, int h)
+{
+	std::vector<unsigned char> data((size_t)16 * (size_t)h);
+	for (int py = 0; py < h; py++)
+		for (int c = 0; c < 16; c++) data[(size_t)py * 16 + (size_t)c] = (unsigned char)(c < 4 ? 0xff : (c < 8 ? 0x01 : 0x00));
+	DrawMaskToDirectData(x, y, 16, h, data.data(), DX_MASKTRANS_NONE);
+}
+
+// マスクを使わずに、元の色を敷く( 描かれなかった画素が、元の色のままか、確かめるため )
+static void MaskBaseFill(int x, int y, int w, int h, unsigned int color)
+{
+	SetUseMaskScreenFlag(FALSE);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	DrawBox(x, y, x + w, y + h, color, TRUE);
+	SetUseMaskScreenFlag(TRUE);
+}
+
+// マスクが描画に効くか( マスク値が 0 でない画素は描かれず、0 の画素だけ描かれる。描かれない画素は、元の色のまま )
+//   前の確認で消した画面への古い参照が、記録中のコマンドに残らないように、フリップのあとの、次のフレームで呼ぶ
+static void CheckMaskDraw()
+{
+	const unsigned int blue = GetColor(0, 0, 200);
+	const unsigned int red = GetColor(200, 0, 0);
+	const unsigned int green = GetColor(0, 200, 0);
+	const unsigned int imgColor = GetColor(100, 150, 200);
+
+	// 画像に使う元( 8x8、不透明、色は 100, 150, 200 )と、透明な画素を持つ画像
+	const int imgA = LoadAlphaTestImage();
+	const int img = MakeScreen(8, 8, FALSE);
+	SetDrawScreen(img);
+	ClearDrawScreen();
+	DrawBox(0, 0, 8, 8, imgColor, TRUE);
+
+	const int maskScr = MakeScreen(320, 200, FALSE);
+	SetDrawScreen(maskScr);
+	ClearDrawScreen();
+	SetDrawArea(0, 0, 320, 200);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+
+	DeleteMaskScreen();
+	CheckInt("maskdraw CreateMaskScreen: return", CreateMaskScreen(), 0);
+	MaskPutPattern(8, 8, 96); // y 8〜103
+
+	// 1. 図形
+	MaskBaseFill(8, 8, 16, 8, blue);
+	DrawBox(8, 8, 24, 16, red, TRUE);
+	CheckPixel("maskdraw prim: mask 0xff keeps dest", 10, 12, blue);
+	CheckPixel("maskdraw prim: mask 0x01 keeps dest", 14, 12, blue);
+	CheckPixel("maskdraw prim: mask 0 draws", 20, 12, red);
+
+	// 2. ブレンドモード( ALPHA 128 )。描かれる画素は、元の色と混ざる
+	MaskBaseFill(8, 24, 16, 8, blue);
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 128);
+	DrawBox(8, 24, 24, 32, red, TRUE);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	CheckPixel("maskdraw ALPHA 128: masked keeps dest", 10, 28, blue);
+	CheckPixel("maskdraw ALPHA 128: blended with dest", 20, 28, GetColor(100, 0, 100));
+
+	// 3. 画像( 画像は x 12〜19。x 12〜15 はマスク値 0x01、16〜19 は 0 )
+	MaskBaseFill(8, 40, 16, 8, blue);
+	DrawGraph(12, 40, img, FALSE);
+	CheckPixel("maskdraw image: masked keeps dest", 13, 44, blue);
+	CheckPixel("maskdraw image: mask 0 draws", 18, 44, imgColor);
+
+	// 4. 透明な画素がある画像( 左半分が不透明、右半分が透明。x 16〜23 は、どちらもマスク値 0 )
+	MaskBaseFill(8, 56, 16, 8, blue);
+	DrawGraph(16, 56, imgA, TRUE);
+	CheckPixel("maskdraw image alpha: opaque half draws", 17, 60, imgColor);
+	CheckPixel("maskdraw image alpha: transparent half keeps dest", 22, 60, blue);
+
+	// 5. 同じバッチに積んだ複数の描画( 2 つの箱を続けて描く )
+	MaskBaseFill(8, 72, 16, 8, blue);
+	DrawBox(8, 72, 24, 76, red, TRUE);
+	DrawBox(8, 76, 24, 80, red, TRUE);
+	CheckPixel("maskdraw batch: 1st box masked", 10, 74, blue);
+	CheckPixel("maskdraw batch: 1st box drawn", 20, 74, red);
+	CheckPixel("maskdraw batch: 2nd box masked", 10, 78, blue);
+	CheckPixel("maskdraw batch: 2nd box drawn", 20, 78, red);
+
+	// 6. マスクを変える前に積んだ描画は、変える前のマスクで出る
+	MaskBaseFill(8, 88, 16, 8, blue);
+	DrawBox(8, 88, 24, 96, red, TRUE); // まだ出ていない描画
+	const std::vector<unsigned char> zeros((size_t)16 * 8, 0);
+	DrawMaskToDirectData(8, 88, 16, 8, zeros.data(), DX_MASKTRANS_NONE); // マスクを、全て 0 にする
+	CheckPixel("maskdraw order: draw before mask change keeps dest", 10, 92, blue);
+
+	// 7. マスクを変えたあとの描画には、新しい値が効く( 転送の確認 )
+	DrawBox(8, 88, 24, 96, green, TRUE);
+	CheckPixel("maskdraw upload: mask 0 now draws", 10, 92, green);
+	const std::vector<unsigned char> full((size_t)16 * 8, 0xff);
+	DrawMaskToDirectData(8, 88, 16, 8, full.data(), DX_MASKTRANS_NONE); // 全て 0xff にする
+	DrawBox(8, 88, 24, 96, red, TRUE);
+	CheckPixel("maskdraw upload: mask 0xff now keeps dest", 20, 92, green);
+
+	// 8. マスクを無効にすると、全面に描ける
+	CheckInt("maskdraw SetUseMaskScreenFlag( FALSE ): return", SetUseMaskScreenFlag(FALSE), 0);
+	DrawBox(8, 88, 24, 96, blue, TRUE);
+	CheckPixel("maskdraw disabled: draws everywhere", 10, 92, blue);
+	CheckInt("maskdraw SetUseMaskScreenFlag( TRUE ): return", SetUseMaskScreenFlag(TRUE), 0);
+	DrawBox(8, 88, 24, 96, red, TRUE);
+	CheckPixel("maskdraw enabled again: masked", 10, 92, blue);
+
+	DeleteMaskScreen();
+	SetDrawScreen(DX_SCREEN_BACK);
+	DeleteGraph(maskScr);
+	DeleteGraph(img);
+	DeleteGraph(imgA);
+}
+
 int main()
 {
 	SetGraphMode(1280, 720, 32);
@@ -1184,6 +1295,7 @@ int main()
 	char nowKeys[256];
 	std::memset(prevKeys, 0, sizeof(prevKeys));
 	int frame = 0;
+	int maskDrawFrame = -1; // マスクの描画の確認を走らせるフレーム
 	while (ProcessMessage() == 0)
 	{
 		GetHitKeyStateAll(nowKeys);
@@ -1192,6 +1304,14 @@ int main()
 		std::memcpy(prevKeys, nowKeys, sizeof(prevKeys));
 
 		ClearDrawScreen();
+		if (frame == maskDrawFrame)
+		{
+			SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+			SetDrawBright(255, 255, 255);
+			CheckMaskDraw();
+			printf("blend: NG count = %d (expected 0)\n", g_NgCount);
+			printf("===== COMPLETE (main100) =====\n");
+		}
 		if (run)
 		{
 			g_NgCount = 0;
@@ -1219,12 +1339,11 @@ int main()
 			CheckZBufferApi(img, imgA);
 			CheckZBuffer();
 			CheckMask();
-			printf("blend: NG count = %d (expected 0)\n", g_NgCount);
-			printf("===== COMPLETE (main100) =====\n");
 			SetDrawScreen(DX_SCREEN_BACK);
 			DeleteGraph(scr);
 			DeleteGraph(img);
 			DeleteGraph(imgA);
+			maskDrawFrame = frame + 1; // 画面の削除が済んだあとの、次のフレームで、マスクの描画を確認する
 		}
 		ScreenFlip();
 		frame++;
