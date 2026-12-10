@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <stddef.h>
 
@@ -472,8 +472,3 @@ struct IMEINPUTDATA
 };
 // 入力中でなければ nullptr。次に呼ぶまで有効
 const IMEINPUTDATA* GetIMEInputData(void);
-
-
-
-
-

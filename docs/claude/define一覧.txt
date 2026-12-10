@@ -1,0 +1,60 @@
+DxLib の define 一覧
+
+■ 機能ごとの無効化
+  DX_NON_MODEL　３Ｄモデル（MV1 関数）全体
+  DX_NON_SOUND　サウンド全体
+  DX_NON_MOVIE　動画の再生全体
+  DX_NON_GRAPHICS　描画機能全体
+  DX_NON_FILTER　画像フィルター（ぼかし、色調整など）
+  DX_NON_MASK　マスク機能（描画の切り抜き）
+  DX_NON_FONT　フォント・文字描画
+  DX_NON_SOFTIMAGE　ソフトイメージ（CPU 上で扱う画像）
+  DX_NON_INPUT　入力（キー・マウス・パッド）全体
+  DX_NON_INPUTSTRING　文字入力（IME・入力文字バッファ）
+  DX_NON_KEYEX　拡張キー入力
+  DX_NON_NETWORK　ネットワーク（通信）機能
+  DX_NON_BULLET_PHYSICS　Bullet による物理演算（モデルの物理）
+  DX_NON_LIVE2D_CUBISM4　Live2D Cubism 4 の対応
+  DX_NON_SAVEFUNCTION　保存系の関数（SaveDrawScreen、SaveSoftImageToBmp、CreateFontDataFile など）
+  DX_NON_DXA　ＤＸアーカイブ（.dxa）の読み込み
+  DX_NON_LOG　ログ出力
+  DX_NON_PRINTF_DX　printfDx 系（画面への文字表示）
+  DX_NON_ASYNCLOAD　非同期読み込み（WaitASyncLoad など）
+  DX_NON_WINDOW　Windows のウインドウ処理（ProcessMessage まわり）
+  DX_NON_2DDRAW　２Ｄ描画（使用は 1 か所のみ）
+
+■ 形式・部品ごとの無効化
+  DX_NON_OGGVORBIS　Ogg Vorbis（音声）の読み込み
+  DX_NON_OPUS　Opus（音声）の読み込み
+  DX_NON_OGGTHEORA　Ogg Theora（動画）の読み込み
+  DX_NON_DSHOW_MOVIE　DirectShow による動画再生
+  DX_NON_MEDIA_FOUNDATION　Media Foundation による動画再生
+  DX_NON_DSHOW_MP3　DirectShow による MP3 の読み込み
+  DX_NON_ACM　ACM（Windows の音声変換。msacm32.dll）
+  DX_NON_ASIO　ASIO（低遅延の音声出力）
+  DX_NON_BEEP　ビープ音（PlayBeep など）
+  DX_NON_JPEGREAD　JPEG の読み込み
+  DX_NON_PNGREAD　PNG の読み込み
+  DX_NON_TIFFREAD　TIFF の読み込み
+
+■ 描画方式・シェーダー
+  DX_NON_DIRECT3D9　Direct3D 9 の描画方式
+  DX_NON_DIRECT3D11　Direct3D 11 の描画方式
+  DX_NON_SHADERCODE_BINARY　組み込みシェーダーのバイナリ（実行ファイルに入れない）
+  DX_NON_NORMAL_DRAW_SHADER　通常描画用の組み込みシェーダー
+
+■ ビルド・言語まわり
+  DX_NON_NAMESPACE　DxLib 名前空間を使わない（namespace DxLib が付かない）
+  DX_NON_USING_NAMESPACE_DXLIB　DxLib.h を読むと自動で入る using namespace DxLib を、入れない
+  DX_NON_INLINE_ASM　インラインアセンブラ（__asm）を使わない
+  DX_NON_LITERAL_STRING　文字列リテラルまわりの処理（使用は少ない）
+  DX_NON_MULTITHREAD　マルチスレッド対応
+  DX_NON_MERSENNE_TWISTER　乱数にメルセンヌ・ツイスタを使わず、標準の rand を使う
+  DX_NON_STOPTASKSWITCH　タスク切り替えを止める処理（キーフック）
+
+■ 定義すると有効になるもの・そのほか
+  DX_LOAD_FBX_MODEL　FBX モデルの読み込みを有効にする（定義しないと読めない）
+  DX_COMPILE_TYPE_C_LANGUAGE　Ｃ言語用のビルド（C++ の機能を使う関数を外す）
+  DX_USE_DXLIB_MEM_DUMP　DxLib 独自のメモリダンプ（メモリの確認用）
+  DX_USE_VISUAL_C_MEMDUMP　Visual C++ のメモリダンプ（リーク確認用）
+  DX_USE_VC8_BULLET_PHYSICS_LIB　Visual C++ 2005 用の Bullet ライブラリを使う

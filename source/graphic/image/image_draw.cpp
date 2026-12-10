@@ -442,3 +442,162 @@ int DrawRectModiGraph(int x1, int y1, int x2, int y2, int x3, int y3, int x4, in
 	return GraphicImage_DrawModi((float)x1, (float)y1, (float)x2, (float)y2, (float)x3, (float)y3, (float)x4, (float)y4, GraphHandle, TransFlag, srcRect);
 }
 
+// ------------------------------------------------------------------------------------------------
+// チップを並べたマップの描画
+//   チップの大きさは、ChipGrHandle[ 0 ] の画像の大きさ。MapData が -1 のマスは描かない。ChipTypeNum は使わない( 本家と同じ )
+//   途中のチップの画像が無効なら、そこで -1 を返す( それまでに描いた分は残る )
+// ------------------------------------------------------------------------------------------------
+int DrawChipMap(int Sx, int Sy, int XNum, int YNum, const int* MapData, int ChipTypeNum, int MapDataPitch, const int* ChipGrHandle, int TransFlag)
+{
+	(void)ChipTypeNum;
+	if (ChipGrHandle == nullptr || MapData == nullptr) return -1;
+	const GraphicHandleData* pFirst = GraphicImage_Find(ChipGrHandle[0]);
+	if (pFirst == nullptr) return -1;
+	const int width = pFirst->Width, height = pFirst->Height;
+
+	const int* mp = MapData;
+	int y = Sy;
+	for (int i = 0; i < YNum; i++, y += height)
+	{
+		int x = Sx;
+		for (int j = 0; j < XNum; j++, x += width, mp++)
+		{
+			if (*mp == -1) continue;
+			if (GraphicImage_Find(ChipGrHandle[*mp]) == nullptr) return -1;
+			DrawGraph(x, y, ChipGrHandle[*mp], TransFlag);
+		}
+		mp += MapDataPitch - XNum;
+	}
+	return 0;
+}
+
+// マップ全体の一部( MapDrawPointX, MapDrawPointY から MapDrawWidth x MapDrawHeight 個 )を、画面の ( ScreenX, ScreenY ) へ描く
+//   マップからはみ出す分は削る。MapDrawPoint が負のときは、その分だけ画面の位置をずらす( 本家と同じく、ScreenX、ScreenY は上書きされる )
+int DrawChipMap2(int MapWidth, int MapHeight, const int* MapData, int ChipTypeNum, const int* ChipGrHandle, int TransFlag, int MapDrawPointX, int MapDrawPointY, int MapDrawWidth, int MapDrawHeight, int ScreenX, int ScreenY)
+{
+	if (ChipGrHandle == nullptr) return -1;
+	int width = 0, height = 0;
+	GetGraphSize(ChipGrHandle[0], &width, &height);
+
+	if (MapDrawPointX + MapDrawWidth > MapWidth)
+		MapDrawWidth -= (MapDrawPointX + MapDrawWidth) - MapWidth;
+	if (MapDrawPointY + MapDrawHeight > MapHeight)
+		MapDrawHeight -= (MapDrawPointY + MapDrawHeight) - MapHeight;
+
+	if (MapDrawPointX < 0)
+	{
+		ScreenX = -MapDrawPointX * width;
+		MapDrawWidth += MapDrawPointX;
+		MapDrawPointX = 0;
+	}
+	if (MapDrawPointY < 0)
+	{
+		ScreenY = -MapDrawPointY * height;
+		MapDrawHeight += MapDrawPointY;
+		MapDrawPointY = 0;
+	}
+
+	return DrawChipMap(ScreenX, ScreenY, MapDrawWidth, MapDrawHeight,
+		MapData + MapDrawPointX + MapDrawPointY * MapWidth, ChipTypeNum, MapWidth, ChipGrHandle, TransFlag);
+}
+
+// 本家の DrawChipMap( MapWidth 版 )は、DrawChipMap2 を呼ぶだけ
+int DrawChipMap(int MapWidth, int MapHeight, const int* MapData, int ChipTypeNum, const int* ChipGrHandle, int TransFlag, int MapDrawPointX, int MapDrawPointY, int MapDrawWidth, int MapDrawHeight, int ScreenX, int ScreenY)
+{
+	return DrawChipMap2(MapWidth, MapHeight, MapData, ChipTypeNum, ChipGrHandle, TransFlag, MapDrawPointX, MapDrawPointY, MapDrawWidth, MapDrawHeight, ScreenX, ScreenY);
+}
+
+// 描画範囲を元に戻す( full：描画先全体のままだった )
+static void ImageRestoreDrawArea(bool full, const RECT& backup)
+{
+	if (full)
+	{
+		FlushCurrentBatch();
+		DrawSetting_ResetDrawArea();
+		Screen_ApplyScissor();
+	}
+	else
+	{
+		SetDrawArea(backup.left, backup.top, backup.right, backup.bottom);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画像をタイル状に描画
+//   描画範囲を (x1,y1)-(x2,y2) に絞って( 元の描画範囲とは重ねない。本家と同じ )、
+//   範囲の中心を軸に回した格子( Num x Num 枚 )を、DrawModiGraphF で並べる。本家の計算をそのまま使う
+//   ( 横に進む量の縦成分に、画像の高さを使うのも、ExtRate が 0 以下のとき、進む量には補正前の値を使うのも、本家のまま )
+// ------------------------------------------------------------------------------------------------
+int DrawTile(int x1, int y1, int x2, int y2, int Tx, int Ty, double ExtRate, double Angle, int GrHandle, int TransFlag)
+{
+	const GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	if (x1 == x2 || y1 == y2) return 0;
+	const int imgW = pHandle->Width, imgH = pHandle->Height;
+	if (imgW <= 0 || imgH <= 0) return -1;
+
+	const float fExtRate = (float)ExtRate;
+	const float fAngle = (float)Angle;
+	const float piF = 3.14159265358979f;
+
+	if (ExtRate <= 0.0) ExtRate = 0.0001;
+	int temp;
+	if (x1 > x2) { temp = x2; x2 = x1; x1 = temp; }
+	if (y1 > y2) { temp = y2; y2 = y1; y1 = temp; }
+	Tx %= imgW;
+	Ty %= imgH;
+
+	// 進む値
+	const float sinA = std::sin(fAngle), cosA = std::cos(fAngle);
+	const float xAddX = imgW * cosA * fExtRate;
+	const float xAddY = imgH * sinA * fExtRate;
+	const float sinB = std::sin(fAngle + piF / 2.0f), cosB = std::cos(fAngle + piF / 2.0f);
+	const float yAddX = imgW * cosB * fExtRate;
+	const float yAddY = imgH * sinB * fExtRate;
+
+	// 描画幅、最大長、描画個数( 縦横とも Num 枚。奇数にする )
+	const float width = (float)(x2 - x1);
+	const float height = (float)(y2 - y1);
+	const double maxLength = std::sqrt(width * width + height * height);
+	int num;
+	{
+		const int k = imgW > imgH ? imgH : imgW;
+		num = (int)(maxLength / (k * ExtRate) + 2);
+		if (num % 2 == 0) num++;
+	}
+
+	// 描画中心点
+	const float cenX = x1 + width / 2;
+	const float cenY = y1 + height / 2;
+
+	// 描画範囲を絞る
+	RECT backup = { 0, 0, 0, 0 };
+	const bool full = !DrawSetting_GetDrawArea(&backup);
+	SetDrawArea(x1, y1, x2, y2);
+
+	// 描画開始座標( 中心から、回転させる )
+	float baseX = (float)(-Tx - (num * imgW) / 2) * fExtRate;
+	float baseY = (float)(-Ty - (num * imgH) / 2) * fExtRate;
+	const float f = baseX * cosA - baseY * sinA;
+	baseY = baseX * sinA + baseY * cosA + cenY;
+	baseX = f + cenX;
+
+	for (int i = 0; i < num; i++, baseX += yAddX, baseY += yAddY)
+	{
+		float x = baseX, y = baseY;
+		for (int j = 0; j < num; j++, x += xAddX, y += xAddY)
+		{
+			// 頂点は、左上、右上、右下、左下の順
+			DrawModiGraphF(
+				x, y,
+				x + xAddX, y + xAddY,
+				x + xAddX + yAddX, y + xAddY + yAddY,
+				x + yAddX, y + yAddY,
+				GrHandle, TransFlag);
+		}
+	}
+
+	// 描画範囲を戻す
+	ImageRestoreDrawArea(full, backup);
+	return 0;
+}

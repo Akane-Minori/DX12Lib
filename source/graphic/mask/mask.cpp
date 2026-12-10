@@ -2,6 +2,7 @@
 #include "mask.h"
 #include "mask_internal.h"
 #include "../graphic_internal.h"
+#include "../image/image_internal.h"
 #include "../draw_setting/draw_setting_internal.h"
 #include "../screen/screen.h"
 #include "../../system/system.h"
@@ -44,6 +45,8 @@ struct MaskState
 	int MaskUseFlag;                            // マスクを使うか
 	int MaskValidFlag;                          // MaskUseFlag && CreateMaskFlag
 	int MaskReverseEffectFlag;                  // 反転効果( 0 でない：マスク値が 255 の画素だけ描く )
+	int MaskScreenGraphHandle;                  // マスクの値の代わりに使うグラフィック( 画面 )。0：使わない
+	int MaskScreenGraphHandleUseChannel;        // そのグラフィックの、使うチャンネル( 既定は DX_MASKGRAPH_CH_A = 0 )
 	RECT DirtyRect;                            // マスク画像( GPU 側 )へ、まだ転送していない範囲
 	int HasDirty;
 };
@@ -137,6 +140,12 @@ bool GraphicMask_GetDrawInfo(GraphicMaskDrawInfo* pInfo)
 	pInfo->SizeX = g_Mask.MaskBufferSizeX;
 	pInfo->SizeY = g_Mask.MaskBufferSizeY;
 	pInfo->Reverse = g_Mask.MaskReverseEffectFlag;
+
+	// マスク用のグラフィック。既に削除されていたら、設定も 0 に戻す( 本家と同じ )
+	if (g_Mask.MaskScreenGraphHandle != 0 && GraphicImage_Find(g_Mask.MaskScreenGraphHandle) == nullptr)
+		g_Mask.MaskScreenGraphHandle = 0;
+	pInfo->GraphHandle = g_Mask.MaskScreenGraphHandle;
+	pInfo->GraphChannel = g_Mask.MaskScreenGraphHandleUseChannel;
 	return true;
 }
 
@@ -325,6 +334,53 @@ int SetUseMaskScreenFlag(int ValidFlag)
 	Mask_BeforeChange();
 	g_Mask.MaskUseFlag = ValidFlag;
 	g_Mask.MaskValidFlag = g_Mask.MaskUseFlag && g_Mask.CreateMaskFlag;
+	return 0;
+}
+
+int SetMaskReverseEffectFlag(int ReverseFlag)
+{
+	// 本家は保存するだけ( 初期化の有無も見ない )。描画の前に積んだ分は、今の設定で出し切る
+	if (g_Mask.InitializeFlag != FALSE) Mask_BeforeChange();
+	g_Mask.MaskReverseEffectFlag = ReverseFlag;
+	return 0;
+}
+
+int GetUseMaskScreenFlag(void)
+{
+	// 本家は、初期化の有無も、マスク画面の有無も見ずに、設定の値を返す
+	return g_Mask.MaskUseFlag;
+}
+
+int SetMaskScreenGraph(int GraphHandle)
+{
+	if (g_Mask.InitializeFlag == FALSE) return -1;
+
+	if (GraphHandle == -1)
+	{
+		GraphHandle = 0; // 解除
+	}
+	else
+	{
+		// 無効なハンドルや、描画対象にできない( MakeScreen の画面でない )画像は、エラー
+		GraphicHandleData* pGraph = GraphicImage_Find(GraphHandle);
+		if (pGraph == nullptr || !pGraph->IsScreen) return -1;
+	}
+
+	// 今までと同じなら、何もしない
+	if (GraphHandle == g_Mask.MaskScreenGraphHandle) return 0;
+
+	// 積んでいる描画は、今の設定で出し切る
+	Mask_BeforeChange();
+	g_Mask.MaskScreenGraphHandle = GraphHandle;
+	return 0;
+}
+
+int SetMaskScreenGraphUseChannel(int UseChannel)
+{
+	if (UseChannel < 0 || UseChannel > DX_MASKGRAPH_CH_B) return -1;
+
+	if (g_Mask.InitializeFlag != FALSE) Mask_BeforeChange();
+	g_Mask.MaskScreenGraphHandleUseChannel = UseChannel;
 	return 0;
 }
 

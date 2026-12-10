@@ -56,7 +56,7 @@ DXGI_FORMAT Graphic_FormatToDxgi(ScreenFormat Format);
 UINT Graphic_FormatBytesPerPixel(ScreenFormat Format);
 
 // 今溜めているバッチの種類(異なる種類の描画に切り替わる瞬間にそれまでの分を発行する)
-enum class BatchKind { None, Triangle, Line, Image };
+enum class BatchKind { None, Triangle, Line, Image, Poly }; // Poly：頂点ごとの UV・色を持つ三角形( DrawPolygon 系。image_polygon.cpp )
 extern BatchKind g_BatchKind;
 // 実際に使うブレンドの種類( パイプラインの番号。DrawSetting_GetRenderBlend が決める )
 enum RenderBlend
@@ -102,5 +102,3 @@ extern unsigned int g_GraphicFrameSerial;
 
 // スクリーン座標→NDC座標変換(現在の描画先のサイズを基準にする、共通処理)
 void Graphic_ScreenToNDC(float x, float y, float& ndcX, float& ndcY);
-
-

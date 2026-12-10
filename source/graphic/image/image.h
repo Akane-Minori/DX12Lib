@@ -1,6 +1,7 @@
-#pragma once
+﻿#pragma once
 
 #include <cstddef>
+#include "../../system/types.h"
 
 // TRUE/FALSEが未定義の場合のみ定義
 #ifndef TRUE
@@ -41,6 +42,53 @@ int DrawModiGraphToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x
 
 // 画像の指定矩形部分(SrcX, SrcY, Width, Height)だけを自由変形描画( 頂点は、左上、右上、右下、左下の順 )。画像からはみ出す分は、頂点も合わせて切る
 int DrawRectModiGraph(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag);
+
+// チップ( 同じ大きさの画像 )を並べたマップの描画
+//   1つ目：画面の (Sx, Sy) から、XNum x YNum 個。MapData は、チップ番号の配列( -1 は描かない )、MapDataPitch は、1行の個数。ChipGrHandle[ チップ番号 ] の画像を使う
+//   2つ目、DrawChipMap2：マップ全体( MapWidth x MapHeight )の、( MapDrawPointX, MapDrawPointY ) から MapDrawWidth x MapDrawHeight 個を、画面の (ScreenX, ScreenY) へ描く
+int DrawChipMap(int Sx, int Sy, int XNum, int YNum, const int* MapData, int ChipTypeNum, int MapDataPitch, const int* ChipGrHandle, int TransFlag);
+int DrawChipMap(int MapWidth, int MapHeight, const int* MapData, int ChipTypeNum, const int* ChipGrHandle, int TransFlag, int MapDrawPointX, int MapDrawPointY, int MapDrawWidth, int MapDrawHeight, int ScreenX, int ScreenY);
+int DrawChipMap2(int MapWidth, int MapHeight, const int* MapData, int ChipTypeNum, const int* ChipGrHandle, int TransFlag, int MapDrawPointX, int MapDrawPointY, int MapDrawWidth, int MapDrawHeight, int ScreenX, int ScreenY);
+
+// 画像を、(x1,y1)-(x2,y2) の範囲に、タイル状に並べて描画する( Tx, Ty：元画像のどこから貼り始めるか。ExtRate：拡大率。Angle：回転角度( ラジアン ) )
+int DrawTile(int x1, int y1, int x2, int y2, int Tx, int Ty, double ExtRate, double Angle, int GrHandle, int TransFlag);
+
+// ---- ポリゴン描画( 頂点ごとの座標・UV・色を指定して、三角形を描く ) ----
+// 2D描画に使う頂点( 公開用 )。色は b, g, r, a の順
+typedef struct tagVERTEX
+{
+	float         x, y;
+	float         u, v;
+	unsigned char b, g, r, a;
+} VERTEX;
+
+// 2D描画に使う頂点( DrawPrimitive2D 用 )。pos.z が Z 値、rhw は使わない
+typedef struct tagVERTEX2D
+{
+	VECTOR   pos;
+	float    rhw;
+	COLOR_U8 dif;
+	float    u, v;
+} VERTEX2D, *LPVERTEX2D;
+
+#ifndef DX_PRIMTYPE_POINTLIST
+#define DX_PRIMTYPE_POINTLIST     (1)
+#define DX_PRIMTYPE_LINELIST      (2)
+#define DX_PRIMTYPE_LINESTRIP     (3)
+#define DX_PRIMTYPE_TRIANGLELIST  (4)
+#define DX_PRIMTYPE_TRIANGLESTRIP (5)
+#define DX_PRIMTYPE_TRIANGLEFAN   (6)
+#endif
+
+// 三角形の集合を描く( 頂点の数は PolygonNum x 3。GrHandle に DX_NONE_GRAPH を指定すると、画像なし )
+//   UVScaling：TRUE なら、UV を「画像の中の位置( 0〜1 )」として扱う( 分割した画像のハンドルなどで使う )。FALSE なら、テクスチャ全体に対する値
+int DrawPolygon(const VERTEX* VertexArray, int PolygonNum, int GrHandle, int TransFlag, int UVScaling = FALSE);
+int DrawPolygon2D(const VERTEX2D* VertexArray, int PolygonNum, int GrHandle, int TransFlag);
+// 頂点インデックス付き( IndexArray の PolygonNum x 3 個で、VertexArray の頂点を選ぶ )
+int DrawPolygonIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned short* IndexArray, int PolygonNum, int GrHandle, int TransFlag);
+int DrawPolygon32bitIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned int* IndexArray, int PolygonNum, int GrHandle, int TransFlag);
+// プリミティブの種類( DX_PRIMTYPE_TRIANGLELIST、TRIANGLESTRIP、TRIANGLEFAN )を指定して描く。点と線の種類は、まだ使えない( -1 )
+int DrawPolygonBase(const VERTEX* VertexArray, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag, int UVScaling = FALSE);
 int DrawRectModiGraphF(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag);
 
 // 画像の指定矩形部分(SrcX, SrcY, Width, Height)だけを、(DestX, DestY) に等倍で描画する

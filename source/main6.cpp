@@ -6,7 +6,9 @@
 #include "dx12lib.h"
 #include "system/system_internal.h"     // g_MainWindowHandle
 #include "window/input/input_internal.h"  // 偽のパッドに差し替える
-#include "window/window_internal.h" // Window_GetUseDisplayIndex など
+// window_internal.h は GLFW のヘッダを読むので、テスト用の読み取り関数だけここで宣言する( window.cpp が定義 )
+int Window_GetUseDisplayIndex(void);
+int Window_GetChangeScreenModeResetFlag(void);
 #include "system/ini.h"
 #include <climits>
 #include <cstdio>

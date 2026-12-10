@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // ブレンドモード定数(DxLib互換の一部のみ、必要に応じて追加)
 #define DX_BLENDMODE_NOBLEND 0  // 通常(不透明)
@@ -92,5 +92,3 @@ int SetDrawBright(int RedBright, int GreenBright, int BlueBright);
 
 // 画像を描くときの補間方法を設定する( DX_DRAWMODE_NEAREST、BILINEAR、ANISOTROPIC のどれか。範囲外は -1 )
 int SetDrawMode(int DrawMode);
-
-

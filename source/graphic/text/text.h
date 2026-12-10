@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "../../system/charcode/charcode.h"
 
@@ -353,4 +353,3 @@ int DrawModiFormatStringF(float x1, float y1, float x2, float y2, float x3, floa
 int DrawModiStringFToHandle(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, unsigned int Color, int FontHandle, unsigned int EdgeColor, int VerticalFlag, const char* String);
 int DrawModiNStringFToHandle(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, unsigned int Color, int FontHandle, unsigned int EdgeColor, int VerticalFlag, const char* String, size_t StringLength);
 int DrawModiFormatStringFToHandle(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, unsigned int Color, int FontHandle, unsigned int EdgeColor, int VerticalFlag, const char* FormatString, ...);
-

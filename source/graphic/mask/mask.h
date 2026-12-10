@@ -16,10 +16,25 @@
 int CreateMaskScreen(void);
 // マスク画面を削除する
 int DeleteMaskScreen(void);
+// マスク画面として使うグラフィックの、マスクの値に使うチャンネル( SetMaskScreenGraphUseChannel )
+#define DX_MASKGRAPH_CH_A (0) // アルファ( 既定 )
+#define DX_MASKGRAPH_CH_R (1) // 赤
+#define DX_MASKGRAPH_CH_G (2) // 緑
+#define DX_MASKGRAPH_CH_B (3) // 青
+
 // マスク画面を指定の値で塗りつぶす( Flag  TRUE:0xff  FALSE:0。描画先の高さの分だけ )
 int FillMaskScreen(int Flag);
 // マスク画面の有効の有無を変更する( マスク画面が無いときは -1 )
 int SetUseMaskScreenFlag(int ValidFlag);
+// マスクの値に対する効果を逆転させる( 0：マスク値が 0 の画素だけ描く  0 以外：マスク値が 255 の画素だけ描く )
+int SetMaskReverseEffectFlag(int ReverseFlag);
+// マスク画面の有効の有無を得る( SetUseMaskScreenFlag で設定した値。マスク画面があるかは見ない )
+int GetUseMaskScreenFlag(void);
+// マスクの値の代わりに使うグラフィックを設定する( MakeScreen で作った画面。-1 で解除 )。無効なハンドルや、画面でない画像は -1
+//   使うと、マスクの値の代わりにグラフィックの 1 チャンネルが使われ、描く側の割合が 1 − 値 になる( 反転なら 値 )
+int SetMaskScreenGraph(int GraphHandle);
+// マスク用のグラフィックの、どのチャンネルを使うか( DX_MASKGRAPH_CH_A〜B。範囲外は -1 )
+int SetMaskScreenGraphUseChannel(int UseChannel);
 
 // 空( 全て 0 )のマスクデータを作る。マスクハンドルを返す。失敗は -1
 int MakeMask(int Width, int Height);

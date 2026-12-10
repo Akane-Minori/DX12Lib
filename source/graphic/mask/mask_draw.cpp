@@ -3,10 +3,12 @@
 //     1. 描画先の描画エリアを、作業用テクスチャへコピーする
 //     2. 作業用テクスチャに描く( 深度は、元のまま )
 //     3. マスク画像を見て、マスク値が 0 の画素だけ( 反転なら 255 の画素だけ )、描画先へ戻す
+//   マスク用のグラフィック( SetMaskScreenGraph )があるときは、3 で、捨てずに、グラフィックの 1 チャンネルから決めたアルファで、アルファブレンドして戻す
 //   マルチサンプルの画面は、まだ対応しない( マスクなしで描く )
 #include "mask_internal.h"
 #include "../graphic_internal.h"
 #include "../screen/screen_internal.h"
+#include "../image/image_internal.h"
 #include "mask_vs.h"
 #include "mask_ps.h"
 
@@ -21,7 +23,9 @@ using Microsoft::WRL::ComPtr;
 struct MaskConstants
 {
 	int Reverse;
-	int Pad[3];
+	int Channel;  // マスク用のグラフィックの、使うチャンネル
+	int UseGraph; // 1：マスク用のグラフィックを使う
+	int Pad;
 };
 
 // 作業用テクスチャ( 描画先と同じ形式。常に RENDER_TARGET の状態に戻しておく )
@@ -36,7 +40,14 @@ static int g_TexHeight = 0;
 static ComPtr<ID3D12DescriptorHeap> g_HeapRtv; // 作業用テクスチャの RTV( 1 個 )
 static ComPtr<ID3D12DescriptorHeap> g_HeapSrv; // シェーダーから見える。[0]：作業用テクスチャ、[1]：マスク画像
 static ComPtr<ID3D12RootSignature> g_RootSignature;
-static ComPtr<ID3D12PipelineState> g_Pso[ScreenFormat_Count];
+// 合成の描画設定。[形式][0：マスク画像( ブレンドなし )  1：マスク用のグラフィック( アルファブレンド )]
+static ComPtr<ID3D12PipelineState> g_Pso[ScreenFormat_Count][2];
+
+// マスク用のグラフィックの SRV。g_HeapSrv の [2] 以降に、使うたびに 1 個ずつ作る( GPU が使い終わるまで、書き換えない )
+static const int MaxGraphSlot = 16;
+static ID3D12Resource* g_GraphSlotRes[MaxGraphSlot] = {};
+static int g_GraphSlotCount = 0;
+static UINT g_SrvIncrement = 0;
 
 // GPU が使い終わるまで残しておく一時リソース( 転送用のバッファ )
 static std::vector<ComPtr<ID3D12Resource>> g_KeepAlive;
@@ -69,7 +80,7 @@ static bool EnsureCommon()
 
 	D3D12_DESCRIPTOR_HEAP_DESC srvDesc = {};
 	srvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-	srvDesc.NumDescriptors = 2;
+	srvDesc.NumDescriptors = 2 + MaxGraphSlot;
 	srvDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 	if (FAILED(g_pDevice->CreateDescriptorHeap(&srvDesc, IID_PPV_ARGS(&g_HeapSrv))))
 	{
@@ -77,25 +88,31 @@ static bool EnsureCommon()
 		return false;
 	}
 
-	// SRV 2 個( t0：作業用テクスチャ、t1：マスク画像 )と、ルート定数( b0 )
-	D3D12_DESCRIPTOR_RANGE range = {};
-	range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-	range.NumDescriptors = 2;
-	range.BaseShaderRegister = 0;
-	range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+	// SRV 2 個( t0：作業用テクスチャ、t1：マスク画像かマスク用のグラフィック。別々のテーブルにする )と、ルート定数( b0 )
+	D3D12_DESCRIPTOR_RANGE ranges[2] = {};
+	for (int i = 0; i < 2; i++)
+	{
+		ranges[i].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+		ranges[i].NumDescriptors = 1;
+		ranges[i].BaseShaderRegister = (UINT)i;
+		ranges[i].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+	}
 
-	D3D12_ROOT_PARAMETER params[2] = {};
-	params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-	params[0].DescriptorTable.NumDescriptorRanges = 1;
-	params[0].DescriptorTable.pDescriptorRanges = &range;
-	params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-	params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-	params[1].Constants.ShaderRegister = 0;
-	params[1].Constants.Num32BitValues = sizeof(MaskConstants) / 4;
-	params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	D3D12_ROOT_PARAMETER params[3] = {};
+	for (int i = 0; i < 2; i++)
+	{
+		params[i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+		params[i].DescriptorTable.NumDescriptorRanges = 1;
+		params[i].DescriptorTable.pDescriptorRanges = &ranges[i];
+		params[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	}
+	params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	params[2].Constants.ShaderRegister = 0;
+	params[2].Constants.Num32BitValues = sizeof(MaskConstants) / 4;
+	params[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
 	D3D12_ROOT_SIGNATURE_DESC rsDesc = {};
-	rsDesc.NumParameters = 2;
+	rsDesc.NumParameters = 3;
 	rsDesc.pParameters = params;
 	rsDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
 
@@ -107,14 +124,39 @@ static bool EnsureCommon()
 		g_HeapRtv.Reset();
 		return false;
 	}
+	g_SrvIncrement = g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 	return true;
 }
 
-// 合成の描画設定( PSO )。形式ごとに、初めて使うときに作る
-static ID3D12PipelineState* GetPso(ScreenFormat Format)
+// マスク用のグラフィックの SRV の場所( 0 から数えた番号 )。作ってなければ作る。もう作れないときは -1
+static int GetGraphSlot(ID3D12Resource* pTexture)
+{
+	for (int i = 0; i < g_GraphSlotCount; i++)
+	{
+		if (g_GraphSlotRes[i] == pTexture) return i;
+	}
+	if (g_GraphSlotCount >= MaxGraphSlot) return -1;
+
+	const int index = g_GraphSlotCount;
+	D3D12_SHADER_RESOURCE_VIEW_DESC srv = {};
+	srv.Format = pTexture->GetDesc().Format;
+	srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+	srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+	srv.Texture2D.MipLevels = 1;
+	D3D12_CPU_DESCRIPTOR_HANDLE handle = g_HeapSrv->GetCPUDescriptorHandleForHeapStart();
+	handle.ptr += (SIZE_T)(2 + index) * g_SrvIncrement;
+	g_pDevice->CreateShaderResourceView(pTexture, &srv, handle);
+
+	g_GraphSlotRes[index] = pTexture;
+	g_GraphSlotCount++;
+	return index;
+}
+
+// 合成の描画設定( PSO )。形式ごとに、初めて使うときに作る( UseGraph：マスク用のグラフィックを、アルファブレンドで戻す )
+static ID3D12PipelineState* GetPso(ScreenFormat Format, bool UseGraph)
 {
 	if ((int)Format < 0 || Format >= ScreenFormat_Count) return nullptr;
-	ComPtr<ID3D12PipelineState>& slot = g_Pso[Format];
+	ComPtr<ID3D12PipelineState>& slot = g_Pso[Format][UseGraph ? 1 : 0];
 	if (slot) return slot.Get();
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
@@ -130,8 +172,20 @@ static ID3D12PipelineState* GetPso(ScreenFormat Format)
 	psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
 	psoDesc.DepthStencilState.DepthEnable = FALSE;
 	psoDesc.DepthStencilState.StencilEnable = FALSE;
-	// ブレンドなし( 戻す画素は、そのまま上書きする )
+	// マスク画像：ブレンドなし( 戻す画素は、そのまま上書きする )
 	psoDesc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+	// マスク用のグラフィック：描く側のアルファで、描画先に重ねる( 本家の StretchRect のアルファブレンドと同じ )
+	if (UseGraph)
+	{
+		D3D12_RENDER_TARGET_BLEND_DESC& rt = psoDesc.BlendState.RenderTarget[0];
+		rt.BlendEnable = TRUE;
+		rt.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+		rt.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+		rt.BlendOp = D3D12_BLEND_OP_ADD;
+		rt.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA;
+		rt.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+		rt.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+	}
 
 	if (FAILED(g_pDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&slot)))) return nullptr;
 	return slot.Get();
@@ -289,7 +343,23 @@ void GraphicMaskDraw_FlushBatch()
 		Graphic_FlushBatchNoMask();
 		return;
 	}
-	ID3D12PipelineState* pPso = GetPso(dest.Format);
+
+	// マスク用のグラフィックがあれば、それを使う( 描画先自身や、SRV を作れないときは、使わない )
+	bool useGraph = false;
+	int graphSlot = 0;
+	if (info.GraphHandle != 0)
+	{
+		GraphicHandleData* pGraph = GraphicImage_Find(info.GraphHandle);
+		if (pGraph != nullptr && pGraph->Texture && pGraph->Texture.Get() != dest.pResource)
+		{
+			// 描いている最中の画面なら読める状態にする( マルチサンプルの画面は、変換する )
+			GraphicImage_TransitionScreenToShaderResource(info.GraphHandle);
+			graphSlot = GetGraphSlot(pGraph->Texture.Get());
+			useGraph = graphSlot >= 0;
+		}
+	}
+
+	ID3D12PipelineState* pPso = GetPso(dest.Format, useGraph);
 	if (pPso == nullptr)
 	{
 		Graphic_FlushBatchNoMask();
@@ -308,8 +378,8 @@ void GraphicMaskDraw_FlushBatch()
 		return;
 	}
 
-	// マスク画像を最新にする
-	UploadDirty(info);
+	// マスク画像を最新にする( マスク用のグラフィックを使うときは、マスク画像は使わないので、転送しない )
+	if (!useGraph) UploadDirty(info);
 
 	// 1. 描画先の今の内容を、作業用テクスチャへコピーする
 	{
@@ -349,10 +419,16 @@ void GraphicMaskDraw_FlushBatch()
 	g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	ID3D12DescriptorHeap* heaps[] = { g_HeapSrv.Get() };
 	g_pCmdList->SetDescriptorHeaps(1, heaps);
-	g_pCmdList->SetGraphicsRootDescriptorTable(0, g_HeapSrv->GetGPUDescriptorHandleForHeapStart());
+	const D3D12_GPU_DESCRIPTOR_HANDLE heapStart = g_HeapSrv->GetGPUDescriptorHandleForHeapStart();
+	g_pCmdList->SetGraphicsRootDescriptorTable(0, heapStart); // t0：作業用テクスチャ
+	D3D12_GPU_DESCRIPTOR_HANDLE maskHandle = heapStart;
+	maskHandle.ptr += (UINT64)(useGraph ? 2 + graphSlot : 1) * g_SrvIncrement;
+	g_pCmdList->SetGraphicsRootDescriptorTable(1, maskHandle); // t1：マスク画像かマスク用のグラフィック
 	MaskConstants constants = {};
 	constants.Reverse = info.Reverse ? 1 : 0;
-	g_pCmdList->SetGraphicsRoot32BitConstants(1, sizeof(MaskConstants) / 4, &constants, 0);
+	constants.Channel = info.GraphChannel;
+	constants.UseGraph = useGraph ? 1 : 0;
+	g_pCmdList->SetGraphicsRoot32BitConstants(2, sizeof(MaskConstants) / 4, &constants, 0);
 	g_pCmdList->DrawInstanced(3, 1, 0, 0);
 
 	Barrier(g_Work.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -367,12 +443,18 @@ void GraphicMaskDraw_FlushBatch()
 void GraphicMaskDraw_ResetFrame()
 {
 	g_KeepAlive.clear();
+	g_GraphSlotCount = 0; // GPU が使い終わったので、マスク用のグラフィックの SRV は、また作れる
 }
 
 void GraphicMaskDraw_End()
 {
 	g_KeepAlive.clear();
-	for (int i = 0; i < ScreenFormat_Count; i++) g_Pso[i].Reset();
+	g_GraphSlotCount = 0;
+	for (int i = 0; i < ScreenFormat_Count; i++)
+	{
+		g_Pso[i][0].Reset();
+		g_Pso[i][1].Reset();
+	}
 	g_RootSignature.Reset();
 	g_Work.Reset();
 	g_MaskTex.Reset();

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "draw_setting/draw_setting.h"
 #include "filter/filter.h"

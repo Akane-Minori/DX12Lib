@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // 基本の構造体( 本家 DxLib.h の MATRIX、VECTOR、FLOAT2、COLOR_F、COLOR_U8、FLOAT4、DOUBLE4、INT4 と同じ )
 // ３Ｄ、サウンド、そのほかで共通に使う

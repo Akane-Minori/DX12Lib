@@ -26,6 +26,8 @@ struct GraphicMaskDrawInfo
 	int Pitch;                   // 1 行のバイト数
 	int SizeX, SizeY;            // マスク画面の大きさ
 	int Reverse;                 // 反転効果( 0 でない：マスク値が 255 の画素だけ描く )
+	int GraphHandle;             // マスクの値の代わりに使うグラフィック( 画面 )。0：使わない
+	int GraphChannel;            // GraphHandle の、使うチャンネル( DX_MASKGRAPH_CH_ )
 };
 bool GraphicMask_GetDrawInfo(GraphicMaskDrawInfo* pInfo);
 

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // ハンドルの種類（本家と同じ値）
 #define DX_HANDLETYPE_GRAPH 1 // グラフィックハンドル
@@ -45,5 +45,3 @@ int SetASyncLoadThreadNum(int ThreadNum);
 
 // 行っている非同期読み込みの数を取得する
 int GetASyncLoadNum(void);
-
-

@@ -197,6 +197,352 @@ int DrawOval(int x, int y, int rx, int ry, unsigned int Color, int FillFlag, int
 }
 
 
+// ------------------------------------------------------------------------------------------------
+// 色付きの四角(三角形2個)を out に足す。頂点の並びは本家と同じ
+// ------------------------------------------------------------------------------------------------
+static void AddColorRect(std::vector<ColorVertex2D>& out, float x1, float y1, float x2, float y2, const float c[4])
+{
+	float nx1, ny1, nx2, ny2;
+	Graphic_ScreenToNDC(x1, y1, nx1, ny1);
+	Graphic_ScreenToNDC(x2, y2, nx2, ny2);
+	const ColorVertex2D v[6] = {
+		{ nx1, ny1, c[0], c[1], c[2], c[3] },
+		{ nx2, ny1, c[0], c[1], c[2], c[3] },
+		{ nx1, ny2, c[0], c[1], c[2], c[3] },
+		{ nx2, ny2, c[0], c[1], c[2], c[3] },
+		{ nx1, ny2, c[0], c[1], c[2], c[3] },
+		{ nx2, ny1, c[0], c[1], c[2], c[3] },
+	};
+	out.insert(out.end(), v, v + 6);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 塗りつぶしの四角を描画
+//   x、y が逆なら入れ替える。描画範囲での切り取りは scissor(SetDrawArea)が行う
+// ------------------------------------------------------------------------------------------------
+int DrawFillBox(int x1, int y1, int x2, int y2, unsigned int Color)
+{
+	int b;
+	if (x1 > x2) { b = x1; x1 = x2; x2 = b; }
+	if (y1 > y2) { b = y1; y1 = y2; y2 = b; }
+	float c[4]; ColorToFloat4(Color, c);
+	std::vector<ColorVertex2D> v;
+	AddColorRect(v, (float)x1, (float)y1, (float)x2, (float)y2, c);
+	GraphicPrimitive_PushTriangles(v.data(), v.size(), DrawSetting_GetRenderBlend(false));
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 四角の枠を描画( 太さ指定あり )
+//   Thickness <= 1：幅1pxの枠で、囲む範囲は [x1,x2) x [y1,y2)
+//   Thickness >= 2：外側 OutT、内側 InT で決まる幅の枠( 4辺は角で重ならない )
+// ------------------------------------------------------------------------------------------------
+int DrawLineBox(int x1, int y1, int x2, int y2, unsigned int Color, int Thickness)
+{
+	// 本家は、x か y のどちらかが逆なら、2点をまるごと入れ替える
+	if (x1 > x2 || y1 > y2)
+	{
+		int bx = x1, by = y1;
+		x1 = x2; y1 = y2;
+		x2 = bx; y2 = by;
+	}
+	const float fx1 = (float)x1, fy1 = (float)y1, fx2 = (float)x2, fy2 = (float)y2;
+	float c[4]; ColorToFloat4(Color, c);
+	std::vector<ColorVertex2D> v;
+	v.reserve(24);
+
+	if (Thickness <= 1)
+	{
+		AddColorRect(v, fx1,        fy1,        fx2,        fy1 + 1.0f, c);	// 上
+		AddColorRect(v, fx2 - 1.0f, fy1 + 1.0f, fx2,        fy2,        c);	// 右
+		AddColorRect(v, fx1,        fy1 + 1.0f, fx1 + 1.0f, fy2,        c);	// 左
+		AddColorRect(v, fx1 + 1.0f, fy2 - 1.0f, fx2 - 1.0f, fy2,        c);	// 下
+	}
+	else
+	{
+		float OutT, InT;
+		if (Thickness & 1) { OutT = (float)(Thickness >> 1);       InT = (float)((Thickness >> 1) + 1); }
+		else               { OutT = (float)((Thickness >> 1) - 1); InT = (float)((Thickness >> 1) + 1); }
+		AddColorRect(v, fx1 - OutT, fy1 - OutT, fx2 + OutT, fy1 + InT,  c);	// 上
+		AddColorRect(v, fx2 - InT,  fy1 + InT,  fx2 + OutT, fy2 + OutT, c);	// 右
+		AddColorRect(v, fx1 - OutT, fy1 + InT,  fx1 + InT,  fy2 + OutT, c);	// 左
+		AddColorRect(v, fx1 + InT,  fy2 - InT,  fx2 - InT,  fy2 + OutT, c);	// 下
+	}
+	GraphicPrimitive_PushTriangles(v.data(), v.size(), DrawSetting_GetRenderBlend(false));
+	return 0;
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// 四角形(頂点4つ)を描画
+//   塗り：三角形2個( 頂点 1,2,4 と 3,4,2 )。線：辺 1→2→3→4→1 を DrawLine で描く
+// ------------------------------------------------------------------------------------------------
+int DrawQuadrangle(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, unsigned int Color, int FillFlag)
+{
+	if (FillFlag)
+	{
+		float c[4]; ColorToFloat4(Color, c);
+		float n1x, n1y, n2x, n2y, n3x, n3y, n4x, n4y;
+		Graphic_ScreenToNDC((float)x1, (float)y1, n1x, n1y);
+		Graphic_ScreenToNDC((float)x2, (float)y2, n2x, n2y);
+		Graphic_ScreenToNDC((float)x3, (float)y3, n3x, n3y);
+		Graphic_ScreenToNDC((float)x4, (float)y4, n4x, n4y);
+		const ColorVertex2D verts[6] = {
+			{ n1x, n1y, c[0], c[1], c[2], c[3] },
+			{ n2x, n2y, c[0], c[1], c[2], c[3] },
+			{ n4x, n4y, c[0], c[1], c[2], c[3] },
+			{ n3x, n3y, c[0], c[1], c[2], c[3] },
+			{ n4x, n4y, c[0], c[1], c[2], c[3] },
+			{ n2x, n2y, c[0], c[1], c[2], c[3] },
+		};
+		GraphicPrimitive_PushTriangles(verts, 6, DrawSetting_GetRenderBlend(false));
+	}
+	else
+	{
+		DrawLine(x1, y1, x2, y2, Color);
+		DrawLine(x2, y2, x3, y3, Color);
+		DrawLine(x3, y3, x4, y4, Color);
+		DrawLine(x4, y4, x1, y1, Color);
+	}
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 楕円( 32角形 )を、float の中心と半径で描画する( DrawOval と同じ分割数。DrawOval_Rect と DrawRoundRect の内部用 )
+// ------------------------------------------------------------------------------------------------
+static void DrawOvalF32(float cx, float cy, float rx, float ry, unsigned int Color, int FillFlag)
+{
+	const int Segments = 32;
+	float c[4]; ColorToFloat4(Color, c);
+	std::vector<ColorVertex2D> out;
+	float px = cx + rx, py = cy;
+	for (int i = 1; i <= Segments; ++i)
+	{
+		const double angle = (2.0 * 3.14159265358979 * i) / Segments;
+		const float curX = cx + rx * (float)cos(angle);
+		const float curY = cy + ry * (float)sin(angle);
+		float nx[3], ny[3];
+		Graphic_ScreenToNDC(px, py, nx[0], ny[0]);
+		Graphic_ScreenToNDC(curX, curY, nx[1], ny[1]);
+		if (FillFlag)
+		{
+			Graphic_ScreenToNDC(cx, cy, nx[2], ny[2]);
+			const ColorVertex2D t[3] = {
+				{ nx[2], ny[2], c[0], c[1], c[2], c[3] },
+				{ nx[0], ny[0], c[0], c[1], c[2], c[3] },
+				{ nx[1], ny[1], c[0], c[1], c[2], c[3] },
+			};
+			out.insert(out.end(), t, t + 3);
+		}
+		else
+		{
+			const ColorVertex2D l[2] = {
+				{ nx[0], ny[0], c[0], c[1], c[2], c[3] },
+				{ nx[1], ny[1], c[0], c[1], c[2], c[3] },
+			};
+			out.insert(out.end(), l, l + 2);
+		}
+		px = curX;
+		py = curY;
+	}
+	if (FillFlag) GraphicPrimitive_PushTriangles(out.data(), out.size(), DrawSetting_GetRenderBlend(false));
+	else          GraphicPrimitive_PushLines(out.data(), out.size(), DrawSetting_GetRenderBlend(false));
+}
+
+// ------------------------------------------------------------------------------------------------
+// 四角に内接する楕円を描画( 囲む範囲は [x1,x2) x [y1,y2) )
+//   本家は、幅・高さの半分が 0 になる大きさ( 1px )だと、何も描かない
+// ------------------------------------------------------------------------------------------------
+int DrawOval_Rect(int x1, int y1, int x2, int y2, unsigned int Color, int FillFlag)
+{
+	if (x1 >= x2 || y1 >= y2) return 0;
+	const int w = x2 - x1, h = y2 - y1;
+	if (w / 2 == 0 || h / 2 == 0) return -1;
+	DrawOvalF32((x1 + x2) * 0.5f, (y1 + y2) * 0.5f, w * 0.5f, h * 0.5f, Color, FillFlag);
+	return 0;
+}
+
+// 描画範囲を元に戻す( full：描画先全体のままだった )
+static void RestoreDrawArea(bool full, const RECT& backup)
+{
+	if (full)
+	{
+		FlushCurrentBatch();
+		DrawSetting_ResetDrawArea();
+		Screen_ApplyScissor();
+	}
+	else
+	{
+		SetDrawArea(backup.left, backup.top, backup.right, backup.bottom);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+// 角の丸い四角形を描画
+//   塗り：DrawBox 3個( 中央、左、右 )。線：描画範囲を絞って DrawBox の枠を3回。
+//   4隅：描画範囲を角に絞って、楕円を描く( 中心は右が x2-rx-1、下が y2-ry-1 )。
+//   ※ 線の3回は、本家と同じく元の描画範囲と重ねずに SetDrawArea する( 範囲の外にもはみ出る )
+//   ※ 2D行列は、こちらに無いので、AA版への切り替えは無し
+// ------------------------------------------------------------------------------------------------
+int DrawRoundRect(int x1, int y1, int x2, int y2, int rx, int ry, unsigned int Color, int FillFlag)
+{
+	// 元の描画範囲を保存( 描画先全体のままなら full )
+	RECT backup = { 0, 0, 0, 0 };
+	const bool full = !DrawSetting_GetDrawArea(&backup);
+
+	if (rx <= 0) rx = 1;
+	if (ry <= 0) ry = 1;
+	int t;
+	if (x2 < x1) { t = x1; x1 = x2; x2 = t; }
+	if (y2 < y1) { t = y1; y1 = y2; y2 = t; }
+	if (rx * 2 > x2 - x1) rx = (x2 - x1) / 2;
+	if (ry * 2 > y2 - y1) ry = (y2 - y1) / 2;
+
+	if (FillFlag)
+	{
+		DrawBox(x1 + rx, y1,      x2 - rx, y2,      Color, TRUE, 1);
+		DrawBox(x1,      y1 + ry, x1 + rx, y2 - ry, Color, TRUE, 1);
+		DrawBox(x2 - rx, y1 + ry, x2,      y2 - ry, Color, TRUE, 1);
+	}
+	else
+	{
+		SetDrawArea(x1 + rx, y1,      x2 - rx, y2);      DrawBox(x1, y1, x2, y2, Color, FALSE, 1);
+		SetDrawArea(x1,      y1 + ry, x1 + rx, y2 - ry); DrawBox(x1, y1, x2, y2, Color, FALSE, 1);
+		SetDrawArea(x2 - rx, y1 + ry, x2,      y2 - ry); DrawBox(x1, y1, x2, y2, Color, FALSE, 1);
+		RestoreDrawArea(full, backup);
+	}
+
+	// 4隅( 左上、右上、左下、右下 )：描画範囲( l,t,r,b )と、楕円の中心( ox,oy )
+	const struct { int l, t, r, b, ox, oy; } corners[4] = {
+		{ x1,      y1,      x1 + rx, y1 + ry, x1 + rx,     y1 + ry     },
+		{ x2 - rx, y1,      x2,      y1 + ry, x2 - rx - 1, y1 + ry     },
+		{ x1,      y2 - ry, x1 + rx, y2,      x1 + rx,     y2 - ry - 1 },
+		{ x2 - rx, y2 - ry, x2,      y2,      x2 - rx - 1, y2 - ry - 1 },
+	};
+	for (int i = 0; i < 4; i++)
+	{
+		int l = corners[i].l, tp = corners[i].t, r = corners[i].r, b = corners[i].b;
+		if (!full)	// 元の描画範囲と重なる所だけにする
+		{
+			if (l  < backup.left)   l  = backup.left;
+			if (tp < backup.top)    tp = backup.top;
+			if (r  > backup.right)  r  = backup.right;
+			if (b  > backup.bottom) b  = backup.bottom;
+		}
+		if (r < l) r = l;
+		if (b < tp) b = tp;
+		if (SetDrawArea(l, tp, r, b) != 0) break;
+		// 本家の楕円は、中心から rx 先の画素まで塗る( 画素の中心で数える )ので、float では +0.5 ずつ広げる
+		if (rx > 0 && ry > 0) DrawOvalF32(corners[i].ox + 0.5f, corners[i].oy + 0.5f, rx + 0.5f, ry + 0.5f, Color, FillFlag);
+	}
+
+	// 描画範囲を元に戻す
+	RestoreDrawArea(full, backup);
+	return 0;
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// 点・線・四角の集合の共通：色( 0xRRGGBB )と pal( α )を、頂点の色にする
+//   本家と同じく、SetDrawBright も、ブレンドのパラメータも使わない( α は pal の下位8ビット )
+// ------------------------------------------------------------------------------------------------
+static void SetColorPal(unsigned int Color, int pal, float c[4])
+{
+	c[0] = ((Color >> 16) & 0xFF) / 255.0f;
+	c[1] = ((Color >> 8) & 0xFF) / 255.0f;
+	c[2] = (Color & 0xFF) / 255.0f;
+	c[3] = (pal & 0xFF) / 255.0f;
+}
+
+// 一度に積む数( 1回のバッチの上限 MaxPrimitiveVertexCount を超えないようにする )
+static const int SetDrawChunk = 8192;
+
+// ------------------------------------------------------------------------------------------------
+// 点の集合を描画( 本家は点として描く。ここでは、同じ画素の 1x1 の四角にする )
+// ------------------------------------------------------------------------------------------------
+int DrawPixelSet(const POINTDATA* PointData, int Num)
+{
+	if (Num <= 0) return 0;
+	if (PointData == NULL) return -1;
+	const int blend = DrawSetting_GetRenderBlend(false);
+	std::vector<ColorVertex2D> v;
+	for (int i = 0; i < Num; i += SetDrawChunk)
+	{
+		const int n = (Num - i) < SetDrawChunk ? (Num - i) : SetDrawChunk;
+		v.clear();
+		for (int j = 0; j < n; j++)
+		{
+			const POINTDATA& p = PointData[i + j];
+			float c[4]; SetColorPal(p.color, p.pal, c);
+			AddColorRect(v, (float)p.x, (float)p.y, (float)p.x + 1.0f, (float)p.y + 1.0f, c);
+		}
+		GraphicPrimitive_PushTriangles(v.data(), v.size(), blend);
+	}
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 線の集合を描画
+//   本家と同じく、x が同じなら終点の y を、y が同じなら終点の x を、0.1 だけ始点側へ寄せる
+// ------------------------------------------------------------------------------------------------
+int DrawLineSet(const LINEDATA* LineData, int Num)
+{
+	if (Num <= 0) return 0;
+	if (LineData == NULL) return -1;
+	const int blend = DrawSetting_GetRenderBlend(false);
+	std::vector<ColorVertex2D> v;
+	for (int i = 0; i < Num; i += SetDrawChunk)
+	{
+		const int n = (Num - i) < SetDrawChunk ? (Num - i) : SetDrawChunk;
+		v.clear();
+		for (int j = 0; j < n; j++)
+		{
+			const LINEDATA& l = LineData[i + j];
+			float c[4]; SetColorPal(l.color, l.pal, c);
+			const float fx1 = (float)l.x1, fy1 = (float)l.y1;
+			float fx2 = (float)l.x2, fy2 = (float)l.y2;
+			if (l.x1 == l.x2) fy2 += l.y2 > l.y1 ? -0.1f : 0.1f;
+			if (l.y1 == l.y2) fx2 += l.x2 > l.x1 ? -0.1f : 0.1f;
+			float nx1, ny1, nx2, ny2;
+			Graphic_ScreenToNDC(fx1, fy1, nx1, ny1);
+			Graphic_ScreenToNDC(fx2, fy2, nx2, ny2);
+			const ColorVertex2D lv[2] = {
+				{ nx1, ny1, c[0], c[1], c[2], c[3] },
+				{ nx2, ny2, c[0], c[1], c[2], c[3] },
+			};
+			v.insert(v.end(), lv, lv + 2);
+		}
+		GraphicPrimitive_PushLines(v.data(), v.size(), blend);
+	}
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 四角( 塗りつぶし )の集合を描画
+//   本家は、x、y を小さい順に直した値を作りますが、頂点には元の座標を使う。同じ範囲を塗るので、そのまま使う
+// ------------------------------------------------------------------------------------------------
+int DrawBoxSet(const RECTDATA* RectData, int Num)
+{
+	if (Num <= 0) return 0;
+	if (RectData == NULL) return -1;
+	const int blend = DrawSetting_GetRenderBlend(false);
+	std::vector<ColorVertex2D> v;
+	for (int i = 0; i < Num; i += SetDrawChunk)
+	{
+		const int n = (Num - i) < SetDrawChunk ? (Num - i) : SetDrawChunk;
+		v.clear();
+		for (int j = 0; j < n; j++)
+		{
+			const RECTDATA& r = RectData[i + j];
+			float c[4]; SetColorPal(r.color, r.pal, c);
+			AddColorRect(v, (float)r.x1, (float)r.y1, (float)r.x2, (float)r.y2, c);
+		}
+		GraphicPrimitive_PushTriangles(v.data(), v.size(), blend);
+	}
+	return 0;
+}
+
+
 // ================================================================================================
 // アンチエイリアス(AA)付きの図形描画
 //   縁を、幅1pxの帯の「頂点アルファ 1→0」でぼかす(本家は専用のぼかしテクスチャを使うので、絵は同じにならない)。
@@ -548,4 +894,3 @@ unsigned int GetPixel(int x, int y)
 	if (!Screen_ReadPixel(x, y, rgba)) return 0xffffffff;
 	return 0xff000000u | ((unsigned int)rgba[0] << 16) | ((unsigned int)rgba[1] << 8) | (unsigned int)rgba[2];
 }
-

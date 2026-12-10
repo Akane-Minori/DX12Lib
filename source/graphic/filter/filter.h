@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // フィルター( GraphFilter 系 )の種類
 #define DX_GRAPH_FILTER_MONO                (0)  // モノトーン
@@ -115,4 +115,3 @@ int GraphBlendRectBlt2(int SrcGrHandle, int BlendGrHandle, int DestGrHandle, int
 int SetGraphFilterBltBlendMode(int BlendMode);
 // GraphBlend で、元画像とブレンド画像の大きさが違うときの拡大縮小( TRUE:バイリニア( 既定 ) FALSE:ネアレスト )
 int SetGraphBlendScalingFilterMode(int IsBilinearFilter);
-

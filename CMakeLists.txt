@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(DX12Lib)
+# ランタイムは DxLib の手順に合わせて /MT( Debug は /MTd )。Debug の .lib には _d を付ける
+# FetchContent で取り込むライブラリにも効くように、ここで指定する
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set(USE_MSVC_RUNTIME_LIBRARY_DLL OFF CACHE BOOL "" FORCE)
+set(CMAKE_DEBUG_POSTFIX "_d")
 
 # 文字コードの指定。add_compile_options は「この行より後に作る対象」にしか効かないので、先頭に置く
 if (MSVC)
@@ -67,12 +73,15 @@ compile_hlsl("${SHADER_DIR}/filter.hlsl"    VSMain vs_5_0 g_FilterVS    "${SHADE
 compile_hlsl("${SHADER_DIR}/filter.hlsl"    PSMain ps_5_0 g_FilterPS    "${SHADER_GEN_DIR}/filter_ps.h")
 compile_hlsl("${SHADER_DIR}/mask.hlsl"      VSMain vs_5_0 g_MaskVS      "${SHADER_GEN_DIR}/mask_vs.h")
 compile_hlsl("${SHADER_DIR}/mask.hlsl"      PSMain ps_5_0 g_MaskPS      "${SHADER_GEN_DIR}/mask_ps.h")
+compile_hlsl("${SHADER_DIR}/polygon.hlsl"   VSMain vs_5_0 g_PolyVS      "${SHADER_GEN_DIR}/polygon_vs.h")
+compile_hlsl("${SHADER_DIR}/polygon.hlsl"   PSMain ps_5_0 g_PolyPS      "${SHADER_GEN_DIR}/polygon_ps.h")
 
 add_custom_target(CompileShaders DEPENDS
     "${SHADER_GEN_DIR}/primitive_vs.h" "${SHADER_GEN_DIR}/primitive_ps.h"
     "${SHADER_GEN_DIR}/image_vs.h"     "${SHADER_GEN_DIR}/image_ps.h"
     "${SHADER_GEN_DIR}/filter_vs.h"    "${SHADER_GEN_DIR}/filter_ps.h"
     "${SHADER_GEN_DIR}/mask_vs.h"      "${SHADER_GEN_DIR}/mask_ps.h"
+    "${SHADER_GEN_DIR}/polygon_vs.h"   "${SHADER_GEN_DIR}/polygon_ps.h"
 )
 
 # インクルード
@@ -107,6 +116,7 @@ add_library(DX12Library STATIC
     "source/graphic/image/image_draw.cpp"
     "source/graphic/image/image_zbuffer.cpp"
     "source/graphic/image/image_init.cpp"
+    "source/graphic/image/image_polygon.cpp"
     "source/graphic/filter/filter.cpp"
     "source/graphic/filter/filter_init.cpp"
     "source/graphic/text/text_init.cpp"
@@ -148,6 +158,8 @@ if(WIN32)
 endif()
 
 target_include_directories(DX12Library PUBLIC "source")
+# CMake でビルドするときは、dx12lib.h の #pragma comment を使わない( リンクは CMake が行う )
+target_compile_definitions(DX12Library PUBLIC DX12LIB_NO_AUTOLINK)
 target_include_directories(DX12Library PRIVATE "${SHADER_GEN_DIR}")
 target_include_directories(DX12Library PRIVATE "${stb_SOURCE_DIR}" "${SHADER_GEN_DIR}")
 target_link_libraries(DX12Library PRIVATE glfw d3d12 dxgi miniaudio spine-cpp)

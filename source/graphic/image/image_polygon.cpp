@@ -1,0 +1,317 @@
+// ポリゴン描画( DrawPolygon 系 )：頂点ごとの座標・UV・色を指定して、三角形を描く
+//   頂点は、CPU で PolyVertex に変換して、バッチに積む。発行は graphic.cpp の Graphic_FlushBatchNoMask( BatchKind::Poly )。
+//   画像なし( DX_NONE_GRAPH )は、白い 1x1 の画像を使う。
+#include <cstring>
+#include <map>
+#include <tuple>
+#include <vector>
+#include "image.h"
+#include "image_internal.h"
+#include "polygon_vs.h"
+#include "polygon_ps.h"
+#include "../draw_setting/draw_setting.h"
+#include "../draw_setting/draw_setting_internal.h"
+#include "../graphic_internal.h"
+#include "../screen/screen.h"
+#include "../screen/screen_internal.h"
+
+Microsoft::WRL::ComPtr<ID3D12Resource> g_pPolyVB;
+UINT g_PolyVBUsed = 0;
+std::vector<PolyVertex> g_PolyVertices;
+D3D12_GPU_DESCRIPTOR_HANDLE g_BatchPolySrv = {};
+
+// 今のバッチの画像のテクスチャ( 同じテクスチャなら、SRV が別のハンドルでもバッチをまとめるための判定用 )
+static ID3D12Resource* g_BatchPolyTexture = nullptr;
+
+// ------------------------------------------------------------------------------------------------
+// 描画設定(PSO)：画像描画と同じルートシグネチャを使う。頂点の入力だけが違う
+// ------------------------------------------------------------------------------------------------
+static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_PolyPsoCache[RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount]; // [ブレンドの種類][形式][サンプル数]
+static std::map<std::tuple<int, int, int, unsigned long long, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PolyZPsoCache;     // Zバッファを使う PSO
+
+static const D3D12_INPUT_ELEMENT_DESC g_PolyInputLayout[] = {
+	{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT,    0, 0,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+	{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,       0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+	{ "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 20, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+	{ "TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT,       0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+};
+static_assert(sizeof(PolyVertex) == 44, "PolyVertex の大きさが、入力レイアウトと合わない");
+
+ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat)
+{
+	const int sampleIndex = Graphic_SampleIndex(Samples);
+	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count) return nullptr;
+	if (DepthFormat < 0 || DepthFormat > 2) return nullptr;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = ZKey == 0
+		? g_PolyPsoCache[Blend][Format][sampleIndex]
+		: g_PolyZPsoCache[std::make_tuple(Blend, (int)Format, sampleIndex, ZKey, DepthFormat)];
+	if (slot) return slot.Get();
+
+	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
+	psoDesc.pRootSignature = g_pImageRootSignature.Get();
+	psoDesc.VS = { g_PolyVS, sizeof(g_PolyVS) };
+	psoDesc.PS = { g_PolyPS, sizeof(g_PolyPS) };
+	psoDesc.InputLayout = { g_PolyInputLayout, _countof(g_PolyInputLayout) };
+	psoDesc.SampleMask = UINT_MAX;
+	psoDesc.NumRenderTargets = 1;
+	psoDesc.RTVFormats[0] = Graphic_FormatToDxgi(Format);
+	psoDesc.SampleDesc.Count = Samples;
+	psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+	psoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+	psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+	psoDesc.DepthStencilState.DepthEnable = FALSE;
+	psoDesc.DepthStencilState.StencilEnable = FALSE;
+	if (ZKey != 0)
+	{
+		// Zバッファを使う( 画像、図形と同じ )
+		bool write = false;
+		int cmpType = DX_CMP_LESSEQUAL;
+		int bias = 0;
+		DrawSetting_DecodeZKey(ZKey, &write, &cmpType, &bias);
+		psoDesc.DSVFormat = Screen_DepthFormatOf(DepthFormat);
+		psoDesc.DepthStencilState.DepthEnable = TRUE;
+		psoDesc.DepthStencilState.DepthWriteMask = write ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
+		psoDesc.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)cmpType;
+		psoDesc.RasterizerState.DepthBias = bias;
+		psoDesc.RasterizerState.DepthBiasClamp = 0.0f;
+		psoDesc.RasterizerState.SlopeScaledDepthBias = 0.0f;
+	}
+	psoDesc.BlendState.RenderTarget[0] = Graphic_MakeBlendDesc(Blend);
+
+	const HRESULT hr = g_pDevice->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&slot));
+	if (FAILED(hr))
+	{
+		MessageBoxA(nullptr, "ポリゴン描画用PSOの作成に失敗", "PSOエラー", MB_OK);
+		return nullptr;
+	}
+	return slot.Get();
+}
+
+// 頂点バッファ( 1フレーム分 )を、初めて使うときに作る
+static bool PolyEnsureVertexBuffer()
+{
+	if (g_pPolyVB) return true;
+	D3D12_HEAP_PROPERTIES heapProps = {};
+	heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
+	D3D12_RESOURCE_DESC bufDesc = {};
+	bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	bufDesc.Width = sizeof(PolyVertex) * (UINT64)MaxFramePolyVertexCount;
+	bufDesc.Height = 1;
+	bufDesc.DepthOrArraySize = 1;
+	bufDesc.MipLevels = 1;
+	bufDesc.SampleDesc.Count = 1;
+	bufDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+	return SUCCEEDED(g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufDesc,
+		D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&g_pPolyVB)));
+}
+
+// ------------------------------------------------------------------------------------------------
+// 描く画像の用意
+//   画像なし( DX_NONE_GRAPH )は、白い 1x1 の画像( 最初に使うときに作る。InitGraph などで消えたら、作り直す )
+// ------------------------------------------------------------------------------------------------
+static int g_PolyWhiteHandle = -1;
+
+static GraphicHandleData* PolyFindImage(int GrHandle)
+{
+	if ((unsigned int)GrHandle != (unsigned int)DX_NONE_GRAPH) return GraphicImage_Find(GrHandle);
+
+	GraphicHandleData* pWhite = GraphicImage_Find(g_PolyWhiteHandle);
+	if (pWhite != nullptr) return pWhite;
+	const int handle = MakeGraph(1, 1);
+	if (handle < 0) return nullptr;
+	const unsigned char white[4] = { 255, 255, 255, 255 };
+	if (GraphicImage_UpdateRegion(handle, 0, 0, 1, 1, white, 4) != 0) return nullptr;
+	g_PolyWhiteHandle = handle;
+	return GraphicImage_Find(g_PolyWhiteHandle);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 三角形のリスト( 頂点 count 個。3 の倍数 )を、バッチに積む
+// ------------------------------------------------------------------------------------------------
+static void PolyPush(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool transFlag, const PolyVertex* verts, size_t count)
+{
+	const int blend = DrawSetting_GetRenderBlend(transFlag);
+	const int alphaTest = DrawSetting_GetAlphaTestKey();
+	const size_t Chunk = 30000; // 3 の倍数。1回に積む数( バッチの途中で、三角形が切れないようにする )
+
+	for (size_t i = 0; i < count; i += Chunk)
+	{
+		const size_t n = (count - i) < Chunk ? (count - i) : Chunk;
+		const bool sameState = (g_BatchKind == BatchKind::Poly) && (g_BatchPolyTexture == pTexture) && (g_BatchBlend == blend) && (g_BatchAlphaTest == alphaTest);
+		const bool needFlush = !sameState || (g_PolyVertices.size() + n > MaxPolyBatchVertexCount);
+		if (needFlush) FlushCurrentBatch();
+
+		g_BatchKind = BatchKind::Poly;
+		g_BatchBlend = blend;
+		g_BatchAlphaTest = alphaTest;
+		if (needFlush || g_PolyVertices.empty())
+		{
+			g_BatchPolySrv = srvHandle;
+			g_BatchPolyTexture = pTexture;
+		}
+		g_PolyVertices.insert(g_PolyVertices.end(), verts + i, verts + i + n);
+	}
+}
+
+// 頂点の色に掛ける、明るさ( SetDrawBright )と α( ブレンドのパラメータ。NOBLEND は 1 )
+struct PolyColorScale { float r, g, b, a; };
+static PolyColorScale PolyGetColorScale()
+{
+	int red = 255, green = 255, blue = 255;
+	DrawSetting_GetBright(&red, &green, &blue);
+	PolyColorScale s;
+	s.r = red / 255.0f; s.g = green / 255.0f; s.b = blue / 255.0f;
+	s.a = DrawSetting_GetBlendAlpha();
+	return s;
+}
+
+// プリミティブの種類から、三角形の頂点番号( 3 個ずつ )を作る。三角形でない種類は false
+static bool PolyBuildTriangleIndices(int PrimitiveType, int VertexNum, std::vector<unsigned int>& out)
+{
+	out.clear();
+	if (VertexNum < 3) return true;
+	if (PrimitiveType == DX_PRIMTYPE_TRIANGLELIST)
+	{
+		for (int i = 0; i + 2 < VertexNum; i += 3) { out.push_back(i); out.push_back(i + 1); out.push_back(i + 2); }
+	}
+	else if (PrimitiveType == DX_PRIMTYPE_TRIANGLESTRIP)
+	{
+		for (int i = 0; i + 2 < VertexNum; i++)
+		{
+			if (i % 2 == 0) { out.push_back(i); out.push_back(i + 1); out.push_back(i + 2); }
+			else            { out.push_back(i + 1); out.push_back(i); out.push_back(i + 2); } // 奇数番目は、向きをそろえる
+		}
+	}
+	else if (PrimitiveType == DX_PRIMTYPE_TRIANGLEFAN)
+	{
+		for (int i = 1; i + 1 < VertexNum; i++) { out.push_back(0); out.push_back(i); out.push_back(i + 1); }
+	}
+	else return false;
+	return true;
+}
+
+// 変換済みの頂点( src。VertexNum 個 )と、三角形の頂点番号( tri。3 の倍数個 )から、三角形のリストを作って積む
+static int PolySubmit(const std::vector<PolyVertex>& src, const unsigned int* tri, size_t triCount, GraphicHandleData* pImage, int GrHandle, bool transFlag)
+{
+	if (triCount == 0) return 0;
+	if (!PolyEnsureVertexBuffer()) return -1;
+	GraphicImage_TransitionScreenToShaderResource((unsigned int)GrHandle != (unsigned int)DX_NONE_GRAPH ? GrHandle : g_PolyWhiteHandle);
+
+	std::vector<PolyVertex> list;
+	list.reserve(triCount);
+	for (size_t i = 0; i < triCount; i++) list.push_back(src[tri[i]]);
+	PolyPush(pImage->Texture.Get(), pImage->SrvGpuHandle, transFlag, list.data(), list.size());
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// DrawPolygonBase( VERTEX 版 )
+//   画像の指定があるときは、無効なら -1。UVScaling が真なら、UV を「画像の中の位置」として、テクスチャ全体に対する値に直す。
+//   Z 値は、SetDrawZ の値。明るさと α は、頂点の色に掛ける。点と線の種類は、まだ使えない( -1 )
+// ------------------------------------------------------------------------------------------------
+int DrawPolygonBase(const VERTEX* VertexArray, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag, int UVScaling)
+{
+	if (VertexArray == nullptr || VertexNum < 0) return -1;
+	GraphicHandleData* pImage = PolyFindImage(GrHandle);
+	if (pImage == nullptr) return -1;
+
+	std::vector<unsigned int> tri;
+	if (!PolyBuildTriangleIndices(PrimitiveType, VertexNum, tri)) return -1;
+
+	// UV の変換( テクスチャ全体に対する値へ )
+	float uScale = 1.0f, vScale = 1.0f, uPos = 0.0f, vPos = 0.0f;
+	if (UVScaling && (unsigned int)GrHandle != (unsigned int)DX_NONE_GRAPH)
+	{
+		const float texW = (float)(pImage->TexWidth != 0 ? pImage->TexWidth : pImage->Width);
+		const float texH = (float)(pImage->TexHeight != 0 ? pImage->TexHeight : pImage->Height);
+		uScale = pImage->Width / texW;  uPos = pImage->SrcX / texW;
+		vScale = pImage->Height / texH; vPos = pImage->SrcY / texH;
+	}
+
+	DrawSettingZBuffer zSetting;
+	DrawSetting_GetZBuffer(&zSetting);
+	const PolyColorScale scale = PolyGetColorScale();
+	const float drawMode = (float)DrawSetting_GetDrawMode();
+	const float ignoreAlpha = TransFlag ? 0.0f : 1.0f;
+
+	std::vector<PolyVertex> src((size_t)VertexNum);
+	for (int i = 0; i < VertexNum; i++)
+	{
+		const VERTEX& s = VertexArray[i];
+		PolyVertex& d = src[(size_t)i];
+		d.x = s.x; d.y = s.y; d.z = zSetting.DrawZ;
+		d.u = s.u * uScale + uPos; d.v = s.v * vScale + vPos;
+		d.r = s.r / 255.0f * scale.r; d.g = s.g / 255.0f * scale.g; d.b = s.b / 255.0f * scale.b; d.a = s.a / 255.0f * scale.a;
+		d.ignoreTexAlpha = ignoreAlpha; d.drawMode = drawMode;
+	}
+	return PolySubmit(src, tri.data(), tri.size(), pImage, GrHandle, TransFlag != 0);
+}
+
+// 三角形の集合( VERTEX 版 )
+int DrawPolygon(const VERTEX* VertexArray, int PolygonNum, int GrHandle, int TransFlag, int UVScaling)
+{
+	return DrawPolygonBase(VertexArray, PolygonNum * 3, DX_PRIMTYPE_TRIANGLELIST, GrHandle, TransFlag, UVScaling);
+}
+
+// ------------------------------------------------------------------------------------------------
+// VERTEX2D 版( DrawPrimitive2D と同じ処理 )：Z 値は pos.z、UV はテクスチャ全体に対する値のまま。明るさと α は、頂点の色に掛ける
+// ------------------------------------------------------------------------------------------------
+static int PolyDraw2D(const VERTEX2D* VertexArray, int VertexNum, const void* IndexArray, bool Index32, int IndexNum, int PrimitiveType, int GrHandle, int TransFlag)
+{
+	if (VertexArray == nullptr || VertexNum < 0) return -1;
+	GraphicHandleData* pImage = PolyFindImage(GrHandle);
+	if (pImage == nullptr) return -1;
+
+	std::vector<unsigned int> tri;
+	if (IndexArray == nullptr)
+	{
+		if (!PolyBuildTriangleIndices(PrimitiveType, VertexNum, tri)) return -1;
+	}
+	else
+	{
+		// インデックス付き：IndexNum 個の番号から、種類に合わせて三角形を作る( 番号が範囲外なら -1 )
+		std::vector<unsigned int> idx((size_t)(IndexNum > 0 ? IndexNum : 0));
+		for (int i = 0; i < IndexNum; i++)
+		{
+			const unsigned int v = Index32 ? ((const unsigned int*)IndexArray)[i] : (unsigned int)((const unsigned short*)IndexArray)[i];
+			if (v >= (unsigned int)VertexNum) return -1;
+			idx[(size_t)i] = v;
+		}
+		std::vector<unsigned int> order;
+		if (!PolyBuildTriangleIndices(PrimitiveType, IndexNum, order)) return -1;
+		for (size_t i = 0; i < order.size(); i++) tri.push_back(idx[order[i]]);
+	}
+
+	const PolyColorScale scale = PolyGetColorScale();
+	const float drawMode = (float)DrawSetting_GetDrawMode();
+	const float ignoreAlpha = TransFlag ? 0.0f : 1.0f;
+
+	std::vector<PolyVertex> src((size_t)VertexNum);
+	for (int i = 0; i < VertexNum; i++)
+	{
+		const VERTEX2D& s = VertexArray[i];
+		PolyVertex& d = src[(size_t)i];
+		d.x = s.pos.x; d.y = s.pos.y; d.z = s.pos.z;
+		d.u = s.u; d.v = s.v;
+		d.r = s.dif.r / 255.0f * scale.r; d.g = s.dif.g / 255.0f * scale.g; d.b = s.dif.b / 255.0f * scale.b; d.a = s.dif.a / 255.0f * scale.a;
+		d.ignoreTexAlpha = ignoreAlpha; d.drawMode = drawMode;
+	}
+	return PolySubmit(src, tri.data(), tri.size(), pImage, GrHandle, TransFlag != 0);
+}
+
+int DrawPolygon2D(const VERTEX2D* VertexArray, int PolygonNum, int GrHandle, int TransFlag)
+{
+	return PolyDraw2D(VertexArray, PolygonNum * 3, nullptr, false, 0, DX_PRIMTYPE_TRIANGLELIST, GrHandle, TransFlag);
+}
+
+int DrawPolygonIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned short* IndexArray, int PolygonNum, int GrHandle, int TransFlag)
+{
+	if (IndexArray == nullptr) return -1;
+	return PolyDraw2D(VertexArray, VertexNum, IndexArray, false, PolygonNum * 3, DX_PRIMTYPE_TRIANGLELIST, GrHandle, TransFlag);
+}
+
+int DrawPolygon32bitIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned int* IndexArray, int PolygonNum, int GrHandle, int TransFlag)
+{
+	if (IndexArray == nullptr) return -1;
+	return PolyDraw2D(VertexArray, VertexNum, IndexArray, true, PolygonNum * 3, DX_PRIMTYPE_TRIANGLELIST, GrHandle, TransFlag);
+}

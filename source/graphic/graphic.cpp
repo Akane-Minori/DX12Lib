@@ -316,6 +316,7 @@ void Graphic_ResetFrameBuffers()
 	g_TriangleVBUsed = 0;
 	g_LineVBUsed = 0;
 	g_ImageInstanceVBUsed = 0;
+	g_PolyVBUsed = 0;
 	g_FrameBufferOverflowLogged = false;
 	GraphicMaskDraw_ResetFrame();
 }
@@ -469,13 +470,59 @@ void Graphic_FlushBatchNoMask()
 		}
 		break;
 
+	case BatchKind::Poly:
+		if (!g_PolyVertices.empty())
+		{
+			const UINT count = (UINT)g_PolyVertices.size();
+			if (g_PolyVBUsed + count > MaxFramePolyVertexCount)
+			{
+				LogFrameBufferOverflow("Draw batch dropped: per-frame polygon buffer is full\n");
+				g_PolyVertices.clear();
+				break;
+			}
+			const UINT64 offsetBytes = sizeof(PolyVertex) * (UINT64)g_PolyVBUsed;
+			const UINT sizeBytes = (UINT)(sizeof(PolyVertex) * count);
+
+			void* mapped = nullptr;
+			g_pPolyVB->Map(0, nullptr, &mapped);
+			memcpy((char*)mapped + offsetBytes, g_PolyVertices.data(), sizeBytes);
+			g_pPolyVB->Unmap(0, nullptr);
+
+			D3D12_VERTEX_BUFFER_VIEW vbv = {};
+			vbv.BufferLocation = g_pPolyVB->GetGPUVirtualAddress() + offsetBytes;
+			vbv.SizeInBytes = sizeBytes;
+			vbv.StrideInBytes = sizeof(PolyVertex);
+
+			g_pCmdList->SetGraphicsRootSignature(g_pImageRootSignature.Get());
+			// Zバッファを使う設定なら、深度バッファも描画先に束ねる( 描き終わったら、深度なしに戻す )
+			DrawSettingZBuffer zSetting;
+			DrawSetting_GetZBuffer(&zSetting);
+			const unsigned long long zKey = DrawSetting_GetZKey2D();
+			const bool useDepth = zKey != 0 && Screen_BindTargetWithDepth();
+			g_pCmdList->SetPipelineState(GraphicPoly_GetPSO(g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat()));
+			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
+
+			float screenSize[2] = { (float)g_CurrentTargetWidth, (float)g_CurrentTargetHeight };
+			g_pCmdList->SetGraphicsRoot32BitConstants(0, 2, screenSize, 0);
+			Graphic_SetAlphaTestConstants(3, g_BatchAlphaTest);
+			g_pCmdList->SetGraphicsRoot32BitConstants(4, 1, &zSetting.DrawZ, 0);
+
+			ID3D12DescriptorHeap* heaps[] = { GraphicImage_GetSrvHeap() };
+			g_pCmdList->SetDescriptorHeaps(1, heaps);
+			g_pCmdList->SetGraphicsRootDescriptorTable(1, g_BatchPolySrv);
+			g_pCmdList->SetGraphicsRootDescriptorTable(2, g_BatchPolySrv); // ブレンド画像は使わない( 何か入れておく必要がある )
+
+			g_pCmdList->DrawInstanced(count, 1, 0, 0);
+			if (useDepth) Screen_RestoreBoundTarget();
+			g_PolyVBUsed += count;
+			g_PolyVertices.clear();
+		}
+		break;
+
 	default:
 		break;
 	}
 
 	g_BatchKind = BatchKind::None;
 }
-
-
-
-

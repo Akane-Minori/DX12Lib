@@ -143,6 +143,10 @@ static int GraphicHandle_Initialize(HandleInfo* Info)
 static int GraphicHandle_Terminate(HandleInfo* Info)
 {
 	GraphicHandleData* data = (GraphicHandleData*)Info;
+
+	// 画面は、記録中のコマンドリストが参照している場合があるので、GPU が使い終わってから解放する
+	if (data->IsScreen && g_pQueue != nullptr && g_pFence != nullptr) Screen_SyncGpu();
+
 	data->Texture.Reset();
 	data->MsTexture.Reset();
 	data->DepthTexture.Reset();
@@ -275,6 +279,7 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 	}
 	return slot.Get();
 }
+
 
 
 

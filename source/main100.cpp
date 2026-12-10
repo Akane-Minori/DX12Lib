@@ -1181,6 +1181,18 @@ static void MaskPutPattern(int x, int y, int h)
 	DrawMaskToDirectData(x, y, 16, h, data.data(), DX_MASKTRANS_NONE);
 }
 
+// 2 つの色が、各チャンネル Tol 以内で近いか( 1：近い )。半透明の混ざりの、丸めの違いを許すため
+static int ColorNear(unsigned int A, unsigned int B, int Tol)
+{
+	for (int shift = 0; shift < 24; shift += 8)
+	{
+		const int a = (int)((A >> shift) & 0xff);
+		const int b = (int)((B >> shift) & 0xff);
+		if (a - b > Tol || b - a > Tol) return 0;
+	}
+	return 1;
+}
+
 // マスクを使わずに、元の色を敷く( 描かれなかった画素が、元の色のままか、確かめるため )
 static void MaskBaseFill(int x, int y, int w, int h, unsigned int color)
 {
@@ -1205,6 +1217,18 @@ static void CheckMaskDraw()
 	SetDrawScreen(img);
 	ClearDrawScreen();
 	DrawBox(0, 0, 8, 8, imgColor, TRUE);
+
+	// マスク用のグラフィック( 確認 10 で使う )。y 104〜111 に、列ごとに R、G、B の値を変えて描いておく
+	//   x 8〜11：( 255, 0, 128 )  x 12〜15：( 128, 255, 0 )  x 16〜23：( 0, 128, 255 )。ほかは、黒( 0, 0, 0 )で、アルファは 255
+	DeleteMaskScreen(); // 描画が、前の確認のマスクの影響を受けないように
+	const int maskGr = MakeScreen(320, 200, TRUE);
+	SetDrawScreen(maskGr);
+	ClearDrawScreen();
+	SetDrawArea(0, 0, 320, 200);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	DrawBox(8, 104, 12, 112, GetColor(255, 0, 128), TRUE);
+	DrawBox(12, 104, 16, 112, GetColor(128, 255, 0), TRUE);
+	DrawBox(16, 104, 24, 112, GetColor(0, 128, 255), TRUE);
 
 	const int maskScr = MakeScreen(320, 200, FALSE);
 	SetDrawScreen(maskScr);
@@ -1275,9 +1299,115 @@ static void CheckMaskDraw()
 	DrawBox(8, 88, 24, 96, red, TRUE);
 	CheckPixel("maskdraw enabled again: masked", 10, 92, blue);
 
+	// 9. 反転( SetMaskReverseEffectFlag )。マスク値が 255 の画素だけ描かれる
+	CheckInt("maskdraw SetMaskReverseEffectFlag( TRUE ): return", SetMaskReverseEffectFlag(TRUE), 0);
+	MaskBaseFill(8, 8, 16, 8, blue);
+	DrawBox(8, 8, 24, 16, red, TRUE);
+	CheckPixel("maskdraw reverse prim: mask 0xff draws", 10, 12, red);
+	CheckPixel("maskdraw reverse prim: mask 0x01 keeps dest", 14, 12, blue);
+	CheckPixel("maskdraw reverse prim: mask 0 keeps dest", 20, 12, blue);
+
+	MaskBaseFill(8, 24, 16, 8, blue);
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 128);
+	DrawBox(8, 24, 24, 32, red, TRUE);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	CheckPixel("maskdraw reverse ALPHA 128: mask 0xff blended", 10, 28, GetColor(100, 0, 100));
+	CheckPixel("maskdraw reverse ALPHA 128: mask 0 keeps dest", 20, 28, blue);
+
+	// 設定を変える前に積んだ描画は、変える前の設定( 反転 )で出る
+	MaskBaseFill(8, 40, 16, 8, blue);
+	DrawBox(8, 40, 24, 48, red, TRUE); // まだ出ていない描画
+	CheckInt("maskdraw SetMaskReverseEffectFlag( FALSE ): return", SetMaskReverseEffectFlag(FALSE), 0);
+	CheckPixel("maskdraw reverse order: draw before change, mask 0xff draws", 10, 44, red);
+	CheckPixel("maskdraw reverse order: draw before change, mask 0 keeps dest", 20, 44, blue);
+
+	// 戻すと、元の動きに戻る
+	MaskBaseFill(8, 56, 16, 8, blue);
+	DrawBox(8, 56, 24, 64, red, TRUE);
+	CheckPixel("maskdraw reverse off: mask 0xff keeps dest", 10, 60, blue);
+	CheckPixel("maskdraw reverse off: mask 0 draws", 20, 60, red);
+
+	// 0 以外なら反転( 2 でも )
+	CheckInt("maskdraw SetMaskReverseEffectFlag( 2 ): return", SetMaskReverseEffectFlag(2), 0);
+	MaskBaseFill(8, 72, 16, 8, blue);
+	DrawBox(8, 72, 24, 80, red, TRUE);
+	CheckPixel("maskdraw reverse( 2 ): mask 0xff draws", 10, 76, red);
+	CheckPixel("maskdraw reverse( 2 ): mask 0 keeps dest", 20, 76, blue);
+	SetMaskReverseEffectFlag(FALSE);
+
+	// 10. マスク用のグラフィック( SetMaskScreenGraph )。マスクの値の代わりにグラフィックの 1 チャンネルを使い、描く側の割合を 1 − 値 にする( 反転なら 値 )
+	CheckInt("maskgr SetMaskScreenGraph( invalid ): return", SetMaskScreenGraph(-5), -1);
+	CheckInt("maskgr SetMaskScreenGraph( not a screen ): return", SetMaskScreenGraph(imgA), -1);
+	CheckInt("maskgr SetMaskScreenGraph( maskGr ): return", SetMaskScreenGraph(maskGr), 0);
+	CheckInt("maskgr SetMaskScreenGraph( same ): return", SetMaskScreenGraph(maskGr), 0);
+	CheckInt("maskgr SetMaskScreenGraphUseChannel( 4 ): return", SetMaskScreenGraphUseChannel(4), -1);
+	CheckInt("maskgr SetMaskScreenGraphUseChannel( -1 ): return", SetMaskScreenGraphUseChannel(-1), -1);
+
+	// アルファ( 既定 )：描いた画素のアルファは 255 なので、割合は 0。どこも描かれない
+	MaskBaseFill(8, 104, 16, 8, blue);
+	DrawBox(8, 104, 24, 112, red, TRUE);
+	CheckPixel("maskgr A( default ): value 255 keeps dest( x 10 )", 10, 108, blue);
+	CheckPixel("maskgr A( default ): value 255 keeps dest( x 14 )", 14, 108, blue);
+	CheckPixel("maskgr A( default ): value 255 keeps dest( x 20 )", 20, 108, blue);
+
+	// 赤：割合 = 1 − R。R 255 の列は元のまま、R 0 の列は全て描かれ、R 128 は半々
+	CheckInt("maskgr SetMaskScreenGraphUseChannel( R ): return", SetMaskScreenGraphUseChannel(DX_MASKGRAPH_CH_R), 0);
+	MaskBaseFill(8, 104, 16, 8, blue);
+	DrawBox(8, 104, 24, 112, red, TRUE);
+	CheckPixel("maskgr R: value 255 keeps dest", 10, 108, blue);
+	CheckInt("maskgr R: value 128 about half", ColorNear(PixelAt(14, 108), GetColor(100, 0, 100), 2), 1);
+	CheckPixel("maskgr R: value 0 draws", 20, 108, red);
+
+	// 緑
+	CheckInt("maskgr SetMaskScreenGraphUseChannel( G ): return", SetMaskScreenGraphUseChannel(DX_MASKGRAPH_CH_G), 0);
+	MaskBaseFill(8, 104, 16, 8, blue);
+	DrawBox(8, 104, 24, 112, red, TRUE);
+	CheckPixel("maskgr G: value 0 draws", 10, 108, red);
+	CheckPixel("maskgr G: value 255 keeps dest", 14, 108, blue);
+	CheckInt("maskgr G: value 128 about half", ColorNear(PixelAt(20, 108), GetColor(100, 0, 100), 2), 1);
+
+	// 青
+	CheckInt("maskgr SetMaskScreenGraphUseChannel( B ): return", SetMaskScreenGraphUseChannel(DX_MASKGRAPH_CH_B), 0);
+	MaskBaseFill(8, 104, 16, 8, blue);
+	DrawBox(8, 104, 24, 112, red, TRUE);
+	CheckInt("maskgr B: value 128 about half", ColorNear(PixelAt(10, 108), GetColor(100, 0, 100), 2), 1);
+	CheckPixel("maskgr B: value 0 draws", 14, 108, red);
+	CheckPixel("maskgr B: value 255 keeps dest", 20, 108, blue);
+
+	// 反転( 割合 = 値 )
+	SetMaskScreenGraphUseChannel(DX_MASKGRAPH_CH_R);
+	SetMaskReverseEffectFlag(TRUE);
+	MaskBaseFill(8, 104, 16, 8, blue);
+	DrawBox(8, 104, 24, 112, red, TRUE);
+	CheckPixel("maskgr R reverse: value 255 draws", 10, 108, red);
+	CheckInt("maskgr R reverse: value 128 about half", ColorNear(PixelAt(14, 108), GetColor(100, 0, 100), 2), 1);
+	CheckPixel("maskgr R reverse: value 0 keeps dest", 20, 108, blue);
+	SetMaskReverseEffectFlag(FALSE);
+
+	// 解除する前に積んだ描画は、グラフィックを使って出る。解除すると、普通のマスク( この行は全て 0 )に戻る
+	MaskBaseFill(8, 104, 16, 8, blue);
+	DrawBox(8, 104, 24, 112, red, TRUE); // まだ出ていない描画
+	CheckInt("maskgr SetMaskScreenGraph( -1 ): return", SetMaskScreenGraph(-1), 0);
+	CheckPixel("maskgr order: draw before unset, value 255 keeps dest", 10, 108, blue);
+	CheckPixel("maskgr order: draw before unset, value 0 draws", 20, 108, red);
+	MaskBaseFill(8, 104, 16, 8, blue);
+	DrawBox(8, 104, 24, 112, red, TRUE);
+	CheckPixel("maskgr unset: plain mask( 0 ) draws everywhere( x 10 )", 10, 108, red);
+	CheckPixel("maskgr unset: plain mask( 0 ) draws everywhere( x 14 )", 14, 108, red);
+
+	// 設定を戻す
+	SetMaskScreenGraphUseChannel(DX_MASKGRAPH_CH_A);
+
+	// 有効の有無の取得
+	SetUseMaskScreenFlag(FALSE);
+	CheckInt("maskgr GetUseMaskScreenFlag( FALSE )", GetUseMaskScreenFlag(), 0);
+	SetUseMaskScreenFlag(TRUE);
+	CheckInt("maskgr GetUseMaskScreenFlag( TRUE )", GetUseMaskScreenFlag(), 1);
+
 	DeleteMaskScreen();
 	SetDrawScreen(DX_SCREEN_BACK);
 	DeleteGraph(maskScr);
+	DeleteGraph(maskGr);
 	DeleteGraph(img);
 	DeleteGraph(imgA);
 }

@@ -130,6 +130,25 @@ int GraphicImage_DrawModi(float x1, float y1, float x2, float y2, float x3, floa
 //   X、Y、Width、Height は画像内の範囲( px )。SrcPitch は、元の画素の1行のバイト数。失敗で -1 )
 int GraphicImage_UpdateRegion(int GrHandle, int X, int Y, int Width, int Height, const unsigned char* Rgba, int SrcPitch);
 
+// ---- ポリゴン描画用( DrawPolygon 系。image_polygon.cpp ) ----
+// 頂点1つ分( 頂点バッファにそのまま積む。44 バイト )
+struct PolyVertex
+{
+	float x, y, z;        // 画面の座標( px )と、Z 値
+	float u, v;           // テクスチャ座標( 0〜1。テクスチャ全体に対する値 )
+	float r, g, b, a;     // 頂点の色( 0〜1 )。明るさ( SetDrawBright )と α は、積むときに掛けてある
+	float ignoreTexAlpha; // 1：テクスチャのαを無視する( TransFlag 偽 )
+	float drawMode;       // DX_DRAWMODE_* の値
+};
+const UINT MaxPolyBatchVertexCount = 65535;     // 1回のバッチの上限
+const UINT MaxFramePolyVertexCount = 524288;    // 1フレーム分のバッファの大きさ( 頂点の個数 )
+extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pPolyVB;
+extern UINT g_PolyVBUsed;                        // 今フレームで使った個数
+extern std::vector<PolyVertex> g_PolyVertices;   // 今溜めている頂点( 三角形のリスト )
+extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchPolySrv; // 今のバッチの画像の SRV
+// ポリゴン描画用の描画設定(PSO)を取得する( 作り方は GraphicImage_GetPSO と同じ )
+ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0);
+
 // 画像描画用のバッチに矩形を積む(image_draw.cppから呼ぶ)
 // ( 直前と同じテクスチャ・同じブレンド設定の場合は自動的に1回のDrawInstancedにまとめられる。
 //   回転・拡縮・平行移動の計算はCPUでは行わず、頂点シェーダー側でインスタンス単位に行う )
@@ -158,8 +177,3 @@ struct GraphicCreateSetting
 	int DrawValidZBufferBitDepth;  // SetCreateDrawValidGraphZBufferBitDepth( 0：既定( 16 ) )
 };
 const GraphicCreateSetting* GraphicImage_GetCreateSetting();
-
-
-
-
-
