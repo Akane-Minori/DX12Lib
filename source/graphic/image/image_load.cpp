@@ -1,5 +1,6 @@
 #include <cmath>
 #include <string>
+#include <vector>
 #include "image.h"
 #include "image_internal.h"
 #include "../draw_setting/draw_setting.h"
@@ -63,6 +64,14 @@ int SetTransColor(int Red, int Green, int Blue)
 	g_TransColorRed = Red & 0xff;
 	g_TransColorGreen = Green & 0xff;
 	g_TransColorBlue = Blue & 0xff;
+	return 0;
+}
+
+int GetTransColor(int* Red, int* Green, int* Blue)
+{
+	if (Red) *Red = g_TransColorRed;
+	if (Green) *Green = g_TransColorGreen;
+	if (Blue) *Blue = g_TransColorBlue;
 	return 0;
 }
 
@@ -202,7 +211,7 @@ int GraphicImage_UpdateRegion(int GrHandle, int X, int Y, int Width, int Height,
 	dst.SubresourceIndex = 0;
 	D3D12_TEXTURE_COPY_LOCATION src = { uploadBuffer.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
 	src.PlacedFootprint = footprint;
-	g_pUploadCmdList->CopyTextureRegion(&dst, (UINT)X, (UINT)Y, 0, &src, nullptr);
+	g_pUploadCmdList->CopyTextureRegion(&dst, (UINT)(X + data->SrcX), (UINT)(Y + data->SrcY), 0, &src, nullptr); // 派生ハンドルは、テクスチャ内の位置を足す
 
 	barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
 	barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
@@ -284,12 +293,30 @@ int GetUseBlendGraphCreateFlag(void)
 	return g_UseBlendGraphCreateFlag;
 }
 
-int LoadGraph(const char* FileName)
+// 画像ファイルを読み込んで、ハンドルを作る( Reverse なら、画像全体を左右反転する )
+static int LoadGraphCore(const char* FileName, bool Reverse)
 {
 	// 1. stb_imageでRGBA8として読み込む（チャンネル数を強制的に4に指定）
 	int width, height, channels;
 	unsigned char* pixels = stbi_load(FileName, &width, &height, &channels, 4);
 	if (!pixels) return -1;
+
+	if (Reverse)
+	{
+		for (int y = 0; y < height; y++)
+		{
+			unsigned char* row = pixels + (size_t)y * (size_t)width * 4;
+			for (int left = 0, right = width - 1; left < right; left++, right--)
+			{
+				for (int c = 0; c < 4; c++)
+				{
+					const unsigned char t = row[left * 4 + c];
+					row[left * 4 + c] = row[right * 4 + c];
+					row[right * 4 + c] = t;
+				}
+			}
+		}
+	}
 
 	// 透過色：元の画像にアルファチャンネルがない( チャンネル数が 1 か 3 )場合だけ、透過色の画素のアルファを 0 にする
 	if (channels == 1 || channels == 3)
@@ -491,6 +518,27 @@ int GetGraphSize(int GrHandle, int* SizeXBuf, int* SizeYBuf)
 	return 0;
 }
 
+int GetGraphSizeF(int GrHandle, float* SizeXBuf, float* SizeYBuf)
+{
+	int width = 0, height = 0;
+	if (GetGraphSize(GrHandle, &width, &height) != 0) return -1;
+
+	if (SizeXBuf) *SizeXBuf = static_cast<float>(width);
+	if (SizeYBuf) *SizeYBuf = static_cast<float>(height);
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// グラフィックハンドルの数を得る
+//   削除リクエスト中のハンドルと、内部で使う白い画像( ポリゴン用 )は数えない
+// ------------------------------------------------------------------------------------------------
+int GetGraphNum(void)
+{
+	HandleTable* table = GraphicImage_GetTable();
+	std::lock_guard<std::recursive_mutex> lock(table->CriticalSection);
+	return table->Num - table->DeleteRequestHandleNum - (GraphicPoly_HasWhiteImage() ? 1 : 0);
+}
+
 // ------------------------------------------------------------------------------------------------
 // すべてのグラフィックハンドルを削除する
 // ------------------------------------------------------------------------------------------------
@@ -566,10 +614,9 @@ int DerivationGraph(int SrcX, int SrcY, int Width, int Height, int SrcGraphHandl
 // ------------------------------------------------------------------------------------------------
 // 画像ファイルを読みこんで、分割したグラフィックハンドルを作成する
 // ------------------------------------------------------------------------------------------------
-int LoadDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag, int XStride, int YStride)
+// Reverse なら、画像全体を左右反転してから、横は右の列から順に分割する( 本家と同じ。各コマが鏡像になり、番号の順は変わらない )
+static int LoadDivGraphCore(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int XStride, int YStride, bool Reverse)
 {
-	(void)NotUse3DFlag;
-
 	if (HandleArray == nullptr || AllNum <= 0) return -1;
 	if (XNum <= 0 || YNum <= 0 || XSize <= 0 || YSize <= 0) return -1;
 	if (XNum * YNum < AllNum) return -1; // 分割数が足りない
@@ -577,7 +624,7 @@ int LoadDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize
 	if (YStride == 0) YStride = YSize;
 
 	// 元の画像を読み込む
-	const int baseHandle = LoadGraph(FileName);
+	const int baseHandle = LoadGraphCore(FileName, Reverse);
 	if (baseHandle < 0) return -1;
 
 	int baseWidth = 0, baseHeight = 0;
@@ -590,13 +637,15 @@ int LoadDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize
 	{
 		for (int j = 0; k < AllNum && j < XNum; j++, k++)
 		{
+			const int srcX = XStride * (Reverse ? XNum - 1 - j : j);
+
 			// 分割後の大きさが、元の画像より大きくなる場合は失敗( 本家と同じ判定 )
-			if (baseWidth < XStride * j + XStride || baseHeight < YStride * i + YStride)
+			if (baseWidth < srcX + XStride || baseHeight < YStride * i + YStride)
 			{
 				failed = true;
 				break;
 			}
-			HandleArray[k] = DerivationGraph(XStride * j, YStride * i, XSize, YSize, baseHandle);
+			HandleArray[k] = DerivationGraph(srcX, YStride * i, XSize, YSize, baseHandle);
 			if (HandleArray[k] < 0)
 			{
 				failed = true;
@@ -641,4 +690,191 @@ int LoadBlendGraphWithStrLen(const char* FileName, size_t FileNameLength)
 	while (length < FileNameLength && FileName[length] != '\0') length++;
 	const std::string fileName(FileName, length);
 	return LoadBlendGraph(fileName.c_str());
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// 画像の読み込み( 反転、文字列の長さを指定する版 )
+//   TextureFlag、SurfaceMode、NotUse3DFlag は使わない
+// ------------------------------------------------------------------------------------------------
+// 長さの手前に \0 があれば、そこまでをファイル名にする
+static std::string ClipFileName(const char* FileName, size_t FileNameLength)
+{
+	size_t length = 0;
+	while (length < FileNameLength && FileName[length] != '\0') length++;
+	return std::string(FileName, length);
+}
+
+int LoadGraph(const char* FileName)
+{
+	return LoadGraphCore(FileName, false);
+}
+
+int LoadGraphWithStrLen(const char* FileName, size_t FileNameLength, int NotUse3DFlag)
+{
+	(void)NotUse3DFlag;
+	if (FileName == nullptr) return -1;
+	return LoadGraphCore(ClipFileName(FileName, FileNameLength).c_str(), false);
+}
+
+int LoadBmpToGraph(const char* FileName, int TextureFlag, int ReverseFlag, int SurfaceMode)
+{
+	(void)TextureFlag;
+	(void)SurfaceMode;
+	return LoadGraphCore(FileName, ReverseFlag == TRUE);
+}
+
+int LoadBmpToGraphWithStrLen(const char* FileName, size_t FileNameLength, int TextureFlag, int ReverseFlag, int SurfaceMode)
+{
+	if (FileName == nullptr) return -1;
+	return LoadBmpToGraph(ClipFileName(FileName, FileNameLength).c_str(), TextureFlag, ReverseFlag, SurfaceMode);
+}
+
+int LoadReverseGraph(const char* FileName, int NotUse3DFlag)
+{
+	(void)NotUse3DFlag;
+	return LoadGraphCore(FileName, true);
+}
+
+int LoadReverseGraphWithStrLen(const char* FileName, size_t FileNameLength, int NotUse3DFlag)
+{
+	(void)NotUse3DFlag;
+	if (FileName == nullptr) return -1;
+	return LoadGraphCore(ClipFileName(FileName, FileNameLength).c_str(), true);
+}
+
+int LoadGraphScreenWithStrLen(int x, int y, const char* GraphName, size_t GraphNameLength, int TransFlag)
+{
+	if (GraphName == nullptr) return -1;
+	return LoadGraphScreen(x, y, ClipFileName(GraphName, GraphNameLength).c_str(), TransFlag);
+}
+
+int LoadDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag, int XStride, int YStride)
+{
+	(void)NotUse3DFlag;
+	return LoadDivGraphCore(FileName, AllNum, XNum, YNum, XSize, YSize, HandleArray, XStride, YStride, false);
+}
+
+int LoadDivGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag, int XStride, int YStride)
+{
+	(void)NotUse3DFlag;
+	if (FileName == nullptr) return -1;
+	return LoadDivGraphCore(ClipFileName(FileName, FileNameLength).c_str(), AllNum, XNum, YNum, XSize, YSize, HandleArray, XStride, YStride, false);
+}
+
+int LoadDivBmpToGraph(const char* FileName, int AllNum, int XNum, int YNum, int SizeX, int SizeY, int* HandleArray, int TextureFlag, int ReverseFlag, int XStride, int YStride)
+{
+	(void)TextureFlag;
+	return LoadDivGraphCore(FileName, AllNum, XNum, YNum, SizeX, SizeY, HandleArray, XStride, YStride, ReverseFlag == TRUE);
+}
+
+int LoadDivBmpToGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int SizeX, int SizeY, int* HandleArray, int TextureFlag, int ReverseFlag, int XStride, int YStride)
+{
+	if (FileName == nullptr) return -1;
+	return LoadDivBmpToGraph(ClipFileName(FileName, FileNameLength).c_str(), AllNum, XNum, YNum, SizeX, SizeY, HandleArray, TextureFlag, ReverseFlag, XStride, YStride);
+}
+
+int LoadReverseDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag, int XStride, int YStride)
+{
+	(void)NotUse3DFlag;
+	return LoadDivGraphCore(FileName, AllNum, XNum, YNum, XSize, YSize, HandleArray, XStride, YStride, true);
+}
+
+int LoadReverseDivGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag, int XStride, int YStride)
+{
+	(void)NotUse3DFlag;
+	if (FileName == nullptr) return -1;
+	return LoadDivGraphCore(ClipFileName(FileName, FileNameLength).c_str(), AllNum, XNum, YNum, XSize, YSize, HandleArray, XStride, YStride, true);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 作成設定を得る
+// ------------------------------------------------------------------------------------------------
+int GetCreateDrawValidGraphMultiSample(int* Samples, int* Quality)
+{
+	if (Samples) *Samples = g_CreateSetting.DrawValidMSSamples;
+	if (Quality) *Quality = g_CreateSetting.DrawValidMSQuality;
+	return 0;
+}
+
+int GetCreateGraphColorBitDepth(void)
+{
+	return g_CreateSetting.ColorBitDepth;
+}
+
+int GetDrawValidFloatTypeGraphCreateFlag(void)
+{
+	return g_CreateSetting.DrawValidFloatType;
+}
+
+int GetCreateDrawValidGraphChannelNum(void)
+{
+	return g_CreateSetting.DrawValidChannelNum;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画像を指定の色で塗りつぶす
+// ------------------------------------------------------------------------------------------------
+static int ClampColor(int Value)
+{
+	return Value < 0 ? 0 : (Value > 255 ? 255 : Value);
+}
+
+// 派生ハンドルで、テクスチャの一部だけを指すものか
+static bool IsPartOfTexture(const GraphicHandleData* pHandle)
+{
+	return pHandle->TexWidth != 0 && (pHandle->TexWidth != pHandle->Width || pHandle->TexHeight != pHandle->Height);
+}
+
+// 画面でない画像の矩形を、色で書き換える
+static int FillTextureRect(int GrHandle, int x, int y, int Width, int Height, int Red, int Green, int Blue, int Alpha)
+{
+	std::vector<unsigned char> pixels((size_t)Width * Height * 4);
+	for (size_t i = 0; i < (size_t)Width * Height; i++)
+	{
+		pixels[i * 4 + 0] = (unsigned char)Red;
+		pixels[i * 4 + 1] = (unsigned char)Green;
+		pixels[i * 4 + 2] = (unsigned char)Blue;
+		pixels[i * 4 + 3] = (unsigned char)Alpha;
+	}
+	Screen_SyncGpu(); // 溜まっている描画は、書き換える前の画像で描く
+	return GraphicImage_UpdateRegion(GrHandle, x, y, Width, Height, pixels.data(), Width * 4);
+}
+
+int FillGraph(int GrHandle, int Red, int Green, int Blue, int Alpha)
+{
+	const GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	const int width = pHandle->Width, height = pHandle->Height;
+
+	if (IsPartOfTexture(pHandle)) return FillRectGraph(GrHandle, 0, 0, width, height, Red, Green, Blue, Alpha);
+
+	Red = ClampColor(Red); Green = ClampColor(Green); Blue = ClampColor(Blue); Alpha = ClampColor(Alpha);
+	if (pHandle->IsScreen)
+	{
+		return Screen_FillRect(GrHandle, 0, 0, width, height, Red, Green, Blue, Alpha) ? 0 : -1;
+	}
+	return FillTextureRect(GrHandle, 0, 0, width, height, Red, Green, Blue, Alpha);
+}
+
+int FillRectGraph(int GrHandle, int x, int y, int Width, int Height, int Red, int Green, int Blue, int Alpha)
+{
+	const GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	if (x < 0 || y < 0 || Width <= 0 || Height <= 0 || x + Width > pHandle->Width || y + Height > pHandle->Height) return -1;
+
+	Red = ClampColor(Red); Green = ClampColor(Green); Blue = ClampColor(Blue); Alpha = ClampColor(Alpha);
+	if (!IsPartOfTexture(pHandle) && Width == pHandle->Width && Height == pHandle->Height)
+	{
+		return FillGraph(GrHandle, Red, Green, Blue, Alpha);
+	}
+	if (pHandle->IsScreen)
+	{
+		// 画面の一部は、本家では DrawBox で塗るので、描画輝度が掛かる
+		int brightRed = 255, brightGreen = 255, brightBlue = 255;
+		DrawSetting_GetBright(&brightRed, &brightGreen, &brightBlue);
+		return Screen_FillRect(GrHandle, x, y, Width, Height,
+			Red * brightRed / 255, Green * brightGreen / 255, Blue * brightBlue / 255, Alpha) ? 0 : -1;
+	}
+	return FillTextureRect(GrHandle, x, y, Width, Height, Red, Green, Blue, Alpha);
 }

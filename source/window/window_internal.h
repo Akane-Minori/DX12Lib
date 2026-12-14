@@ -10,6 +10,19 @@ int Window_Init();
 void Window_End();
 // ウィンドウのイベントを処理する(ProcessMessage から呼ぶ)。閉じる要求が出ていたら -1、出ていなければ 0
 int Window_ProcessEvents();
+// 非アクティブで、処理を止める状態か( SetAlwaysRunFlag が FALSE のとき )
+int Window_IsStopRequired(void);
+// ウィンドウのイベントを待つ( 止まっている間に使う )
+void Window_WaitEvents(void);
+// クライアント領域の大きさ( ウィンドウが無ければ 0 )
+void Window_GetClientSize(int* Width, int* Height);
+// クライアント領域の中で、ゲーム画面を写す矩形
+void Window_GetDrawDestRect(int* X, int* Y, int* Width, int* Height);
+// 写すときに、最近点で拡大するか( TRUE:する )
+int Window_GetUseNearestScaling(void);
+// クライアント座標と、ゲーム画面の座標の変換
+void Window_ClientToScreenPos(double ClientX, double ClientY, int* ScreenX, int* ScreenY);
+void Window_ScreenToClientPos(int ScreenX, int ScreenY, double* ClientX, double* ClientY);
 
 // ウインドウ関係の設定を読む( テスト用 )
 // SetUseDisplayIndex で設定したディスプレイの番号( 設定していなければ -1 )

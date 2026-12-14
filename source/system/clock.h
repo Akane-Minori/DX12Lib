@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // 日付・時刻データ（本家 DxLib の DATEDATA と同じ）
 typedef struct tagDATEDATA
@@ -21,6 +21,10 @@ long long GetNowHiPerformanceCount(int UseRDTSCFlag = 0);
 // 現在時刻（ローカル時刻）を取得する。DateBuf が NULL のときは -1 を返す
 int GetDateTime(DATEDATA* DateBuf);
 
+// フレームレート( 前々回と前回の ScreenFlip の間隔から計算する。本家と同じく、平均ではない )
+// DX12Lib_Init の前は 0
+float GetFPS(void);
+
 // ------------------------------------------------------------------------------------------------
 // 高精度カウンタ（単位はナノ秒。本家は Windows のカウンタを使うので、周波数と値は本家と違うことがある）
 // ------------------------------------------------------------------------------------------------
@@ -40,3 +44,4 @@ unsigned long long ConvNanoSecondsToSysPerformanceCount(unsigned long long NanoS
 
 // 電池の残量（0 〜 100 %）。AC 電源につないでいれば 100。分からないときと Windows 以外は -1
 int GetBatteryLifePercent(void);
+

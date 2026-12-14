@@ -57,6 +57,7 @@ struct GraphicHandleData
 	int Samples;   // 0 か 1:マルチサンプルなし。2、4、8:マルチサンプルの画面
 	bool MsDirty;  // MsTexture に、まだ Texture へ変換していない描画があるか
 	bool IsScreen;
+	bool ScreenHasAlpha; // MakeScreen の UseAlphaChannel( 画面の保存で、αを書くか )
 	D3D12_CPU_DESCRIPTOR_HANDLE ScreenRtvHandle;
 	UINT ScreenRtvIndex; // RTVヒープ内のスロット番号(削除時に g_ScreenRtvUsed へ返却する)
 	// Zバッファ( 深度バッファ )。使う設定になったとき、または ClearDrawScreenZBuffer で、初めて作る。作ってあるときだけ有効
@@ -147,6 +148,8 @@ extern UINT g_PolyVBUsed;                        // 今フレームで使った�
 extern std::vector<PolyVertex> g_PolyVertices;   // 今溜めている頂点( 三角形のリスト )
 extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchPolySrv; // 今のバッチの画像の SRV
 // ポリゴン描画用の描画設定(PSO)を取得する( 作り方は GraphicImage_GetPSO と同じ )
+// 画像なしの描画に使う白い画像が、今あるか( GetGraphNum で数から除く )
+bool GraphicPoly_HasWhiteImage();
 ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0);
 
 // 画像描画用のバッチに矩形を積む(image_draw.cppから呼ぶ)
@@ -177,3 +180,4 @@ struct GraphicCreateSetting
 	int DrawValidZBufferBitDepth;  // SetCreateDrawValidGraphZBufferBitDepth( 0：既定( 16 ) )
 };
 const GraphicCreateSetting* GraphicImage_GetCreateSetting();
+

@@ -1,4 +1,4 @@
-// text_draw_transform.cpp : 文字列の拡大描画( DrawExtend 系 32個 )と、回転描画( DrawRota 系 12個 )と、変形描画( DrawModi 系 12個 )
+// text_draw_transform.cpp : 文字列の拡大描画( DrawExtend 系 32個 )と、回転描画( DrawRota 系 12個 )と、変形描画( DrawModi 系 12個 )、Zバッファへの文字列の描画( ToZBuffer 系 36個 )
 
 // std::min / std::max を使うので、windows.h を読む前に、min / max のマクロを無効にしておく
 #ifdef _WIN32
@@ -627,6 +627,311 @@ int DrawModiFormatStringFToHandle(float x1, float y1, float x2, float y2, float 
 {
 	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
 	return DrawModiCoreF(x1, y1, x2, y2, x3, y3, x4, y4, buffer, (size_t)-1, Color, FontHandle, EdgeColor, VerticalFlag != 0);
+}
+
+// ------------------------------------------------------------------------------------------------
+// Zバッファへ文字列を描く( ToZBuffer 系 36 個 )。本家と同じ：設定を切り替えて( DrawZBuffer_Pre )、白( 縁は黒、書式指定版は 0 )で通常の文字描画を呼び、設定を戻す( DrawZBuffer_Post )。戻り値は常に 0
+//   設定の切り替えは、図形、画像の ToZBuffer と同じ( DrawSetting_ZBufferDrawBegin / End )
+// ------------------------------------------------------------------------------------------------
+
+int DrawStringToZBuffer(int x, int y, const char* String, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawString(x, y, String, GetColor(255, 255, 255), GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawNStringToZBuffer(int x, int y, const char* String, size_t StringLength, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawNString(x, y, String, StringLength, GetColor(255, 255, 255), GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawVStringToZBuffer(int x, int y, const char* String, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawVString(x, y, String, GetColor(255, 255, 255), GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawNVStringToZBuffer(int x, int y, const char* String, size_t StringLength, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawNVString(x, y, String, StringLength, GetColor(255, 255, 255), GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawFormatStringToZBuffer(int x, int y, int WriteZMode, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawString(x, y, buffer, GetColor(255, 255, 255), 0);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawFormatVStringToZBuffer(int x, int y, int WriteZMode, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawVString(x, y, buffer, GetColor(255, 255, 255), 0);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendStringToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendString(x, y, ExRateX, ExRateY, String, GetColor(255, 255, 255), GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendNStringToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, size_t StringLength, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendNString(x, y, ExRateX, ExRateY, String, StringLength, GetColor(255, 255, 255), GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendVStringToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendVString(x, y, ExRateX, ExRateY, String, GetColor(255, 255, 255), GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendNVStringToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, size_t StringLength, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendNVString(x, y, ExRateX, ExRateY, String, StringLength, GetColor(255, 255, 255), GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendFormatStringToZBuffer(int x, int y, double ExRateX, double ExRateY, int WriteZMode, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendString(x, y, ExRateX, ExRateY, buffer, GetColor(255, 255, 255), 0);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendFormatVStringToZBuffer(int x, int y, double ExRateX, double ExRateY, int WriteZMode, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendVString(x, y, ExRateX, ExRateY, buffer, GetColor(255, 255, 255), 0);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawRotaStringToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int WriteZMode, int VerticalFlag, const char* String)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawRotaString(x, y, ExRateX, ExRateY, RotCenterX, RotCenterY, RotAngle, GetColor(255, 255, 255), GetColor(0, 0, 0), VerticalFlag, String);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawRotaNStringToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int WriteZMode, int VerticalFlag, const char* String, size_t StringLength)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawRotaNString(x, y, ExRateX, ExRateY, RotCenterX, RotCenterY, RotAngle, GetColor(255, 255, 255), GetColor(0, 0, 0), VerticalFlag, String, StringLength);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawRotaFormatStringToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int WriteZMode, int VerticalFlag, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawRotaString(x, y, ExRateX, ExRateY, RotCenterX, RotCenterY, RotAngle, GetColor(255, 255, 255), GetColor(0, 0, 0), VerticalFlag, buffer);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawModiStringToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int WriteZMode, int VerticalFlag, const char* String)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawModiString(x1, y1, x2, y2, x3, y3, x4, y4, GetColor(255, 255, 255), GetColor(0, 0, 0), VerticalFlag, String);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawModiNStringToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int WriteZMode, int VerticalFlag, const char* String, size_t StringLength)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawModiNString(x1, y1, x2, y2, x3, y3, x4, y4, GetColor(255, 255, 255), GetColor(0, 0, 0), VerticalFlag, String, StringLength);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawModiFormatStringToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int WriteZMode, int VerticalFlag, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawModiString(x1, y1, x2, y2, x3, y3, x4, y4, GetColor(255, 255, 255), GetColor(0, 0, 0), VerticalFlag, buffer);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawStringToHandleToZBuffer(int x, int y, const char* String, int FontHandle, int WriteZMode, int VerticalFlag)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawStringToHandle(x, y, String, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0), VerticalFlag);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawNStringToHandleToZBuffer(int x, int y, const char* String, size_t StringLength, int FontHandle, int WriteZMode, int VerticalFlag)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawNStringToHandle(x, y, String, StringLength, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0), VerticalFlag);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawVStringToHandleToZBuffer(int x, int y, const char* String, int FontHandle, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawVStringToHandle(x, y, String, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawNVStringToHandleToZBuffer(int x, int y, const char* String, size_t StringLength, int FontHandle, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawNVStringToHandle(x, y, String, StringLength, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawFormatStringToHandleToZBuffer(int x, int y, int FontHandle, int WriteZMode, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawStringToHandle(x, y, buffer, GetColor(255, 255, 255), FontHandle, 0, FALSE);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawFormatVStringToHandleToZBuffer(int x, int y, int FontHandle, int WriteZMode, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawVStringToHandle(x, y, buffer, GetColor(255, 255, 255), FontHandle, 0);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, int FontHandle, int WriteZMode, int VerticalFlag)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendStringToHandle(x, y, ExRateX, ExRateY, String, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0), VerticalFlag);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendNStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, size_t StringLength, int FontHandle, int WriteZMode, int VerticalFlag)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendNStringToHandle(x, y, ExRateX, ExRateY, String, StringLength, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0), VerticalFlag);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendVStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, int FontHandle, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendVStringToHandle(x, y, ExRateX, ExRateY, String, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendNVStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, size_t StringLength, int FontHandle, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendNVStringToHandle(x, y, ExRateX, ExRateY, String, StringLength, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0));
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendFormatStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, int FontHandle, int WriteZMode, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendStringToHandle(x, y, ExRateX, ExRateY, buffer, GetColor(255, 255, 255), FontHandle, 0, FALSE);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawExtendFormatVStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, int FontHandle, int WriteZMode, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawExtendVStringToHandle(x, y, ExRateX, ExRateY, buffer, GetColor(255, 255, 255), FontHandle, 0);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawRotaStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int FontHandle, int WriteZMode, int VerticalFlag, const char* String)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawRotaStringToHandle(x, y, ExRateX, ExRateY, RotCenterX, RotCenterY, RotAngle, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0), VerticalFlag, String);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawRotaNStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int FontHandle, int WriteZMode, int VerticalFlag, const char* String, size_t StringLength)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawRotaNStringToHandle(x, y, ExRateX, ExRateY, RotCenterX, RotCenterY, RotAngle, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0), VerticalFlag, String, StringLength);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawRotaFormatStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int FontHandle, int WriteZMode, int VerticalFlag, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawRotaStringToHandle(x, y, ExRateX, ExRateY, RotCenterX, RotCenterY, RotAngle, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0), VerticalFlag, buffer);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawModiStringToHandleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FontHandle, int WriteZMode, int VerticalFlag, const char* String)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawModiStringToHandle(x1, y1, x2, y2, x3, y3, x4, y4, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0), VerticalFlag, String);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawModiNStringToHandleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FontHandle, int WriteZMode, int VerticalFlag, const char* String, size_t StringLength)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawModiNStringToHandle(x1, y1, x2, y2, x3, y3, x4, y4, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0), VerticalFlag, String, StringLength);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawModiFormatStringToHandleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FontHandle, int WriteZMode, int VerticalFlag, const char* FormatString, ...)
+{
+	EXTEND_FORMAT_TO_BUFFER(buffer, FormatString)
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawModiStringToHandle(x1, y1, x2, y2, x3, y3, x4, y4, GetColor(255, 255, 255), FontHandle, GetColor(0, 0, 0), VerticalFlag, buffer);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
 }
 
 #undef EXTEND_FORMAT_TO_BUFFER

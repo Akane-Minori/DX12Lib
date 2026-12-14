@@ -1,6 +1,12 @@
 #include "screen.h"
 #include "screen_internal.h"
 
+#include <cstdio>
+#include <string>
+#include <vector>
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
+
 #include "../../system/system_internal.h"
 #include "../graphic_internal.h"
 #include "../image/image_internal.h"
@@ -277,6 +283,7 @@ int Screen_MakeWithFormat(int SizeX, int SizeY, int UseAlphaChannel, ScreenForma
 	data->ScreenRtvIndex = rtvIndex;
 	data->CurrentState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
+	data->ScreenHasAlpha = UseAlphaChannel != 0;
 	return grHandle;
 }
 
@@ -402,3 +409,198 @@ int CopyGraphZBufferImage(int DestGrHandle, int SrcGrHandle)
 }
 
 
+
+
+// ------------------------------------------------------------------------------------------------
+// 画面の保存
+// ------------------------------------------------------------------------------------------------
+// 長さの手前に \0 があれば、そこまでをファイル名にする
+static std::string ClipSaveName(const char* FileName, size_t FileNameLength)
+{
+	size_t length = 0;
+	while (length < FileNameLength && FileName[length] != '\0') length++;
+	return std::string(FileName, length);
+}
+
+// 無圧縮 32 ビット( A8R8G8B8 )の DDS を書く
+static void WriteDds(const char* FileName, int Width, int Height, const std::vector<unsigned char>& Rgb)
+{
+	unsigned int header[32] = {};
+	header[0] = 0x20534444;            // "DDS "
+	header[1] = 124;                   // ヘッダーの大きさ
+	header[2] = 0x100F;                // CAPS | HEIGHT | WIDTH | PITCH | PIXELFORMAT
+	header[3] = (unsigned int)Height;
+	header[4] = (unsigned int)Width;
+	header[5] = (unsigned int)Width * 4;
+	header[19] = 32;                   // ピクセル形式の大きさ
+	header[20] = 0x41;                 // RGB | ALPHAPIXELS
+	header[22] = 32;
+	header[23] = 0x00FF0000;
+	header[24] = 0x0000FF00;
+	header[25] = 0x000000FF;
+	header[26] = 0xFF000000;
+	header[27] = 0x1000;               // TEXTURE
+
+	std::vector<unsigned char> bgra((size_t)Width * Height * 4);
+	for (size_t i = 0; i < (size_t)Width * Height; i++)
+	{
+		bgra[i * 4 + 0] = Rgb[i * 3 + 2];
+		bgra[i * 4 + 1] = Rgb[i * 3 + 1];
+		bgra[i * 4 + 2] = Rgb[i * 3 + 0];
+		bgra[i * 4 + 3] = 255;
+	}
+
+	FILE* fp = std::fopen(FileName, "wb");
+	if (fp == nullptr) return;
+	std::fwrite(header, 1, sizeof(header), fp);
+	std::fwrite(bgra.data(), 1, bgra.size(), fp);
+	std::fclose(fp);
+}
+
+static int SaveScreenRect(int Screen, int x1, int y1, int x2, int y2, const char* FileName, int SaveType, int Quality, int CompressionLevel)
+{
+	if (FileName == nullptr) return -1;
+
+	std::vector<unsigned char> pixels;
+	if (!Screen_ReadRect(Screen, x1, y1, x2, y2, pixels)) return -1;
+
+	const int width = x2 - x1;
+	const int height = y2 - y1;
+
+	// PNG は、αを持つ画面( MakeScreen の UseAlphaChannel が TRUE )だけ、αも保存する( 本家と同じ )
+	const GraphicHandleData* pScreen = Screen == (int)DX_SCREEN_BACK ? nullptr : GraphicImage_Find(Screen);
+	const int channels = (SaveType == DX_IMAGESAVETYPE_PNG && pScreen != nullptr && pScreen->ScreenHasAlpha) ? 4 : 3;
+	if (channels == 3)
+	{
+		for (size_t i = 0; i < (size_t)width * height; i++)
+		{
+			pixels[i * 3 + 0] = pixels[i * 4 + 0];
+			pixels[i * 3 + 1] = pixels[i * 4 + 1];
+			pixels[i * 3 + 2] = pixels[i * 4 + 2];
+		}
+	}
+
+	// BMP と DDS の形式は、本家と同じか未確認( 本家の書き出し処理が手元に無い )
+	switch (SaveType)
+	{
+	case DX_IMAGESAVETYPE_BMP:
+		stbi_write_bmp(FileName, width, height, 3, pixels.data());
+		break;
+	case DX_IMAGESAVETYPE_DDS:
+		WriteDds(FileName, width, height, pixels);
+		break;
+	case DX_IMAGESAVETYPE_JPEG:
+		stbi_write_jpg(FileName, width, height, 3, pixels.data(), Quality);
+		break;
+	case DX_IMAGESAVETYPE_PNG:
+		stbi_write_png_compression_level = CompressionLevel < 0 ? 8 : CompressionLevel;
+		stbi_write_png(FileName, width, height, channels, pixels.data(), width * channels);
+		break;
+	}
+	return 0;
+}
+
+int SaveDrawScreen(int x1, int y1, int x2, int y2, const char* FileName, int SaveType, int Jpeg_Quality, int Jpeg_Sample2x1, int Png_CompressionLevel)
+{
+	(void)Jpeg_Sample2x1;
+	return SaveScreenRect(GetDrawScreen(), x1, y1, x2, y2, FileName, SaveType, Jpeg_Quality, Png_CompressionLevel);
+}
+
+int SaveDrawValidGraph(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, int SaveType, int Jpeg_Quality, int Jpeg_Sample2x1, int Png_CompressionLevel)
+{
+	(void)Jpeg_Sample2x1;
+	if (GraphicImage_Find(GrHandle) == nullptr) return -1;
+	return SaveScreenRect(GrHandle, x1, y1, x2, y2, FileName, SaveType, Jpeg_Quality, Png_CompressionLevel);
+}
+
+int SaveDrawScreenWithStrLen(int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int SaveType, int Jpeg_Quality, int Jpeg_Sample2x1, int Png_CompressionLevel)
+{
+	if (FileName == nullptr) return -1;
+	return SaveDrawScreen(x1, y1, x2, y2, ClipSaveName(FileName, FileNameLength).c_str(), SaveType, Jpeg_Quality, Jpeg_Sample2x1, Png_CompressionLevel);
+}
+
+int SaveDrawScreenToJPEG(int x1, int y1, int x2, int y2, const char* FileName, int Quality, int Sample2x1)
+{
+	return SaveDrawScreen(x1, y1, x2, y2, FileName, DX_IMAGESAVETYPE_JPEG, Quality, Sample2x1, -1);
+}
+
+int SaveDrawScreenToJPEGWithStrLen(int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int Quality, int Sample2x1)
+{
+	return SaveDrawScreenWithStrLen(x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_JPEG, Quality, Sample2x1, -1);
+}
+
+int SaveDrawScreenToPNG(int x1, int y1, int x2, int y2, const char* FileName, int CompressionLevel)
+{
+	return SaveDrawScreen(x1, y1, x2, y2, FileName, DX_IMAGESAVETYPE_PNG, 80, TRUE, CompressionLevel);
+}
+
+int SaveDrawScreenToPNGWithStrLen(int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int CompressionLevel)
+{
+	return SaveDrawScreenWithStrLen(x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_PNG, 80, TRUE, CompressionLevel);
+}
+
+int SaveDrawValidGraphWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int SaveType, int Jpeg_Quality, int Jpeg_Sample2x1, int Png_CompressionLevel)
+{
+	if (FileName == nullptr) return -1;
+	return SaveDrawValidGraph(GrHandle, x1, y1, x2, y2, ClipSaveName(FileName, FileNameLength).c_str(), SaveType, Jpeg_Quality, Jpeg_Sample2x1, Png_CompressionLevel);
+}
+
+int SaveDrawValidGraphToJPEG(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, int Quality, int Sample2x1)
+{
+	return SaveDrawValidGraph(GrHandle, x1, y1, x2, y2, FileName, DX_IMAGESAVETYPE_JPEG, Quality, Sample2x1, -1);
+}
+
+int SaveDrawValidGraphToJPEGWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int Quality, int Sample2x1)
+{
+	return SaveDrawValidGraphWithStrLen(GrHandle, x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_JPEG, Quality, Sample2x1, -1);
+}
+
+int SaveDrawValidGraphToPNG(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, int CompressionLevel)
+{
+	return SaveDrawValidGraph(GrHandle, x1, y1, x2, y2, FileName, DX_IMAGESAVETYPE_PNG, 80, TRUE, CompressionLevel);
+}
+
+int SaveDrawValidGraphToPNGWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int CompressionLevel)
+{
+	return SaveDrawValidGraphWithStrLen(GrHandle, x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_PNG, 80, TRUE, CompressionLevel);
+}
+
+int SaveDrawScreenToBMP(int x1, int y1, int x2, int y2, const char* FileName)
+{
+	return SaveDrawScreen(x1, y1, x2, y2, FileName, DX_IMAGESAVETYPE_BMP, 80, TRUE, -1);
+}
+
+int SaveDrawScreenToBMPWithStrLen(int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength)
+{
+	return SaveDrawScreenWithStrLen(x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_BMP, 80, TRUE, -1);
+}
+
+int SaveDrawScreenToDDS(int x1, int y1, int x2, int y2, const char* FileName)
+{
+	return SaveDrawScreen(x1, y1, x2, y2, FileName, DX_IMAGESAVETYPE_DDS, 80, TRUE, -1);
+}
+
+int SaveDrawScreenToDDSWithStrLen(int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength)
+{
+	return SaveDrawScreenWithStrLen(x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_DDS, 80, TRUE, -1);
+}
+
+int SaveDrawValidGraphToBMP(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName)
+{
+	return SaveDrawValidGraph(GrHandle, x1, y1, x2, y2, FileName, DX_IMAGESAVETYPE_BMP, 80, TRUE, -1);
+}
+
+int SaveDrawValidGraphToBMPWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength)
+{
+	return SaveDrawValidGraphWithStrLen(GrHandle, x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_BMP, 80, TRUE, -1);
+}
+
+int SaveDrawValidGraphToDDS(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName)
+{
+	return SaveDrawValidGraph(GrHandle, x1, y1, x2, y2, FileName, DX_IMAGESAVETYPE_DDS, 80, TRUE, -1);
+}
+
+int SaveDrawValidGraphToDDSWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength)
+{
+	return SaveDrawValidGraphWithStrLen(GrHandle, x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_DDS, 80, TRUE, -1);
+}

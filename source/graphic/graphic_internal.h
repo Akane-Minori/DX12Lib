@@ -82,6 +82,12 @@ extern UINT g_BatchImageVertexCount; // 画像バッチの、1枚あたりの頂
 
 
 
+// 裏画面をウィンドウに写す処理( screen_present.cpp )
+int GraphicPresent_Init();
+void GraphicPresent_End();
+void GraphicPresent_Resize();
+void GraphicPresent_Record(UINT SrcIndex, D3D12_RESOURCE_STATES SrcState);
+
 int DirectX_Init();
 void DirectX_End();
 
@@ -102,3 +108,4 @@ extern unsigned int g_GraphicFrameSerial;
 
 // スクリーン座標→NDC座標変換(現在の描画先のサイズを基準にする、共通処理)
 void Graphic_ScreenToNDC(float x, float y, float& ndcX, float& ndcY);
+

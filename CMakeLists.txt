@@ -76,7 +76,11 @@ compile_hlsl("${SHADER_DIR}/mask.hlsl"      PSMain ps_5_0 g_MaskPS      "${SHADE
 compile_hlsl("${SHADER_DIR}/polygon.hlsl"   VSMain vs_5_0 g_PolyVS      "${SHADER_GEN_DIR}/polygon_vs.h")
 compile_hlsl("${SHADER_DIR}/polygon.hlsl"   PSMain ps_5_0 g_PolyPS      "${SHADER_GEN_DIR}/polygon_ps.h")
 
+compile_hlsl("${SHADER_DIR}/present.hlsl"   VSMain vs_5_0 g_PresentVS   "${SHADER_GEN_DIR}/present_vs.h")
+compile_hlsl("${SHADER_DIR}/present.hlsl"   PSMain ps_5_0 g_PresentPS   "${SHADER_GEN_DIR}/present_ps.h")
+
 add_custom_target(CompileShaders DEPENDS
+    "${SHADER_GEN_DIR}/present_vs.h"   "${SHADER_GEN_DIR}/present_ps.h"
     "${SHADER_GEN_DIR}/primitive_vs.h" "${SHADER_GEN_DIR}/primitive_ps.h"
     "${SHADER_GEN_DIR}/image_vs.h"     "${SHADER_GEN_DIR}/image_ps.h"
     "${SHADER_GEN_DIR}/filter_vs.h"    "${SHADER_GEN_DIR}/filter_ps.h"
@@ -129,6 +133,7 @@ add_library(DX12Library STATIC
     "source/graphic/draw_setting/draw_setting.cpp"
     "source/graphic/screen/screen.cpp"
     "source/graphic/screen/screen_base.cpp"
+    "source/graphic/screen/screen_present.cpp"
     "source/graphic/mask/mask.cpp"
     "source/graphic/mask/mask_draw.cpp"
     
@@ -187,3 +192,8 @@ target_link_libraries(DX12LibTest6 PRIVATE DX12Library Threads::Threads)
 # ブレンドモードの確認用( NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR )
 add_executable(DX12LibTest100 "source/main100.cpp")
 target_link_libraries(DX12LibTest100 PRIVATE DX12Library Threads::Threads)
+
+# 垂直同期とFPSの確認用( WaitVSync、GetWaitVSyncFlag、GetFPS )
+add_executable(DX12LibTest101 "source/main101.cpp")
+target_link_libraries(DX12LibTest101 PRIVATE DX12Library Threads::Threads)
+

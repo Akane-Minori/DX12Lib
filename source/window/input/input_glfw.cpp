@@ -1,5 +1,6 @@
 // 入力の GLFW 側の実装（バックエンド、コールバック、WaitKey）。
 // ロジックは input.cpp と input_joypad.cpp にある。ここは GLFW を呼ぶだけ。
+#include "../window_internal.h"
 #include "input.h"
 #include "input_internal.h"
 #include "../window.h"
@@ -88,13 +89,15 @@ static void BackendGetCursorPos(int* X, int* Y)
 {
     double Px = 0.0, Py = 0.0;
     if (g_InputWindow != nullptr) glfwGetCursorPos(g_InputWindow, &Px, &Py);
-    *X = (int)Px;
-    *Y = (int)Py;
+    Window_ClientToScreenPos(Px, Py, X, Y);   // ゲーム画面の座標にする
 }
 
 static void BackendSetCursorPos(int X, int Y)
 {
-    if (g_InputWindow != nullptr) glfwSetCursorPos(g_InputWindow, (double)X, (double)Y);
+    if (g_InputWindow == nullptr) return;
+    double Px = 0.0, Py = 0.0;
+    Window_ScreenToClientPos(X, Y, &Px, &Py);
+    glfwSetCursorPos(g_InputWindow, Px, Py);
 }
 
 static void BackendSetCursorVisible(int Visible)
@@ -185,7 +188,9 @@ static void OnMouseButton(GLFWwindow* Window, int Button, int Action, int /*Mods
     }
     double Px, Py;
     glfwGetCursorPos(Window, &Px, &Py);
-    Input_OnMouseButton(Dx, Action == GLFW_PRESS ? 1 : 0, (int)Px, (int)Py);
+    int X = 0, Y = 0;
+    Window_ClientToScreenPos(Px, Py, &X, &Y);
+    Input_OnMouseButton(Dx, Action == GLFW_PRESS ? 1 : 0, X, Y);
 }
 
 static void OnScroll(GLFWwindow* /*Window*/, double XOffset, double YOffset)
@@ -267,5 +272,6 @@ int WaitKey(void)
     }
     return BackCode;
 }
+
 
 

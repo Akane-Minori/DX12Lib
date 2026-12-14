@@ -126,6 +126,12 @@ struct SrcRect
 	int X, Y, Width, Height;
 };
 
+// 画像内の矩形( float 版。DrawRectGraphF2 系が使う )
+struct SrcRectF
+{
+	float X, Y, Width, Height;
+};
+
 // ------------------------------------------------------------------------------------------------
 // 画像描画(内部共通処理): バッチに積むだけで、GPUへの発行はgraphic.cppがまとめて行う
 // pSrc が nullptr なら、画像全体を描く
@@ -133,7 +139,7 @@ struct SrcRect
 static int DrawGraphInternalF(float x, float y, float width, float height, int GrHandle, int TransFlag,
 	bool flipX = false, bool flipY = false,
 	float centerX = 0.0f, float centerY = 0.0f, float exRateX = 1.0f, float exRateY = 1.0f, float angle = 0.0f,
-	const SrcRect* pSrc = nullptr)
+	const SrcRect* pSrc = nullptr, const SrcRectF* pSrcF = nullptr)
 {
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
@@ -148,11 +154,23 @@ static int DrawGraphInternalF(float x, float y, float width, float height, int G
 	// テクスチャ内の矩形( 派生ハンドルは、元のテクスチャの一部だけを指している )
 	const int texWidth = handle.TexWidth != 0 ? handle.TexWidth : handle.Width;
 	const int texHeight = handle.TexHeight != 0 ? handle.TexHeight : handle.Height;
-	const int srcX = handle.SrcX + (pSrc ? pSrc->X : 0);
-	const int srcY = handle.SrcY + (pSrc ? pSrc->Y : 0);
-	const int srcWidth = pSrc ? pSrc->Width : handle.Width;
-	const int srcHeight = pSrc ? pSrc->Height : handle.Height;
-	const float uvRect[4] = { (float)srcX / texWidth, (float)srcY / texHeight, (float)srcWidth / texWidth, (float)srcHeight / texHeight };
+	// pSrcF があれば、画像内の矩形を float で指定( 本家の DrawRectGraphF2 系 )
+	float srcX, srcY, srcWidth, srcHeight;
+	if (pSrcF != nullptr)
+	{
+		srcX = (float)handle.SrcX + pSrcF->X;
+		srcY = (float)handle.SrcY + pSrcF->Y;
+		srcWidth = pSrcF->Width;
+		srcHeight = pSrcF->Height;
+	}
+	else
+	{
+		srcX = (float)(handle.SrcX + (pSrc ? pSrc->X : 0));
+		srcY = (float)(handle.SrcY + (pSrc ? pSrc->Y : 0));
+		srcWidth = (float)(pSrc ? pSrc->Width : handle.Width);
+		srcHeight = (float)(pSrc ? pSrc->Height : handle.Height);
+	}
+	const float uvRect[4] = { srcX / texWidth, srcY / texHeight, srcWidth / texWidth, srcHeight / texHeight };
 
 	Graphic_PushImageQuad(handle.Texture.Get(), handle.SrvGpuHandle, TransFlag != 0, globalAlpha,
 		x, y, width, height,
@@ -168,6 +186,101 @@ static int DrawGraphInternal(int x, int y, int width, int height, int GrHandle, 
 {
 	return DrawGraphInternalF((float)x, (float)y, (float)width, (float)height, GrHandle, TransFlag,
 		flipX, flipY, centerX, centerY, exRateX, exRateY, angle, pSrc);
+}
+
+// ================================================================================================
+// 拡大・回転描画の共通処理( 本家の DrawRotaGraph3F_Base などに当たる )
+//   pSrc がある( Rect 系 )ときは、本家が作る「切り取った画像」に当たり、その大きさと中心で描く
+// ================================================================================================
+
+// 拡大描画( 左上 (x1f,y1f)、右下 (x2f,y2f)。大小が逆なら反転 )
+//   本家：座標を整数にして( 0 へ切り捨て )、横か縦が同じなら、描かずに -1
+static int DrawExtendRegionF(float x1f, float y1f, float x2f, float y2f, int GrHandle, int TransFlag, const SrcRect* pSrc)
+{
+	if (GraphicImage_Find(GrHandle) == nullptr) return -1;
+	if ((int)x1f == (int)x2f || (int)y1f == (int)y2f) return -1;
+	return DrawGraphInternalF(x1f, y1f, x2f - x1f, y2f - y1f, GrHandle, TransFlag,
+		false, false, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, pSrc);
+}
+
+// 回転描画( 回転の中心 = 画像の中心 )。DrawRotaGraph、DrawRotaGraphFast 系
+//   本家：拡大率が 0 なら、描かずに -1
+static int DrawRotaPlainF(float xf, float yf, double ExRate, double Angle, int GrHandle, int TransFlag,
+	int ReverseXFlag, int ReverseYFlag, const SrcRect* pSrc)
+{
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	if (ExRate == 0.0) return -1;
+	const int w = pSrc ? pSrc->Width : pHandle->Width;
+	const int h = pSrc ? pSrc->Height : pHandle->Height;
+	return DrawGraphInternalF(xf, yf, (float)w, (float)h, GrHandle, TransFlag,
+		ReverseXFlag != 0, ReverseYFlag != 0, w * 0.5f, h * 0.5f, (float)ExRate, (float)ExRate, (float)Angle, pSrc);
+}
+
+// 回転描画( 回転の中心 (cxf,cyf) と、縦横別の拡大率を指定 )。DrawRotaGraph2、3 と、その高速版、float 版
+//   本家の分け方：角度 0 は、拡大率 1 なら反転描画、そうでなければ拡大描画( ここで、座標が同じなら -1 )
+//                 角度 0 以外は、回転して描く( 拡大率が 0 でも -1 にならず、何も描かない )
+static int DrawRotaBaseF(float xf, float yf, float cxf, float cyf, double exX, double exY, double angle,
+	int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag, const SrcRect* pSrc)
+{
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	const int w = pSrc ? pSrc->Width : pHandle->Width;
+	const int h = pSrc ? pSrc->Height : pHandle->Height;
+	const bool flipX = ReverseXFlag != 0, flipY = ReverseYFlag != 0;
+
+	if (angle == 0.0)
+	{
+		if (exX == 1.0 && exY == 1.0)
+		{
+			return DrawGraphInternalF(xf - cxf, yf - cyf, (float)w, (float)h, GrHandle, TransFlag,
+				flipX, flipY, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, pSrc);
+		}
+		float x1 = xf - cxf * (float)exX;
+		float y1 = yf - cyf * (float)exY;
+		float x2 = x1 + w * (float)exX;
+		float y2 = y1 + h * (float)exY;
+		if (flipX) std::swap(x1, x2);
+		if (flipY) std::swap(y1, y2);
+		return DrawExtendRegionF(x1, y1, x2, y2, GrHandle, TransFlag, pSrc);
+	}
+	return DrawGraphInternalF(xf, yf, (float)w, (float)h, GrHandle, TransFlag,
+		flipX, flipY, cxf, cyf, (float)exX, (float)exY, (float)angle, pSrc);
+}
+
+// Rect 系の切り取り( 本家の DerivationGraph と同じ )
+//   戻り値  -1：大きさが 0 以下  0：切り取れない( 描かない )  1：切り取れた( 画像からはみ出す分は、切り詰める )
+static int RectRegion(int GraphHandle, int SrcX, int SrcY, int Width, int Height, SrcRect* pOut)
+{
+	if (Width <= 0 || Height <= 0) return -1;
+	const GraphicHandleData* pHandle = GraphicImage_Find(GraphHandle);
+	if (pHandle == nullptr) return 0;
+	if (SrcX < 0 || SrcY < 0 || SrcX >= pHandle->Width || SrcY >= pHandle->Height) return 0;
+	if (SrcX + Width > pHandle->Width) Width = pHandle->Width - SrcX;
+	if (SrcY + Height > pHandle->Height) Height = pHandle->Height - SrcY;
+	pOut->X = SrcX; pOut->Y = SrcY; pOut->Width = Width; pOut->Height = Height;
+	return 1;
+}
+
+// Rect 系の回転描画：大きさが不正なら -1。それ以外は、描けても描けなくても 0( 本家と同じ )
+static int RectRotaPlainF(float x, float y, int SrcX, int SrcY, int Width, int Height, double ExtRate, double Angle,
+	int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	SrcRect r;
+	const int s = RectRegion(GraphHandle, SrcX, SrcY, Width, Height, &r);
+	if (s < 0) return -1;
+	if (s > 0) DrawRotaPlainF(x, y, ExtRate, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag, &r);
+	return 0;
+}
+
+static int RectRotaBaseF(float x, float y, int SrcX, int SrcY, int Width, int Height, float cxf, float cyf,
+	double ExtRateX, double ExtRateY, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	SrcRect r;
+	const int s = RectRegion(GraphHandle, SrcX, SrcY, Width, Height, &r);
+	if (s < 0) return -1;
+	if (s > 0) DrawRotaBaseF(x, y, cxf, cyf, ExtRateX, ExtRateY, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag, &r);
+	return 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -195,8 +308,8 @@ int DrawGraphF(float xf, float yf, int GrHandle, int TransFlag)
 // ------------------------------------------------------------------------------------------------
 int DrawExtendGraph(int x1, int y1, int x2, int y2, int GrHandle, int TransFlag)
 {
-	// (x1,y1)-(x2,y2)の矩形に収まるようにサイズを計算して描画
-	return DrawGraphInternal(x1, y1, x2 - x1, y2 - y1, GrHandle, TransFlag);
+	// (x1,y1)-(x2,y2)の矩形に収まるように描画( 横か縦が同じなら、描かずに -1 )
+	return DrawExtendRegionF((float)x1, (float)y1, (float)x2, (float)y2, GrHandle, TransFlag, nullptr);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -227,13 +340,7 @@ int DrawReverseGraph(int x, int y, int GrHandle, int TransFlag, int ReverseXFlag
 // ------------------------------------------------------------------------------------------------
 int DrawRotaGraph(int x, int y, double ExRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
 {
-	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
-	if (pHandle == nullptr) return -1;
-	const GraphicHandleData& handle = *pHandle;
-	float centerX = handle.Width / 2.0f;
-	float centerY = handle.Height / 2.0f;
-	return DrawGraphInternal(x, y, handle.Width, handle.Height, GrHandle, TransFlag,
-		ReverseXFlag != 0, ReverseYFlag != 0, centerX, centerY, (float)ExRate, (float)ExRate, (float)Angle);
+	return DrawRotaPlainF((float)x, (float)y, ExRate, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -241,11 +348,7 @@ int DrawRotaGraph(int x, int y, double ExRate, double Angle, int GrHandle, int T
 // ------------------------------------------------------------------------------------------------
 int DrawRotaGraph2(int x, int y, int cx, int cy, double ExtRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
 {
-	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
-	if (pHandle == nullptr) return -1;
-	const GraphicHandleData& handle = *pHandle;
-	return DrawGraphInternal(x, y, handle.Width, handle.Height, GrHandle, TransFlag,
-		ReverseXFlag != 0, ReverseYFlag != 0, (float)cx, (float)cy, (float)ExtRate, (float)ExtRate, (float)Angle);
+	return DrawRotaBaseF((float)x, (float)y, (float)cx, (float)cy, ExtRate, ExtRate, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -253,11 +356,7 @@ int DrawRotaGraph2(int x, int y, int cx, int cy, double ExtRate, double Angle, i
 // ------------------------------------------------------------------------------------------------
 int DrawRotaGraph3(int x, int y, int cx, int cy, double ExtRateX, double ExtRateY, double Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
 {
-	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
-	if (pHandle == nullptr) return -1;
-	const GraphicHandleData& handle = *pHandle;
-	return DrawGraphInternal(x, y, handle.Width, handle.Height, GrHandle, TransFlag,
-		ReverseXFlag != 0, ReverseYFlag != 0, (float)cx, (float)cy, (float)ExtRateX, (float)ExtRateY, (float)Angle);
+	return DrawRotaBaseF((float)x, (float)y, (float)cx, (float)cy, ExtRateX, ExtRateY, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -600,4 +699,230 @@ int DrawTile(int x1, int y1, int x2, int y2, int Tx, int Ty, double ExtRate, dou
 	// 描画範囲を戻す
 	ImageRestoreDrawArea(full, backup);
 	return 0;
+}
+
+
+// ================================================================================================
+// 画像描画の続き：float 版、高速版( Fast )、矩形指定版( Rect )
+//   Fast 系：本家は、座標計算を簡略にした版。こちらは、描き方が同じなので、通常版と同じ処理を使う
+//   Rect 系：本家は、切り取った画像を作って描く。切り取れない( 範囲が画像の外、画像なし )ときも、戻り値は 0
+// ================================================================================================
+
+// ---- 拡大・反転 ----
+int DrawExtendGraphF(float x1f, float y1f, float x2f, float y2f, int GrHandle, int TransFlag)
+{
+	return DrawExtendRegionF(x1f, y1f, x2f, y2f, GrHandle, TransFlag, nullptr);
+}
+
+int DrawTurnGraphF(float xf, float yf, int GrHandle, int TransFlag)
+{
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	return DrawGraphInternalF(xf, yf, (float)pHandle->Width, (float)pHandle->Height, GrHandle, TransFlag, /*flipX=*/true, /*flipY=*/false);
+}
+
+int DrawReverseGraphF(float xf, float yf, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	return DrawGraphInternalF(xf, yf, (float)pHandle->Width, (float)pHandle->Height, GrHandle, TransFlag,
+		ReverseXFlag != 0, ReverseYFlag != 0);
+}
+
+// ---- 回転( 通常版の float 版 ) ----
+int DrawRotaGraphF(float xf, float yf, double ExRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return DrawRotaPlainF(xf, yf, ExRate, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
+}
+
+int DrawRotaGraph2F(float xf, float yf, float cxf, float cyf, double ExtRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return DrawRotaBaseF(xf, yf, cxf, cyf, ExtRate, ExtRate, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
+}
+
+int DrawRotaGraph3F(float xf, float yf, float cxf, float cyf, double ExtRateX, double ExtRateY, double Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return DrawRotaBaseF(xf, yf, cxf, cyf, ExtRateX, ExtRateY, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
+}
+
+// ---- 回転( 高速版 ) ----
+int DrawRotaGraphFast(int x, int y, float ExRate, float Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return DrawRotaPlainF((float)x, (float)y, ExRate, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
+}
+
+int DrawRotaGraphFast2(int x, int y, int cx, int cy, float ExtRate, float Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return DrawRotaBaseF((float)x, (float)y, (float)cx, (float)cy, ExtRate, ExtRate, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
+}
+
+int DrawRotaGraphFast3(int x, int y, int cx, int cy, float ExtRateX, float ExtRateY, float Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return DrawRotaBaseF((float)x, (float)y, (float)cx, (float)cy, ExtRateX, ExtRateY, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
+}
+
+int DrawRotaGraphFastF(float xf, float yf, float ExRate, float Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return DrawRotaPlainF(xf, yf, ExRate, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
+}
+
+int DrawRotaGraphFast2F(float xf, float yf, float cxf, float cyf, float ExtRate, float Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return DrawRotaBaseF(xf, yf, cxf, cyf, ExtRate, ExtRate, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
+}
+
+int DrawRotaGraphFast3F(float xf, float yf, float cxf, float cyf, float ExtRateX, float ExtRateY, float Angle, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return DrawRotaBaseF(xf, yf, cxf, cyf, ExtRateX, ExtRateY, Angle, GrHandle, TransFlag, ReverseXFlag, ReverseYFlag, nullptr);
+}
+
+// ---- 矩形指定：拡大 ----
+// 整数版：画像全体を拡大して、描画範囲を転送先の矩形に絞ることで、( SrcX, SrcY ) から SrcWidth x SrcHeight の部分が、転送先の矩形に収まるようにする
+//   画像からはみ出す範囲を指定しても、切り詰めない( はみ出した分は、何も描かれない )。本家と同じ
+int DrawRectExtendGraph(int DestX1, int DestY1, int DestX2, int DestY2, int SrcX, int SrcY, int SrcWidth, int SrcHeight, int GraphHandle, int TransFlag)
+{
+	if (SrcWidth <= 0 || SrcHeight <= 0) return -1;
+	const GraphicHandleData* pHandle = GraphicImage_Find(GraphHandle);
+	if (pHandle == nullptr) return -1;
+
+	// 反転の判定
+	bool revX = false, revY = false;
+	if (DestX2 < DestX1) { revX = true; std::swap(DestX1, DestX2); }
+	if (DestY2 < DestY1) { revY = true; std::swap(DestY1, DestY2); }
+
+	// 画像全体を拡大したときの矩形
+	const double exX = (double)(DestX2 - DestX1) / SrcWidth;
+	const double exY = (double)(DestY2 - DestY1) / SrcHeight;
+	int x1, x2, y1, y2;
+	if (revX)
+	{
+		x1 = DestX2 + (int)(SrcX * exX);
+		x2 = DestX2 - (int)((pHandle->Width - SrcX) * exX);
+	}
+	else
+	{
+		x1 = DestX1 - (int)(SrcX * exX);
+		x2 = DestX1 + (int)((pHandle->Width - SrcX) * exX);
+	}
+	if (revY)
+	{
+		y1 = DestY2 + (int)(SrcY * exY);
+		y2 = DestY2 - (int)((pHandle->Height - SrcY) * exY);
+	}
+	else
+	{
+		y1 = DestY1 - (int)(SrcY * exY);
+		y2 = DestY1 + (int)((pHandle->Height - SrcY) * exY);
+	}
+
+	// 描画範囲を、転送先の矩形に絞る( 元の描画範囲と重なる部分だけ )
+	RECT backup = { 0, 0, 0, 0 };
+	const bool full = !DrawSetting_GetDrawArea(&backup);
+	int left = DestX1, top = DestY1, right = DestX2, bottom = DestY2;
+	if (!full)
+	{
+		left = (std::max)(left, (int)backup.left);
+		top = (std::max)(top, (int)backup.top);
+		right = (std::min)(right, (int)backup.right);
+		bottom = (std::min)(bottom, (int)backup.bottom);
+	}
+	if (left >= right || top >= bottom) return 0; // 描ける範囲が無い
+
+	SetDrawArea(left, top, right, bottom);
+	const int result = DrawExtendGraph(x1, y1, x2, y2, GraphHandle, TransFlag);
+	ImageRestoreDrawArea(full, backup);
+	return result;
+}
+
+// float 版：本家は、切り取った画像を拡大描画する( 画像からはみ出す分は切り詰める )。戻り値は、大きさが不正なときだけ -1
+int DrawRectExtendGraphF(float DestX1, float DestY1, float DestX2, float DestY2, int SrcX, int SrcY, int SrcWidth, int SrcHeight, int GraphHandle, int TransFlag)
+{
+	SrcRect r;
+	const int s = RectRegion(GraphHandle, SrcX, SrcY, SrcWidth, SrcHeight, &r);
+	if (s < 0) return -1;
+	if (s > 0) DrawExtendRegionF(DestX1, DestY1, DestX2, DestY2, GraphHandle, TransFlag, &r);
+	return 0;
+}
+
+// 切り出す矩形も float で指定する版：画像からはみ出しても、切り詰めない。戻り値は、画像が無いときだけ -1
+int DrawRectExtendGraphF2(float DestX1, float DestY1, float DestX2, float DestY2, float SrcX, float SrcY, float SrcWidth, float SrcHeight, int GraphHandle, int TransFlag)
+{
+	if (GraphicImage_Find(GraphHandle) == nullptr) return -1;
+	const SrcRectF src = { SrcX, SrcY, SrcWidth, SrcHeight };
+	DrawGraphInternalF(DestX1, DestY1, DestX2 - DestX1, DestY2 - DestY1, GraphHandle, TransFlag,
+		false, false, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, nullptr, &src);
+	return 0;
+}
+
+// ---- 矩形指定：等倍 ----
+// 切り出す矩形も float で指定する版( 画像からはみ出しても、切り詰めない )
+int DrawRectGraphF2(float DestX, float DestY, float SrcX, float SrcY, float SrcWidth, float SrcHeight, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	if (GraphicImage_Find(GraphHandle) == nullptr) return -1;
+	const SrcRectF src = { SrcX, SrcY, SrcWidth, SrcHeight };
+	DrawGraphInternalF(DestX, DestY, SrcWidth, SrcHeight, GraphHandle, TransFlag,
+		ReverseXFlag != 0, ReverseYFlag != 0, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, nullptr, &src);
+	return 0;
+}
+
+// ---- 矩形指定：回転 ----
+int DrawRectRotaGraph(int x, int y, int SrcX, int SrcY, int Width, int Height, double ExtRate, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaPlainF((float)x, (float)y, SrcX, SrcY, Width, Height, ExtRate, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+int DrawRectRotaGraph2(int x, int y, int SrcX, int SrcY, int Width, int Height, int cx, int cy, double ExtRate, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaBaseF((float)x, (float)y, SrcX, SrcY, Width, Height, (float)cx, (float)cy, ExtRate, ExtRate, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+int DrawRectRotaGraph3(int x, int y, int SrcX, int SrcY, int Width, int Height, int cx, int cy, double ExtRateX, double ExtRateY, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaBaseF((float)x, (float)y, SrcX, SrcY, Width, Height, (float)cx, (float)cy, ExtRateX, ExtRateY, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+int DrawRectRotaGraphF(float x, float y, int SrcX, int SrcY, int Width, int Height, double ExtRate, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaPlainF(x, y, SrcX, SrcY, Width, Height, ExtRate, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+int DrawRectRotaGraph2F(float x, float y, int SrcX, int SrcY, int Width, int Height, float cxf, float cyf, double ExtRate, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaBaseF(x, y, SrcX, SrcY, Width, Height, cxf, cyf, ExtRate, ExtRate, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+int DrawRectRotaGraph3F(float x, float y, int SrcX, int SrcY, int Width, int Height, float cxf, float cyf, double ExtRateX, double ExtRateY, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaBaseF(x, y, SrcX, SrcY, Width, Height, cxf, cyf, ExtRateX, ExtRateY, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+// ---- 矩形指定：回転( 高速版 ) ----
+int DrawRectRotaGraphFast(int x, int y, int SrcX, int SrcY, int Width, int Height, float ExtRate, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaPlainF((float)x, (float)y, SrcX, SrcY, Width, Height, ExtRate, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+int DrawRectRotaGraphFast2(int x, int y, int SrcX, int SrcY, int Width, int Height, int cx, int cy, float ExtRate, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaBaseF((float)x, (float)y, SrcX, SrcY, Width, Height, (float)cx, (float)cy, ExtRate, ExtRate, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+int DrawRectRotaGraphFast3(int x, int y, int SrcX, int SrcY, int Width, int Height, int cx, int cy, float ExtRateX, float ExtRateY, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaBaseF((float)x, (float)y, SrcX, SrcY, Width, Height, (float)cx, (float)cy, ExtRateX, ExtRateY, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+int DrawRectRotaGraphFastF(float x, float y, int SrcX, int SrcY, int Width, int Height, float ExtRate, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaPlainF(x, y, SrcX, SrcY, Width, Height, ExtRate, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+int DrawRectRotaGraphFast2F(float x, float y, int SrcX, int SrcY, int Width, int Height, float cxf, float cyf, float ExtRate, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaBaseF(x, y, SrcX, SrcY, Width, Height, cxf, cyf, ExtRate, ExtRate, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
+}
+
+int DrawRectRotaGraphFast3F(float x, float y, int SrcX, int SrcY, int Width, int Height, float cxf, float cyf, float ExtRateX, float ExtRateY, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
+{
+	return RectRotaBaseF(x, y, SrcX, SrcY, Width, Height, cxf, cyf, ExtRateX, ExtRateY, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
 }

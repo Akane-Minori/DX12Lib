@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "../../system/charcode/charcode.h"
 
@@ -210,6 +210,27 @@ int DrawFormatVString2F(float x, float y, unsigned int Color, unsigned int EdgeC
 int DrawFormatString2FToHandle(float x, float y, unsigned int Color, unsigned int EdgeColor, int FontHandle, const char* FormatString, ...);
 int DrawFormatVString2FToHandle(float x, float y, unsigned int Color, unsigned int EdgeColor, int FontHandle, const char* FormatString, ...);
 
+// 数値の描画( 本家の DrawNumber 系 )。RisesNum = 進数( 2〜40。範囲外は -1 )、Length = 小数点以下の桁数
+//   Plus 付きは、「説明の文字列=数値」を描く( 説明の文字列が長すぎると -1 )
+int DrawNumberToI(int x, int y, int Num, int RisesNum, unsigned int Color, unsigned int EdgeColor = 0);
+int DrawNumberToF(int x, int y, double Num, int Length, unsigned int Color, unsigned int EdgeColor = 0);
+int DrawNumberPlusToI(int x, int y, const char* NoteString, int Num, int RisesNum, unsigned int Color, unsigned int EdgeColor = 0);
+int DrawNumberPlusToF(int x, int y, const char* NoteString, double Num, int Length, unsigned int Color, unsigned int EdgeColor = 0);
+int DrawNumberToIToHandle(int x, int y, int Num, int RisesNum, unsigned int Color, int FontHandle, unsigned int EdgeColor = 0);
+int DrawNumberToFToHandle(int x, int y, double Num, int Length, unsigned int Color, int FontHandle, unsigned int EdgeColor = 0);
+int DrawNumberPlusToIToHandle(int x, int y, const char* NoteString, int Num, int RisesNum, unsigned int Color, int FontHandle, unsigned int EdgeColor = 0);
+int DrawNumberPlusToFToHandle(int x, int y, const char* NoteString, double Num, int Length, unsigned int Color, int FontHandle, unsigned int EdgeColor = 0);
+
+// 文字列をマスク画面へ描く( 本家の DrawStringMask 系 )。Flag = 0 なら 0、それ以外なら 0xff を書く( 縁も同じ値 )。戻り値は、最後の行の幅
+//   マスク画面が無ければ -1。FontHandle は、SetFontCacheToTextureFlag( FALSE ) で作ったフォントだけ( そうでなければ -1 )
+//   書くのは、縁なし( DX_FONTTYPE_NORMAL )と、縁つき( DX_FONTTYPE_EDGE )のフォントだけ。アンチエイリアスのフォントは、何も書かない( 本家と同じ )
+int DrawStringMask(int x, int y, int Flag, const char* String);
+int DrawNStringMask(int x, int y, int Flag, const char* String, size_t StringLength);
+int DrawStringMaskToHandle(int x, int y, int Flag, int FontHandle, const char* String);
+int DrawNStringMaskToHandle(int x, int y, int Flag, int FontHandle, const char* String, size_t StringLength);
+int DrawFormatStringMask(int x, int y, int Flag, const char* FormatString, ...);
+int DrawFormatStringMaskToHandle(int x, int y, int Flag, int FontHandle, const char* FormatString, ...);
+
 // フォントの取得・設定( FontHandle が DX_DEFAULT_FONT_HANDLE のときは、既定のフォント )
 int SetFontSpaceToHandle(int Pixel, int FontHandle);                   // 字間
 int SetFontLineSpaceToHandle(int Pixel, int FontHandle);               // 行間( 改行で下がる量 )
@@ -353,3 +374,45 @@ int DrawModiFormatStringF(float x1, float y1, float x2, float y2, float x3, floa
 int DrawModiStringFToHandle(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, unsigned int Color, int FontHandle, unsigned int EdgeColor, int VerticalFlag, const char* String);
 int DrawModiNStringFToHandle(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, unsigned int Color, int FontHandle, unsigned int EdgeColor, int VerticalFlag, const char* String, size_t StringLength);
 int DrawModiFormatStringFToHandle(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, unsigned int Color, int FontHandle, unsigned int EdgeColor, int VerticalFlag, const char* FormatString, ...);
+
+
+// ------------------------------------------------------------------------------------------------
+// Zバッファへ文字列を描く( 本家の ToZBuffer 系 36 個。WriteZMode は DX_ZWRITE_MASK / DX_ZWRITE_CLEAR )
+//   本家と同じ：設定を切り替えて、白( 縁は黒、書式指定版は 0 )で通常の文字描画を行い、設定を戻す。戻り値は常に 0
+// ------------------------------------------------------------------------------------------------
+int DrawStringToZBuffer(int x, int y, const char* String, int WriteZMode);
+int DrawNStringToZBuffer(int x, int y, const char* String, size_t StringLength, int WriteZMode);
+int DrawVStringToZBuffer(int x, int y, const char* String, int WriteZMode);
+int DrawNVStringToZBuffer(int x, int y, const char* String, size_t StringLength, int WriteZMode);
+int DrawFormatStringToZBuffer(int x, int y, int WriteZMode, const char* FormatString, ...);
+int DrawFormatVStringToZBuffer(int x, int y, int WriteZMode, const char* FormatString, ...);
+int DrawExtendStringToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, int WriteZMode);
+int DrawExtendNStringToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, size_t StringLength, int WriteZMode);
+int DrawExtendVStringToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, int WriteZMode);
+int DrawExtendNVStringToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, size_t StringLength, int WriteZMode);
+int DrawExtendFormatStringToZBuffer(int x, int y, double ExRateX, double ExRateY, int WriteZMode, const char* FormatString, ...);
+int DrawExtendFormatVStringToZBuffer(int x, int y, double ExRateX, double ExRateY, int WriteZMode, const char* FormatString, ...);
+int DrawRotaStringToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int WriteZMode, int VerticalFlag, const char* String);
+int DrawRotaNStringToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int WriteZMode, int VerticalFlag, const char* String, size_t StringLength);
+int DrawRotaFormatStringToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int WriteZMode, int VerticalFlag, const char* FormatString, ...);
+int DrawModiStringToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int WriteZMode, int VerticalFlag, const char* String);
+int DrawModiNStringToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int WriteZMode, int VerticalFlag, const char* String, size_t StringLength);
+int DrawModiFormatStringToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int WriteZMode, int VerticalFlag, const char* FormatString, ...);
+int DrawStringToHandleToZBuffer(int x, int y, const char* String, int FontHandle, int WriteZMode, int VerticalFlag = FALSE);
+int DrawNStringToHandleToZBuffer(int x, int y, const char* String, size_t StringLength, int FontHandle, int WriteZMode, int VerticalFlag = FALSE);
+int DrawVStringToHandleToZBuffer(int x, int y, const char* String, int FontHandle, int WriteZMode);
+int DrawNVStringToHandleToZBuffer(int x, int y, const char* String, size_t StringLength, int FontHandle, int WriteZMode);
+int DrawFormatStringToHandleToZBuffer(int x, int y, int FontHandle, int WriteZMode, const char* FormatString, ...);
+int DrawFormatVStringToHandleToZBuffer(int x, int y, int FontHandle, int WriteZMode, const char* FormatString, ...);
+int DrawExtendStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, int FontHandle, int WriteZMode, int VerticalFlag = FALSE);
+int DrawExtendNStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, size_t StringLength, int FontHandle, int WriteZMode, int VerticalFlag = FALSE);
+int DrawExtendVStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, int FontHandle, int WriteZMode);
+int DrawExtendNVStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, const char* String, size_t StringLength, int FontHandle, int WriteZMode);
+int DrawExtendFormatStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, int FontHandle, int WriteZMode, const char* FormatString, ...);
+int DrawExtendFormatVStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, int FontHandle, int WriteZMode, const char* FormatString, ...);
+int DrawRotaStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int FontHandle, int WriteZMode, int VerticalFlag, const char* String);
+int DrawRotaNStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int FontHandle, int WriteZMode, int VerticalFlag, const char* String, size_t StringLength);
+int DrawRotaFormatStringToHandleToZBuffer(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, int FontHandle, int WriteZMode, int VerticalFlag, const char* FormatString, ...);
+int DrawModiStringToHandleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FontHandle, int WriteZMode, int VerticalFlag, const char* String);
+int DrawModiNStringToHandleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FontHandle, int WriteZMode, int VerticalFlag, const char* String, size_t StringLength);
+int DrawModiFormatStringToHandleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FontHandle, int WriteZMode, int VerticalFlag, const char* FormatString, ...);

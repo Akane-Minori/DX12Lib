@@ -36,6 +36,12 @@ bool GraphicMask_TakeDirtyRect(RECT* pRect);
 // 全体を、未転送にする( マスク画像を作り直したとき )
 void GraphicMask_MarkAllDirty();
 
+// 文字などを、マスク画面のバッファへ直接書くための口( DrawStringMask 系が使う )
+//   Begin：溜まっている描画を、今のマスクで出し切ってから、書き込み用のバッファを返す。マスク画面が無ければ NULL
+//   End  ：書いた範囲( 左上を含み、右下を含まない )を、マスク画像( GPU 側 )へ転送する印にする
+unsigned char* GraphicMask_BeginDirectWrite(int* Pitch, int* SizeX, int* SizeY);
+void GraphicMask_EndDirectWrite(int Left, int Top, int Right, int Bottom);
+
 // ---- mask_draw.cpp ----
 // 溜まっている描画を、マスクを使って出す( FlushCurrentBatch が、マスクが有効なときに呼ぶ )
 //   マスクを効かせられない描画先( マルチサンプルの画面など )のときは、マスクなしで出す
@@ -44,3 +50,4 @@ void GraphicMaskDraw_FlushBatch();
 void GraphicMaskDraw_ResetFrame();
 // 終了( GPU 側のリソースを全て解放する )
 void GraphicMaskDraw_End();
+

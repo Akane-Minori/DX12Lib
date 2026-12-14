@@ -2617,6 +2617,8 @@ int main()
 	const int isInitBefore = DxLib_IsInit();
 
 	SetGraphMode(1280, 720, 32);
+	ChangeWindowMode(TRUE);  // 確認用はウインドウで実行する
+	SetAlwaysRunFlag(TRUE);  // コンソールを選んでも止まらないようにする
 	if (DX12Lib_Init() != 0)
 	{
 		MessageBoxW(nullptr, L"初期化に失敗しました", L"DX12Lib", MB_OK | MB_ICONERROR);
@@ -2680,6 +2682,7 @@ int main()
 	DX12Lib_End();
 	return 0;
 }
+
 
 
 

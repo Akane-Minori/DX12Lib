@@ -4,9 +4,21 @@
 #ifdef _DEBUG
 #pragma comment(lib, "DX12Library_d.lib")
 #pragma comment(lib, "glfw3_d.lib")
+#pragma comment(lib, "miniaudio_d.lib")
+#pragma comment(lib, "miniaudio_channel_combiner_node_d.lib")
+#pragma comment(lib, "miniaudio_channel_separator_node_d.lib")
+#pragma comment(lib, "miniaudio_ltrim_node_d.lib")
+#pragma comment(lib, "miniaudio_reverb_node_d.lib")
+#pragma comment(lib, "miniaudio_vocoder_node_d.lib")
 #else
 #pragma comment(lib, "DX12Library.lib")
 #pragma comment(lib, "glfw3.lib")
+#pragma comment(lib, "miniaudio.lib")
+#pragma comment(lib, "miniaudio_channel_combiner_node.lib")
+#pragma comment(lib, "miniaudio_channel_separator_node.lib")
+#pragma comment(lib, "miniaudio_ltrim_node.lib")
+#pragma comment(lib, "miniaudio_reverb_node.lib")
+#pragma comment(lib, "miniaudio_vocoder_node.lib")
 #endif
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -22,3 +34,4 @@
 #include "window/window.h"
 
 #include "sound/sound.h"
+

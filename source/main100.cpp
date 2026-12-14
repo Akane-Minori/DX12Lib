@@ -6,10 +6,13 @@
 // ================================================================================================
 #include "dx12lib.h"
 #include "graphic/draw_setting/draw_setting_internal.h"
+#include "graphic/graphic_internal.h"
+#include "graphic/screen/screen_internal.h"
 #include "graphic/mask/mask.h"
 #include "graphic/mask/mask_internal.h"
 #include "system/handle/handle_internal.h"
 #include "system/handle/async_loader_internal.h"
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -1171,6 +1174,226 @@ static void CheckMask()
 	DeleteGraph(maskScr);
 }
 
+// ---- 文字の描画( マスク画面への文字、数値 ) ----
+// 行頭は「blend:」のまま、ラベルは「textmask」「textnum」で始める。
+// ・DrawStringMask 系：白で描いた絵( 色が 0 でない画素 )と、マスク画面の 0xff の画素が、同じ位置になるか。縁なし、縁つき、改行。
+//   アンチエイリアスのフォント、文字のキャッシュをテクスチャにしたフォント、無効なフォントは、書かない
+// ・DrawNumber 系：同じ文字列を DrawString で描いた絵と、同じになるか
+static void SnapText(int w, int h, std::vector<unsigned int>* out)
+{
+	out->clear();
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) out->push_back(PixelAt(x, y));
+}
+
+static int MaskCountValue(int w, int h, int value)
+{
+	int n = 0;
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++)
+			if (MaskAt(x, y) == value) n++;
+	return n;
+}
+
+// 白で描いた絵と、マスク画面の 0xff の画素が同じ位置か。マスクに書かれた画素の数を返す
+static int CheckTextMaskSame(const char* label, int font, const char* str, int expectedWidth, int w, int h)
+{
+	char name[200];
+	const unsigned int white = GetColor(255, 255, 255);
+	FillMaskScreen(FALSE);
+	ClearDrawScreen();
+	DrawStringToHandle(2, 2, str, white, font, white);
+	std::vector<unsigned int> snap;
+	SnapText(w, h, &snap);
+	FillMaskScreen(FALSE);
+	const int ret = DrawStringMaskToHandle(2, 2, TRUE, font, str);
+	int diff = 0, on = 0;
+	for (int y = 0; y < h; y++)
+	{
+		for (int x = 0; x < w; x++)
+		{
+			const bool s = (snap[(size_t)y * (size_t)w + (size_t)x] & 0xFFFFFF) != 0;
+			const bool m = MaskAt(x, y) == 0xff;
+			if (s != m) diff++;
+			if (m) on++;
+		}
+	}
+	std::snprintf(name, sizeof(name), "textmask %s: return( width of last line )", label);
+	CheckInt(name, ret, expectedWidth);
+	std::snprintf(name, sizeof(name), "textmask %s: pixels written", label);
+	CheckInt(name, on > 0 ? 1 : 0, 1);
+	std::snprintf(name, sizeof(name), "textmask %s: same pixels as DrawString( diff )", label);
+	CheckInt(name, diff, 0);
+	return on;
+}
+
+static void CheckTextMask()
+{
+	const int maskScr = MakeScreen(320, 200, FALSE);
+	SetDrawScreen(maskScr);
+	ClearDrawScreen();
+	SetDrawArea(0, 0, 320, 200);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	SetDrawBright(255, 255, 255);
+	DeleteMaskScreen();
+
+	// フォント( 文字のキャッシュを、テクスチャにしないものと、するもの )
+	SetFontCacheToTextureFlag(FALSE);
+	const int fNormal = CreateFontToHandle(nullptr, 16, 3, DX_FONTTYPE_NORMAL);
+	const int fEdge = CreateFontToHandle(nullptr, 16, 3, DX_FONTTYPE_EDGE);
+	const int fAA = CreateFontToHandle(nullptr, 16, 3, DX_FONTTYPE_ANTIALIASING);
+	SetFontCacheToTextureFlag(TRUE);
+	const int fTex = CreateFontToHandle(nullptr, 16, 3, DX_FONTTYPE_NORMAL);
+	CheckInt("textmask fonts: created", fNormal >= 0 && fEdge >= 0 && fAA >= 0 && fTex >= 0 ? 1 : 0, 1);
+
+	CheckInt("textmask no mask screen: return", DrawStringMaskToHandle(2, 2, TRUE, fNormal, "AB"), -1);
+	CreateMaskScreen();
+	FillMaskScreen(FALSE);
+
+	// 書かない場合
+	CheckInt("textmask texture cache font: return", DrawStringMaskToHandle(2, 2, TRUE, fTex, "AB"), -1);
+	CheckInt("textmask texture cache font: nothing written", MaskCountValue(64, 24, 0xff), 0);
+	CheckInt("textmask invalid font: return", DrawStringMaskToHandle(2, 2, TRUE, -1, "AB"), -1);
+	CheckInt("textmask empty string: return", DrawStringMaskToHandle(2, 2, TRUE, fNormal, ""), 0);
+	CheckInt("textmask NULL string: return", DrawStringMaskToHandle(2, 2, TRUE, fNormal, nullptr), 0);
+	CheckInt("textmask length 0: return", DrawNStringMaskToHandle(2, 2, TRUE, fNormal, "AB", 0), 0);
+	CheckInt("textmask antialiasing font: return( width )", DrawStringMaskToHandle(2, 2, TRUE, fAA, "AB"), GetDrawStringWidthToHandle("AB", 2, fAA));
+	CheckInt("textmask antialiasing font: nothing written", MaskCountValue(64, 24, 0xff), 0);
+
+	// 縁なし、縁つき
+	const int wAB = GetDrawStringWidthToHandle("AB", 2, fNormal);
+	const int onNormal = CheckTextMaskSame("normal \"AB\"", fNormal, "AB", wAB, 40, 24);
+	const int onEdge = CheckTextMaskSame("edge \"AB\"", fEdge, "AB", GetDrawStringWidthToHandle("AB", 2, fEdge), 40, 24);
+	CheckInt("textmask edge: more pixels than normal", onEdge > onNormal ? 1 : 0, 1);
+
+	// 改行：戻り値は、最後の行の幅
+	CheckTextMaskSame("normal \"AB\\nC\"", fNormal, "AB\nC", GetDrawStringWidthToHandle("C", 1, fNormal), 40, 40);
+
+	// Flag が 0 なら、0 を書く
+	FillMaskScreen(TRUE);
+	CheckInt("textmask Flag FALSE: return", DrawStringMaskToHandle(2, 2, FALSE, fNormal, "AB"), wAB);
+	CheckInt("textmask Flag FALSE: pixels cleared", MaskCountValue(40, 24, 0), onNormal);
+	CheckInt("textmask Flag FALSE: outside kept", MaskAt(100, 100), 0xff);
+
+	// 長さ指定
+	FillMaskScreen(FALSE);
+	CheckInt("textmask DrawNStringMaskToHandle( \"ABC\", 2 ): return", DrawNStringMaskToHandle(2, 2, TRUE, fNormal, "ABC", 2), wAB);
+	CheckInt("textmask DrawNStringMaskToHandle( \"ABC\", 2 ): same as \"AB\"", MaskCountValue(60, 24, 0xff), onNormal);
+
+	// 書式
+	FillMaskScreen(FALSE);
+	const int retStr = DrawStringMaskToHandle(2, 2, TRUE, fNormal, "A7");
+	const int onStr = MaskCountValue(60, 24, 0xff);
+	FillMaskScreen(FALSE);
+	CheckInt("textmask DrawFormatStringMaskToHandle: return", DrawFormatStringMaskToHandle(2, 2, TRUE, fNormal, "%s%d", "A", 7), retStr);
+	CheckInt("textmask DrawFormatStringMaskToHandle: same pixels as \"A7\"", MaskCountValue(60, 24, 0xff), onStr);
+
+	// 描画可能領域で切る
+	FillMaskScreen(FALSE);
+	SetDrawArea(10, 0, 18, 40);
+	DrawStringMaskToHandle(2, 2, TRUE, fNormal, "ABCD");
+	SetDrawArea(0, 0, 320, 200);
+	int inside = 0, outside = 0;
+	for (int y = 0; y < 40; y++)
+		for (int x = 0; x < 80; x++)
+			if (MaskAt(x, y) == 0xff) (x >= 10 && x < 18 ? inside : outside)++;
+	CheckInt("textmask DrawArea: pixels inside", inside > 0 ? 1 : 0, 1);
+	CheckInt("textmask DrawArea: pixels outside", outside, 0);
+
+	// 既定のフォント：文字のキャッシュをテクスチャにしない設定のときだけ
+	FillMaskScreen(FALSE);
+	CheckInt("textmask default font( texture cache ): return", DrawStringMask(2, 2, TRUE, "AB"), -1);
+	const int baseFontSize = GetFontSize();
+	SetFontCacheToTextureFlag(FALSE);
+	SetFontSize(baseFontSize + 2);   // 本家の RefreshDefaultFont は、フラグだけでは作り直さない。設定を変えて作り直させる
+	const int retDefault = DrawStringMask(2, 2, TRUE, "AB");
+	CheckInt("textmask default font( no texture cache ): return > 0", retDefault > 0 ? 1 : 0, 1);
+	CheckInt("textmask default font( no texture cache ): pixels written", MaskCountValue(40, 24, 0xff) > 0 ? 1 : 0, 1);
+	FillMaskScreen(FALSE);
+	CheckInt("textmask DrawStringMask: same as DrawNStringMask", DrawNStringMask(2, 2, TRUE, "AB", 2), retDefault);
+	FillMaskScreen(FALSE);
+	CheckInt("textmask DrawFormatStringMask: return", DrawFormatStringMask(2, 2, TRUE, "%s", "AB"), retDefault);
+	SetFontCacheToTextureFlag(TRUE);
+	SetFontSize(baseFontSize);       // 元に戻す( 既定フォントを作り直す )
+
+	// マスクを使わない設定でも、マスク画面があれば書く( 本家は、バッファの有無だけ見る )
+	FillMaskScreen(FALSE);
+	SetUseMaskScreenFlag(FALSE);
+	CheckInt("textmask SetUseMaskScreenFlag( FALSE ): return", DrawStringMaskToHandle(2, 2, TRUE, fNormal, "AB"), wAB);
+	CheckInt("textmask SetUseMaskScreenFlag( FALSE ): pixels written", MaskCountValue(40, 24, 0xff), onNormal);
+	SetUseMaskScreenFlag(TRUE);
+
+	DeleteMaskScreen();
+	DeleteFontToHandle(fNormal);
+	DeleteFontToHandle(fEdge);
+	DeleteFontToHandle(fAA);
+	DeleteFontToHandle(fTex);
+	SetDrawScreen(DX_SCREEN_BACK);
+	DeleteGraph(maskScr);
+}
+
+// 同じ文字列を DrawStringToHandle で描いた絵と、数値の描画の絵が同じか
+template <class DrawFunc>
+static void CheckNumberSame(const char* label, const char* text, int font, int expectedReturn, DrawFunc drawNumber)
+{
+	char name[200];
+	const unsigned int white = GetColor(255, 255, 255);
+	const int w = 64, h = 18;
+	ClearDrawScreen();
+	const int retStr = DrawStringToHandle(2, 2, text, white, font);
+	std::vector<unsigned int> a;
+	SnapText(w, h, &a);
+	ClearDrawScreen();
+	const int retNum = drawNumber();
+	std::vector<unsigned int> b;
+	SnapText(w, h, &b);
+	int diff = 0, on = 0;
+	for (size_t i = 0; i < a.size(); i++)
+	{
+		if (a[i] != b[i]) diff++;
+		if ((a[i] & 0xFFFFFF) != 0) on++;
+	}
+	std::snprintf(name, sizeof(name), "textnum %s: return", label);
+	CheckInt(name, retNum, expectedReturn == -2 ? retStr : expectedReturn);
+	std::snprintf(name, sizeof(name), "textnum %s: drawn", label);
+	CheckInt(name, on > 0 ? 1 : 0, 1);
+	std::snprintf(name, sizeof(name), "textnum %s: same picture as \"%s\"( diff )", label, text);
+	CheckInt(name, diff, 0);
+}
+
+static void CheckTextNumber()
+{
+	const int scr = MakeScreen(320, 200, FALSE);
+	SetDrawScreen(scr);
+	ClearDrawScreen();
+	SetDrawArea(0, 0, 320, 200);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	SetDrawBright(255, 255, 255);
+	DeleteMaskScreen();
+
+	const unsigned int white = GetColor(255, 255, 255);
+	const int font = CreateFontToHandle(nullptr, 16, 3, DX_FONTTYPE_NORMAL);
+	CheckNumberSame("DrawNumberToI( 255, 16 )", "ff", DX_DEFAULT_FONT_HANDLE, -2, [&]() { return DrawNumberToI(2, 2, 255, 16, white); });
+	CheckNumberSame("DrawNumberToI( -255, 10 )", "-255", DX_DEFAULT_FONT_HANDLE, -2, [&]() { return DrawNumberToI(2, 2, -255, 10, white); });
+	CheckNumberSame("DrawNumberToI( 5, 2 )", "101", DX_DEFAULT_FONT_HANDLE, -2, [&]() { return DrawNumberToI(2, 2, 5, 2, white); });
+	CheckNumberSame("DrawNumberToI( 0, 10 )", "0", DX_DEFAULT_FONT_HANDLE, -2, [&]() { return DrawNumberToI(2, 2, 0, 10, white); });
+	CheckNumberSame("DrawNumberToF( 3.14159, 2 )", "3.14", DX_DEFAULT_FONT_HANDLE, -2, [&]() { return DrawNumberToF(2, 2, 3.14159, 2, white); });
+	CheckNumberSame("DrawNumberPlusToI( HP, 42 )", "HP=42", DX_DEFAULT_FONT_HANDLE, -2, [&]() { return DrawNumberPlusToI(2, 2, "HP", 42, 10, white); });
+	CheckNumberSame("DrawNumberPlusToF( x, 1.5, 3 )", "x=1.500", DX_DEFAULT_FONT_HANDLE, -2, [&]() { return DrawNumberPlusToF(2, 2, "x", 1.5, 3, white); });
+	CheckNumberSame("DrawNumberToIToHandle( 35, 36 )", "z", font, -2, [&]() { return DrawNumberToIToHandle(2, 2, 35, 36, white, font); });
+	CheckNumberSame("DrawNumberToFToHandle( 2.5, 1 )", "2.5", font, -2, [&]() { return DrawNumberToFToHandle(2, 2, 2.5, 1, white, font); });
+	CheckNumberSame("DrawNumberPlusToIToHandle( a, 7 )", "a=7", font, -2, [&]() { return DrawNumberPlusToIToHandle(2, 2, "a", 7, 10, white, font); });
+	CheckNumberSame("DrawNumberPlusToFToHandle( b, 0.25, 2 )", "b=0.25", font, -2, [&]() { return DrawNumberPlusToFToHandle(2, 2, "b", 0.25, 2, white, font); });
+	CheckInt("textnum DrawNumberToI( radix 1 ): return", DrawNumberToI(2, 2, 5, 1, white), -1);
+	CheckInt("textnum DrawNumberToI( radix 41 ): return", DrawNumberToI(2, 2, 5, 41, white), -1);
+	CheckInt("textnum DrawNumberPlusToI( NULL ): return", DrawNumberPlusToI(2, 2, nullptr, 5, 10, white), -1);
+	CheckInt("textnum DrawNumberToIToHandle( invalid font ): return", DrawNumberToIToHandle(2, 2, 5, 10, white, -1), -1);
+
+	DeleteFontToHandle(font);
+	SetDrawScreen(DX_SCREEN_BACK);
+	DeleteGraph(scr);
+}
+
 // ---- マスクの描画への効果 ----
 // マスク画面の ( x, y ) から、幅 16、高さ h の範囲に、列ごとのマスク値を敷く( 左から、4 列：0xff、4 列：0x01、8 列：0 )
 static void MaskPutPattern(int x, int y, int h)
@@ -1412,9 +1635,789 @@ static void CheckMaskDraw()
 	DeleteGraph(imgA);
 }
 
+// ------------------------------------------------------------------------------------------------
+// 図形、タイル、チップ、ポリゴン、ゲージの確認( NOBLEND、明るさ 255。描いた画素の色を、座標から出した期待値と比べる )
+//   端の画素( 半開区間の外側、楕円の縁など )は、本家の計算で 1 画素ずれやすいので、内側と、はっきり外側の画素だけを調べる
+// ------------------------------------------------------------------------------------------------
+static const unsigned int ShpRed = 0xFF0000, ShpGreen = 0x00FF00, ShpBlue = 0x0000FF, ShpBlack = 0x000000;
+
+// 描画範囲を、描画先全体に戻す( SetDrawArea ではなく、全体の状態に戻す )
+static void ShapeResetArea()
+{
+	FlushCurrentBatch();
+	DrawSetting_ResetDrawArea();
+	Screen_ApplyScissor();
+}
+
+static void ShapeBegin()
+{
+	ShapeResetArea();
+	ClearDrawScreen();
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	SetDrawBright(255, 255, 255);
+}
+
+// 図形( primitive )
+static void CheckShapePrimitive()
+{
+	ShapeBegin();
+
+	// DrawFillBox：[x1,x2) x [y1,y2) を塗る。座標が逆でも同じ
+	DrawFillBox(10, 10, 30, 30, ShpRed);
+	DrawFillBox(70, 30, 50, 10, ShpRed); // 逆順
+	CheckPixel("fillbox: inside (20,20)", 20, 20, ShpRed);
+	CheckPixel("fillbox: first (10,10)", 10, 10, ShpRed);
+	CheckPixel("fillbox: last (29,29)", 29, 29, ShpRed);
+	CheckPixel("fillbox: outside x2 (30,20)", 30, 20, ShpBlack);
+	CheckPixel("fillbox: outside y2 (20,30)", 20, 30, ShpBlack);
+	CheckPixel("fillbox: outside (9,9)", 9, 9, ShpBlack);
+	CheckPixel("fillbox: reversed args inside (60,20)", 60, 20, ShpRed);
+
+	// DrawLineBox：太さ 1 は、[x1,x2) x [y1,y2) の枠
+	DrawLineBox(110, 10, 130, 30, ShpGreen);
+	CheckPixel("linebox: top-left (110,10)", 110, 10, ShpGreen);
+	CheckPixel("linebox: top (120,10)", 120, 10, ShpGreen);
+	CheckPixel("linebox: bottom-right (129,29)", 129, 29, ShpGreen);
+	CheckPixel("linebox: left (110,20)", 110, 20, ShpGreen);
+	CheckPixel("linebox: right (129,20)", 129, 20, ShpGreen);
+	CheckPixel("linebox: inside (120,20)", 120, 20, ShpBlack);
+	CheckPixel("linebox: inside next to left (111,20)", 111, 20, ShpBlack);
+	CheckPixel("linebox: outside right (130,20)", 130, 20, ShpBlack);
+	CheckPixel("linebox: outside bottom (120,30)", 120, 30, ShpBlack);
+
+	// DrawLineBox：太さ 3( 外側 1、内側 2 )
+	DrawLineBox(150, 10, 180, 40, ShpGreen, 3);
+	CheckPixel("linebox3: outer corner (149,9)", 149, 9, ShpGreen);
+	CheckPixel("linebox3: top inner row (165,11)", 165, 11, ShpGreen);
+	CheckPixel("linebox3: below top band (165,12)", 165, 12, ShpBlack);
+	CheckPixel("linebox3: above outer (165,8)", 165, 8, ShpBlack);
+	CheckPixel("linebox3: left band (151,25)", 151, 25, ShpGreen);
+	CheckPixel("linebox3: right of left band (152,25)", 152, 25, ShpBlack);
+	CheckPixel("linebox3: right band (178,25)", 178, 25, ShpGreen);
+	CheckPixel("linebox3: bottom band (165,40)", 165, 40, ShpGreen);
+	CheckPixel("linebox3: below bottom (165,41)", 165, 41, ShpBlack);
+
+	// DrawQuadrangle：長方形と、ひし形
+	DrawQuadrangle(190, 10, 230, 10, 230, 30, 190, 30, ShpBlue, TRUE);
+	CheckPixel("quad fill: center (210,20)", 210, 20, ShpBlue);
+	CheckPixel("quad fill: near corner (192,12)", 192, 12, ShpBlue);
+	CheckPixel("quad fill: outside left (188,20)", 188, 20, ShpBlack);
+	DrawQuadrangle(240, 20, 260, 10, 280, 20, 260, 30, ShpBlue, TRUE);
+	CheckPixel("quad diamond: center (260,20)", 260, 20, ShpBlue);
+	CheckPixel("quad diamond: outside corner (242,12)", 242, 12, ShpBlack);
+	DrawQuadrangle(240, 40, 280, 40, 280, 60, 240, 60, ShpBlue, FALSE);
+	CheckPixel("quad line: center empty (260,50)", 260, 50, ShpBlack);
+	CheckPixel("quad line: top edge (260,40)", 260, 40, ShpBlue);
+
+	// DrawRoundRect：角が丸い
+	DrawRoundRect(10, 50, 60, 90, 10, 10, ShpRed, TRUE);
+	CheckPixel("roundrect fill: center (35,70)", 35, 70, ShpRed);
+	CheckPixel("roundrect fill: top middle (35,50)", 35, 50, ShpRed);
+	CheckPixel("roundrect fill: left middle (10,70)", 10, 70, ShpRed);
+	CheckPixel("roundrect fill: inside corner (15,55)", 15, 55, ShpRed);
+	CheckPixel("roundrect fill: cut corner (10,50)", 10, 50, ShpBlack);
+	CheckPixel("roundrect fill: cut corner (11,51)", 11, 51, ShpBlack);
+	CheckPixel("roundrect fill: cut corner (59,89)", 59, 89, ShpBlack);
+	DrawRoundRect(70, 50, 120, 90, 10, 10, ShpRed, FALSE);
+	CheckPixel("roundrect line: center empty (95,70)", 95, 70, ShpBlack);
+	CheckPixel("roundrect line: top edge (95,50)", 95, 50, ShpRed);
+	CheckPixel("roundrect line: left edge (70,70)", 70, 70, ShpRed);
+	CheckPixel("roundrect line: cut corner (70,50)", 70, 50, ShpBlack);
+
+	// DrawOval_Rect：四角に内接する楕円
+	DrawOval_Rect(130, 50, 170, 90, ShpGreen, TRUE);
+	CheckPixel("oval fill: center (150,70)", 150, 70, ShpGreen);
+	CheckPixel("oval fill: near top (150,53)", 150, 53, ShpGreen);
+	CheckPixel("oval fill: near left (133,70)", 133, 70, ShpGreen);
+	CheckPixel("oval fill: corner (130,50)", 130, 50, ShpBlack);
+	CheckPixel("oval fill: corner (131,51)", 131, 51, ShpBlack);
+	DrawOval_Rect(180, 50, 220, 90, ShpGreen, FALSE);
+	CheckPixel("oval line: center empty (200,70)", 200, 70, ShpBlack);
+	CheckPixel("oval line: corner (180,50)", 180, 50, ShpBlack);
+	int ringCount = 0;
+	for (int x = 176; x < 224; x++) if (PixelAt(x, 70) == ShpGreen) ringCount++;
+	CheckInt("oval line: ring found on row y=70 (>=2)", ringCount >= 2 ? 1 : 0, 1);
+
+	// DrawPixelSet
+	{
+		const POINTDATA pts[3] = { { 230, 60, ShpRed, 255 }, { 232, 62, ShpGreen, 255 }, { 234, 64, ShpBlue, 255 } };
+		CheckInt("pixelset: return", DrawPixelSet(pts, 3), 0);
+		CheckPixel("pixelset: point 0", 230, 60, ShpRed);
+		CheckPixel("pixelset: point 1", 232, 62, ShpGreen);
+		CheckPixel("pixelset: point 2", 234, 64, ShpBlue);
+		CheckPixel("pixelset: neighbor empty (231,60)", 231, 60, ShpBlack);
+		CheckPixel("pixelset: neighbor empty (230,61)", 230, 61, ShpBlack);
+		CheckInt("pixelset: Num 0 returns 0", DrawPixelSet(pts, 0), 0);
+		CheckInt("pixelset: NULL returns -1", DrawPixelSet(nullptr, 3), -1);
+	}
+
+	// DrawLineSet
+	{
+		const LINEDATA lines[2] = { { 240, 100, 280, 100, ShpRed, 255 }, { 240, 110, 240, 140, ShpGreen, 255 } };
+		CheckInt("lineset: return", DrawLineSet(lines, 2), 0);
+		// 本家の DrawLineSet は +0.5 を足さないので、線は 1 画素上、1 画素左に出る
+		CheckPixel("lineset: horizontal (260,99)", 260, 99, ShpRed);
+		CheckPixel("lineset: horizontal below (260,100)", 260, 100, ShpBlack);
+		CheckPixel("lineset: vertical (239,125)", 239, 125, ShpGreen);
+		CheckPixel("lineset: vertical right (240,125)", 240, 125, ShpBlack);
+		CheckInt("lineset: NULL returns -1", DrawLineSet(nullptr, 2), -1);
+	}
+
+	// DrawBoxSet
+	{
+		const RECTDATA boxes[2] = { { 10, 110, 30, 130, ShpRed, 255 }, { 40, 110, 60, 130, ShpGreen, 255 } };
+		CheckInt("boxset: return", DrawBoxSet(boxes, 2), 0);
+		CheckPixel("boxset: box 0 center", 20, 120, ShpRed);
+		CheckPixel("boxset: box 0 last (29,129)", 29, 129, ShpRed);
+		CheckPixel("boxset: box 0 outside (30,120)", 30, 120, ShpBlack);
+		CheckPixel("boxset: box 1 center", 50, 120, ShpGreen);
+		CheckPixel("boxset: between boxes (35,120)", 35, 120, ShpBlack);
+		CheckInt("boxset: NULL returns -1", DrawBoxSet(nullptr, 2), -1);
+	}
+}
+
+// タイルとチップ( img：8x8、色は 100, 150, 200 )
+static void CheckShapeImage(int img)
+{
+	const unsigned int imgCol = GetColor(100, 150, 200);
+	ShapeBegin();
+
+	// DrawChipMap( 1 つ目 )：3x2 のマス。-1 は描かない
+	{
+		const int map[6] = { 0, -1, 0, -1, 0, -1 };
+		const int chips[1] = { img };
+		CheckInt("chipmap: return", DrawChipMap(10, 10, 3, 2, map, 1, 3, chips, TRUE), 0);
+		CheckPixel("chipmap: (0,0) drawn", 14, 14, imgCol);
+		CheckPixel("chipmap: (1,0) skipped", 22, 14, ShpBlack);
+		CheckPixel("chipmap: (2,0) drawn", 30, 14, imgCol);
+		CheckPixel("chipmap: (0,1) skipped", 14, 22, ShpBlack);
+		CheckPixel("chipmap: (1,1) drawn", 22, 22, imgCol);
+		CheckPixel("chipmap: (2,1) skipped", 30, 22, ShpBlack);
+		CheckPixel("chipmap: outside right (34,14)", 34, 14, ShpBlack);
+		const int badChips[1] = { -1 };
+		CheckInt("chipmap: invalid handle returns -1", DrawChipMap(10, 40, 1, 1, map, 1, 3, badChips, TRUE), -1);
+	}
+
+	// DrawChipMap2：3x2 のマップの、( 1, 0 ) から 2x2 マスを、画面の ( 60, 10 ) へ
+	{
+		const int map[6] = { 0, -1, 0, -1, 0, -1 };
+		const int chips[1] = { img };
+		CheckInt("chipmap2: return", DrawChipMap2(3, 2, map, 1, chips, TRUE, 1, 0, 2, 2, 60, 10), 0);
+		CheckPixel("chipmap2: (1,0) skipped", 64, 14, ShpBlack);
+		CheckPixel("chipmap2: (2,0) drawn", 72, 14, imgCol);
+		CheckPixel("chipmap2: (1,1) drawn", 64, 22, imgCol);
+		CheckPixel("chipmap2: (2,1) skipped", 72, 22, ShpBlack);
+		// 描画範囲を超える分は、マップの端で切る( 幅 5 でも、右に 1 マスしか無い )
+		DrawChipMap2(3, 2, map, 1, chips, TRUE, 2, 0, 5, 1, 100, 10);
+		CheckPixel("chipmap2: clipped to map, (2,0) drawn", 104, 14, imgCol);
+		CheckPixel("chipmap2: clipped to map, nothing at next", 112, 14, ShpBlack);
+	}
+
+	// DrawTile：範囲を、画像で隙間なく埋める。範囲の外は描かない。描画範囲は元に戻る
+	DrawTile(10, 40, 30, 54, 0, 0, 1.0, 0.0, img, TRUE);
+	CheckPixel("tile: first (10,40)", 10, 40, imgCol);
+	CheckPixel("tile: last (29,53)", 29, 53, imgCol);
+	CheckPixel("tile: center (20,47)", 20, 47, imgCol);
+	CheckPixel("tile: outside right (30,47)", 30, 47, ShpBlack);
+	CheckPixel("tile: outside bottom (20,54)", 20, 54, ShpBlack);
+	CheckPixel("tile: outside left (9,47)", 9, 47, ShpBlack);
+	DrawFillBox(0, 100, 4, 104, ShpRed);
+	CheckPixel("tile: draw area restored (2,102)", 2, 102, ShpRed);
+	DrawTile(50, 40, 90, 70, 3, 5, 2.0, 0.0, img, TRUE);
+	CheckPixel("tile x2: first (50,40)", 50, 40, imgCol);
+	CheckPixel("tile x2: last (89,69)", 89, 69, imgCol);
+	CheckPixel("tile x2: outside (90,55)", 90, 55, ShpBlack);
+	DrawTile(110, 40, 150, 70, 0, 0, 1.0, 0.7853981633974483, img, TRUE);
+	CheckPixel("tile rot: center (130,55)", 130, 55, imgCol);
+	CheckPixel("tile rot: near corner (112,42)", 112, 42, imgCol);
+	CheckPixel("tile rot: near corner (148,68)", 148, 68, imgCol);
+	CheckPixel("tile rot: outside (151,55)", 151, 55, ShpBlack);
+}
+
+// ポリゴン( 画像なし：DX_NONE_GRAPH。頂点の色が、そのまま出る )
+static void CheckShapePolygon()
+{
+	ShapeBegin();
+	const int none = (int)DX_NONE_GRAPH;
+	const VERTEX tri[3] = {
+		{ 10.0f, 10.0f, 0.0f, 0.0f, 0, 0, 255, 255 },
+		{ 50.0f, 10.0f, 1.0f, 0.0f, 0, 0, 255, 255 },
+		{ 10.0f, 50.0f, 0.0f, 1.0f, 0, 0, 255, 255 },
+	};
+	CheckInt("polygon: return", DrawPolygon(tri, 1, none, TRUE), 0);
+	CheckPixel("polygon: inside (20,20)", 20, 20, ShpRed);
+	CheckPixel("polygon: outside past hypotenuse (45,45)", 45, 45, ShpBlack);
+	CheckPixel("polygon: outside left (8,20)", 8, 20, ShpBlack);
+	CheckPixel("polygon: outside top (20,8)", 20, 8, ShpBlack);
+
+	// 頂点の色が補間される( 左上の赤から、右上の緑へ )
+	const VERTEX grad[3] = {
+		{ 70.0f, 10.0f, 0.0f, 0.0f, 0, 0, 255, 255 },
+		{ 110.0f, 10.0f, 0.0f, 0.0f, 0, 255, 0, 255 },
+		{ 70.0f, 50.0f, 0.0f, 0.0f, 0, 0, 255, 255 },
+	};
+	DrawPolygon(grad, 1, none, TRUE);
+	CheckInt("polygon: left side stays red (71,30)", ((PixelAt(71, 30) >> 16) & 0xFF) > 200 ? 1 : 0, 1);
+	CheckInt("polygon: color mixes toward green on the right", ((PixelAt(95, 12) >> 8) & 0xFF) > ((PixelAt(75, 12) >> 8) & 0xFF) ? 1 : 0, 1);
+
+	// DrawPolygon2D
+	const VERTEX2D v2[3] = {
+		{ { 130.0f, 10.0f, 0.0f }, 1.0f, { 0, 255, 0, 255 }, 0.0f, 0.0f },
+		{ { 170.0f, 10.0f, 0.0f }, 1.0f, { 0, 255, 0, 255 }, 1.0f, 0.0f },
+		{ { 130.0f, 50.0f, 0.0f }, 1.0f, { 0, 255, 0, 255 }, 0.0f, 1.0f },
+	};
+	CheckInt("polygon2d: return", DrawPolygon2D(v2, 1, none, TRUE), 0);
+	CheckPixel("polygon2d: inside (140,20)", 140, 20, ShpGreen);
+	CheckPixel("polygon2d: outside (165,45)", 165, 45, ShpBlack);
+
+	// 正方形 4 頂点( 色は青 )：インデックス付き( 16 ビット、32 ビット )
+	const VERTEX2D sq[4] = {
+		{ { 190.0f, 10.0f, 0.0f }, 1.0f, { 255, 0, 0, 255 }, 0.0f, 0.0f },
+		{ { 230.0f, 10.0f, 0.0f }, 1.0f, { 255, 0, 0, 255 }, 1.0f, 0.0f },
+		{ { 230.0f, 50.0f, 0.0f }, 1.0f, { 255, 0, 0, 255 }, 1.0f, 1.0f },
+		{ { 190.0f, 50.0f, 0.0f }, 1.0f, { 255, 0, 0, 255 }, 0.0f, 1.0f },
+	};
+	const unsigned short idx16[6] = { 0, 1, 2, 0, 2, 3 };
+	CheckInt("indexed2d: return", DrawPolygonIndexed2D(sq, 4, idx16, 2, none, TRUE), 0);
+	CheckPixel("indexed2d: upper-right half (220,20)", 220, 20, ShpBlue);
+	CheckPixel("indexed2d: lower-left half (200,40)", 200, 40, ShpBlue);
+	CheckPixel("indexed2d: outside (232,30)", 232, 30, ShpBlack);
+	CheckInt("indexed2d: out-of-range index returns -1", DrawPolygonIndexed2D(sq, 3, idx16, 2, none, TRUE), -1);
+
+	VERTEX2D sq2[4];
+	for (int i = 0; i < 4; i++) { sq2[i] = sq[i]; sq2[i].pos.x += 60.0f; sq2[i].dif.b = 0; sq2[i].dif.g = 255; }
+	const unsigned int idx32[6] = { 0, 1, 2, 0, 2, 3 };
+	CheckInt("indexed2d 32bit: return", DrawPolygon32bitIndexed2D(sq2, 4, idx32, 2, none, TRUE), 0);
+	CheckPixel("indexed2d 32bit: upper-right half (280,20)", 280, 20, ShpGreen);
+	CheckPixel("indexed2d 32bit: lower-left half (260,40)", 260, 40, ShpGreen);
+
+	// DrawPolygonBase：扇形と帯( 4 頂点で、正方形 )
+	const VERTEX quad[4] = {
+		{ 10.0f, 80.0f, 0.0f, 0.0f, 0, 0, 255, 255 },
+		{ 50.0f, 80.0f, 1.0f, 0.0f, 0, 0, 255, 255 },
+		{ 50.0f, 120.0f, 1.0f, 1.0f, 0, 0, 255, 255 },
+		{ 10.0f, 120.0f, 0.0f, 1.0f, 0, 0, 255, 255 },
+	};
+	CheckInt("polygonbase fan: return", DrawPolygonBase(quad, 4, DX_PRIMTYPE_TRIANGLEFAN, none, TRUE), 0);
+	CheckPixel("polygonbase fan: upper-right (40,90)", 40, 90, ShpRed);
+	CheckPixel("polygonbase fan: lower-left (20,110)", 20, 110, ShpRed);
+	CheckPixel("polygonbase fan: outside (52,100)", 52, 100, ShpBlack);
+
+	const VERTEX strip[4] = {
+		{ 70.0f, 80.0f, 0.0f, 0.0f, 0, 0, 255, 255 },
+		{ 110.0f, 80.0f, 1.0f, 0.0f, 0, 0, 255, 255 },
+		{ 70.0f, 120.0f, 0.0f, 1.0f, 0, 0, 255, 255 },
+		{ 110.0f, 120.0f, 1.0f, 1.0f, 0, 0, 255, 255 },
+	};
+	CheckInt("polygonbase strip: return", DrawPolygonBase(strip, 4, DX_PRIMTYPE_TRIANGLESTRIP, none, TRUE), 0);
+	CheckPixel("polygonbase strip: first triangle (80,90)", 80, 90, ShpRed);
+	CheckPixel("polygonbase strip: second triangle (100,110)", 100, 110, ShpRed);
+	CheckPixel("polygonbase strip: outside (112,100)", 112, 100, ShpBlack);
+
+	const VERTEX list[3] = {
+		{ 130.0f, 80.0f, 0.0f, 0.0f, 0, 0, 255, 255 },
+		{ 170.0f, 80.0f, 0.0f, 0.0f, 0, 0, 255, 255 },
+		{ 130.0f, 120.0f, 0.0f, 0.0f, 0, 0, 255, 255 },
+	};
+	CheckInt("polygonbase list: return", DrawPolygonBase(list, 3, DX_PRIMTYPE_TRIANGLELIST, none, TRUE), 0);
+	CheckPixel("polygonbase list: inside (140,90)", 140, 90, ShpRed);
+	CheckInt("polygonbase: point list returns -1", DrawPolygonBase(list, 3, DX_PRIMTYPE_POINTLIST, none, TRUE), -1);
+}
+
+// 画像つきのポリゴン( img：8x8、色は 100, 150, 200 )
+static void CheckShapePolygonImage(int img)
+{
+	const unsigned int imgCol = GetColor(100, 150, 200);
+	ShapeBegin();
+	const VERTEX tri[3] = {
+		{ 10.0f, 10.0f, 0.0f, 0.0f, 255, 255, 255, 255 },
+		{ 50.0f, 10.0f, 1.0f, 0.0f, 255, 255, 255, 255 },
+		{ 10.0f, 50.0f, 0.0f, 1.0f, 255, 255, 255, 255 },
+	};
+	CheckInt("polygon image: return", DrawPolygon(tri, 1, img, TRUE), 0);
+	CheckPixel("polygon image: inside shows image color (20,20)", 20, 20, imgCol);
+	CheckPixel("polygon image: outside (45,45)", 45, 45, ShpBlack);
+	CheckInt("polygon: invalid handle returns -1", DrawPolygon(tri, 1, -1, TRUE), -1);
+}
+
+// ゲージ：画像 img( 8x8 )を、Scale 5 で 40x40 に拡大。中心 ( 60, 60 ) の、左上・右上・左下・右下の 4 点で、塗られたかを調べる
+//   斜め( 縁の 45 度線 )から離れた点( 中心から ±10 )を使う
+static void GaugeCase(const char* label, double percent, double start, int revX, int revY, bool tl, bool tr, bool bl, bool br, int img)
+{
+	const unsigned int imgCol = GetColor(100, 150, 200);
+	const bool want[4] = { tl, tr, bl, br };
+	const int px[4] = { 50, 70, 50, 70 }, py[4] = { 50, 50, 70, 70 };
+	const char* pos[4] = { "TL", "TR", "BL", "BR" };
+	for (int f = 0; f < 2; f++)
+	{
+		ShapeBegin();
+		const int ret = f ? DrawCircleGaugeF(60.0f, 60.0f, percent, img, start, 5.0, revX, revY) : DrawCircleGauge(60, 60, percent, img, start, 5.0, revX, revY);
+		char name[128];
+		snprintf(name, sizeof(name), "gauge%s %s: return", f ? "F" : "", label);
+		CheckInt(name, ret, 0);
+		for (int i = 0; i < 4; i++)
+		{
+			snprintf(name, sizeof(name), "gauge%s %s: %s", f ? "F" : "", label, pos[i]);
+			CheckPixel(name, px[i], py[i], want[i] ? imgCol : ShpBlack);
+		}
+	}
+}
+
+static void CheckShapeGauge(int img)
+{
+	const unsigned int imgCol = GetColor(100, 150, 200);
+	// 0% が真上、時計回り。25% で右上だけ、50% で右半分、75% で左上以外、100% で全部
+	GaugeCase("25%", 25, 0, FALSE, FALSE, false, true, false, false, img);
+	GaugeCase("50%", 50, 0, FALSE, FALSE, false, true, false, true, img);
+	GaugeCase("75%", 75, 0, FALSE, FALSE, false, true, true, true, img);
+	GaugeCase("100%", 100, 0, FALSE, FALSE, true, true, true, true, img);
+	GaugeCase("50..75%", 75, 50, FALSE, FALSE, false, false, true, false, img);
+	GaugeCase("0..25% reverse X", 25, 0, TRUE, FALSE, true, false, false, false, img);
+	GaugeCase("0..25% reverse Y", 25, 0, FALSE, TRUE, false, false, false, true, img);
+	GaugeCase("0..25% reverse XY", 25, 0, TRUE, TRUE, false, false, true, false, img);
+	GaugeCase("start > percent: nothing", 30, 60, FALSE, FALSE, false, false, false, false, img);
+	GaugeCase("start == percent: nothing", 30, 30, FALSE, FALSE, false, false, false, false, img);
+	GaugeCase("150% from 0: whole circle", 150, 0, FALSE, FALSE, true, true, true, true, img);
+
+	// 無効なハンドル
+	CheckInt("gauge: invalid handle returns -1", DrawCircleGauge(60, 60, 50, -1, 0, 1.0, FALSE, FALSE), -1);
+	CheckInt("gaugeF: invalid handle returns -1", DrawCircleGaugeF(60.0f, 60.0f, 50, -1, 0, 1.0, FALSE, FALSE), -1);
+
+	// 描画範囲：描く間だけ絞り、終わったら元に戻る( 描画先全体のとき )
+	ShapeBegin();
+	DrawCircleGauge(60, 60, 100, img, 0, 5.0, FALSE, FALSE);
+	DrawFillBox(0, 0, 6, 6, ShpRed);
+	CheckPixel("gauge: draw area restored after drawing (2,2)", 2, 2, ShpRed);
+	DrawCircleGaugeF(60.0f, 60.0f, 100, img, 0, 5.0, FALSE, FALSE);
+	DrawFillBox(100, 100, 106, 106, ShpRed);
+	CheckPixel("gaugeF: draw area restored after drawing (102,102)", 102, 102, ShpRed);
+
+	// 元の描画範囲があるとき：その範囲の中だけに描いて、描いたあとも元の範囲に戻る
+	ShapeBegin();
+	SetDrawArea(55, 55, 75, 75);
+	DrawCircleGauge(60, 60, 100, img, 0, 5.0, FALSE, FALSE);
+	CheckPixel("gauge in area: inside area (70,70)", 70, 70, imgCol);
+	CheckPixel("gauge in area: outside area (50,60)", 50, 60, ShpBlack);
+	DrawFillBox(0, 0, 200, 200, ShpRed);
+	CheckPixel("gauge in area: area kept after drawing, inside (60,60)", 60, 60, ShpRed);
+	CheckPixel("gauge in area: area kept after drawing, outside (50,60)", 50, 60, ShpBlack);
+	ShapeResetArea();
+}
+
+static void CheckShapes(int img)
+{
+	CheckShapePrimitive();
+	CheckShapeImage(img);
+	CheckShapePolygon();
+	CheckShapePolygonImage(img);
+	CheckShapeGauge(img);
+	ShapeBegin();
+}
+
+// 値を得る関数の確認( 変えた設定は、終わりに戻す )
+// 画像描画の続き( float 版、Fast、Rect )の確認。q：8x8 の画像で、左上が赤、右上が緑、左下が青、右下が黄
+//   四角形 ( x, y, w, h ) の 4 つの角の近く( 縦横 1/4 の位置 )の色を、確認する
+static void QuadCheck(const char* label, int x, int y, int w, int h, unsigned int tl, unsigned int tr, unsigned int bl, unsigned int br)
+{
+	char name[200];
+	std::snprintf(name, sizeof(name), "drawv %s: TL", label); CheckPixel(name, x + w / 4, y + h / 4, tl);
+	std::snprintf(name, sizeof(name), "drawv %s: TR", label); CheckPixel(name, x + w * 3 / 4, y + h / 4, tr);
+	std::snprintf(name, sizeof(name), "drawv %s: BL", label); CheckPixel(name, x + w / 4, y + h * 3 / 4, bl);
+	std::snprintf(name, sizeof(name), "drawv %s: BR", label); CheckPixel(name, x + w * 3 / 4, y + h * 3 / 4, br);
+}
+
+static void CheckDrawVariants(int q)
+{
+	const unsigned int R = 0xFF0000, G = 0x00FF00, B = 0x0000FF, Y = 0xFFFF00, K = 0x000000;
+	const double PI2 = 3.14159265358979323846 / 2.0; // 90 度( 時計回り )
+	ShapeBegin();
+
+	// ---- 拡大、反転( float 版 )
+	CheckInt("drawv ExtendGraphF", DrawExtendGraphF(10.0f, 10.0f, 26.0f, 26.0f, q, TRUE), 0);
+	QuadCheck("ExtendGraphF", 10, 10, 16, 16, R, G, B, Y);
+	CheckInt("drawv ExtendGraphF( reversed X )", DrawExtendGraphF(58.0f, 10.0f, 42.0f, 26.0f, q, TRUE), 0);
+	QuadCheck("ExtendGraphF( reversed X )", 42, 10, 16, 16, G, R, Y, B);
+	CheckInt("drawv ExtendGraphF( same x )", DrawExtendGraphF(70.0f, 10.0f, 70.4f, 26.0f, q, TRUE), -1);
+	CheckPixel("drawv ExtendGraphF( same x ): not drawn", 70, 18, K);
+	CheckInt("drawv ExtendGraph( same y )", DrawExtendGraph(80, 20, 90, 20, q, TRUE), -1);
+	CheckInt("drawv ExtendGraph( bad handle )", DrawExtendGraph(80, 10, 90, 20, -1, TRUE), -1);
+	CheckInt("drawv TurnGraphF", DrawTurnGraphF(100.0f, 10.0f, q, TRUE), 0);
+	QuadCheck("TurnGraphF", 100, 10, 8, 8, G, R, Y, B);
+	CheckInt("drawv ReverseGraphF( X, Y )", DrawReverseGraphF(120.0f, 10.0f, q, TRUE, TRUE, TRUE), 0);
+	QuadCheck("ReverseGraphF( X, Y )", 120, 10, 8, 8, Y, B, G, R);
+	CheckInt("drawv ReverseGraphF( Y )", DrawReverseGraphF(140.0f, 10.0f, q, TRUE, FALSE, TRUE), 0);
+	QuadCheck("ReverseGraphF( Y )", 140, 10, 8, 8, B, Y, R, G);
+	CheckInt("drawv TurnGraphF( bad handle )", DrawTurnGraphF(0.0f, 0.0f, -1, TRUE), -1);
+
+	// ---- 回転( 通常版の float 版 )
+	CheckInt("drawv RotaGraphF( x2 )", DrawRotaGraphF(30.0f, 50.0f, 2.0, 0.0, q, TRUE), 0);
+	QuadCheck("RotaGraphF( x2 )", 22, 42, 16, 16, R, G, B, Y);
+	CheckInt("drawv RotaGraphF( 90 deg )", DrawRotaGraphF(60.0f, 50.0f, 1.0, PI2, q, TRUE), 0);
+	QuadCheck("RotaGraphF( 90 deg )", 56, 46, 8, 8, B, R, Y, G);
+	CheckInt("drawv RotaGraphF( ExRate 0 )", DrawRotaGraphF(80.0f, 50.0f, 0.0, 0.0, q, TRUE), -1);
+	CheckInt("drawv RotaGraph( ExRate 0 )", DrawRotaGraph(80, 50, 0.0, 1.0, q, TRUE), -1);
+	CheckInt("drawv RotaGraph2F( 90 deg, center 0, 0 )", DrawRotaGraph2F(110.0f, 46.0f, 0.0f, 0.0f, 1.0, PI2, q, TRUE), 0);
+	QuadCheck("RotaGraph2F( 90 deg, center 0, 0 )", 102, 46, 8, 8, B, R, Y, G);
+	CheckInt("drawv RotaGraph2F( angle 0, ex 1 )", DrawRotaGraph2F(130.0f, 50.0f, 2.0f, 3.0f, 1.0, 0.0, q, TRUE), 0);
+	QuadCheck("RotaGraph2F( angle 0, ex 1 )", 128, 47, 8, 8, R, G, B, Y);
+	CheckInt("drawv RotaGraph3F( angle 0, ex 2 x 1 )", DrawRotaGraph3F(150.0f, 46.0f, 0.0f, 0.0f, 2.0, 1.0, 0.0, q, TRUE), 0);
+	QuadCheck("RotaGraph3F( angle 0, ex 2 x 1 )", 150, 46, 16, 8, R, G, B, Y);
+	CheckInt("drawv RotaGraph3F( angle 0, reverse X )", DrawRotaGraph3F(180.0f, 46.0f, 0.0f, 0.0f, 2.0, 1.0, 0.0, q, TRUE, TRUE, FALSE), 0);
+	QuadCheck("RotaGraph3F( angle 0, reverse X )", 180, 46, 16, 8, G, R, Y, B);
+	CheckInt("drawv RotaGraph3F( angle 0, width under 1 px )", DrawRotaGraph3F(200.0f, 46.0f, 0.0f, 0.0f, 0.1, 1.0, 0.0, q, TRUE), -1);
+	CheckInt("drawv RotaGraph3F( angle, ex 0 )", DrawRotaGraph3F(210.0f, 46.0f, 0.0f, 0.0f, 0.0, 0.0, 1.0, q, TRUE), 0);
+	CheckInt("drawv RotaGraph3( angle 0, ex 0 )", DrawRotaGraph3(210, 46, 0, 0, 0.0, 0.0, 0.0, q, TRUE), -1);
+	CheckInt("drawv RotaGraph2( angle 0, ex 0 )", DrawRotaGraph2(210, 46, 0, 0, 0.0, 0.0, q, TRUE), -1);
+
+	// ---- 回転( 高速版 )
+	CheckInt("drawv RotaGraphFast( 90 deg )", DrawRotaGraphFast(240, 50, 1.0f, (float)PI2, q, TRUE), 0);
+	QuadCheck("RotaGraphFast( 90 deg )", 236, 46, 8, 8, B, R, Y, G);
+	CheckInt("drawv RotaGraphFastF( 90 deg )", DrawRotaGraphFastF(260.0f, 50.0f, 1.0f, (float)PI2, q, TRUE), 0);
+	QuadCheck("RotaGraphFastF( 90 deg )", 256, 46, 8, 8, B, R, Y, G);
+	CheckInt("drawv RotaGraphFast2( 90 deg, center 0, 0 )", DrawRotaGraphFast2(280, 46, 0, 0, 1.0f, (float)PI2, q, TRUE), 0);
+	QuadCheck("RotaGraphFast2( 90 deg, center 0, 0 )", 272, 46, 8, 8, B, R, Y, G);
+	CheckInt("drawv RotaGraphFast2F( angle 0, ex 1 )", DrawRotaGraphFast2F(300.0f, 50.0f, 2.0f, 3.0f, 1.0f, 0.0f, q, TRUE), 0);
+	QuadCheck("RotaGraphFast2F( angle 0, ex 1 )", 298, 47, 8, 8, R, G, B, Y);
+	CheckInt("drawv RotaGraphFast3( angle 0, ex 2 x 1 )", DrawRotaGraphFast3(10, 76, 0, 0, 2.0f, 1.0f, 0.0f, q, TRUE), 0);
+	QuadCheck("RotaGraphFast3( angle 0, ex 2 x 1 )", 10, 76, 16, 8, R, G, B, Y);
+	CheckInt("drawv RotaGraphFast3F( 90 deg, ex 2 x 1 )", DrawRotaGraphFast3F(50.0f, 80.0f, 4.0f, 4.0f, 2.0f, 1.0f, (float)PI2, q, TRUE), 0);
+	QuadCheck("RotaGraphFast3F( 90 deg, ex 2 x 1 )", 46, 72, 8, 16, B, R, Y, G);
+	CheckInt("drawv RotaGraphFastF( ExRate 0 )", DrawRotaGraphFastF(80.0f, 80.0f, 0.0f, 0.0f, q, TRUE), -1);
+	CheckInt("drawv RotaGraphFast( bad handle )", DrawRotaGraphFast(80, 80, 1.0f, 0.0f, -1, TRUE), -1);
+
+	// ---- 矩形指定：回転( 切り取った画像を、回す )
+	CheckInt("drawv RectRotaGraphF( right half, x2 )", DrawRectRotaGraphF(30.0f, 120.0f, 4, 0, 4, 8, 2.0, 0.0, q, TRUE), 0);
+	QuadCheck("RectRotaGraphF( right half, x2 )", 26, 112, 8, 16, G, G, Y, Y);
+	CheckInt("drawv RectRotaGraph( bottom half )", DrawRectRotaGraph(60, 120, 0, 4, 8, 4, 1.0, 0.0, q, TRUE), 0);
+	QuadCheck("RectRotaGraph( bottom half )", 56, 118, 8, 4, B, Y, B, Y);
+	CheckInt("drawv RectRotaGraph( clamped to image )", DrawRectRotaGraph(90, 120, 4, 0, 99, 99, 1.0, 0.0, q, TRUE), 0);
+	QuadCheck("RectRotaGraph( clamped to image )", 88, 116, 4, 8, G, G, Y, Y);
+	CheckPixel("drawv RectRotaGraph( clamped to image ): left of it", 86, 120, K);
+	CheckPixel("drawv RectRotaGraph( clamped to image ): right of it", 94, 120, K);
+	CheckInt("drawv RectRotaGraph( outside the image )", DrawRectRotaGraph(120, 120, 30, 0, 4, 4, 1.0, 0.0, q, TRUE), 0);
+	CheckPixel("drawv RectRotaGraph( outside the image ): not drawn", 120, 120, K);
+	CheckInt("drawv RectRotaGraph( bad handle )", DrawRectRotaGraph(120, 120, 0, 0, 4, 4, 1.0, 0.0, -1, TRUE), 0);
+	CheckInt("drawv RectRotaGraph( size 0 )", DrawRectRotaGraph(120, 120, 0, 0, 0, 4, 1.0, 0.0, q, TRUE), -1);
+	CheckInt("drawv RectRotaGraph( ExtRate 0 )", DrawRectRotaGraph(120, 120, 0, 0, 4, 4, 0.0, 0.0, q, TRUE), 0);
+	CheckPixel("drawv RectRotaGraph( ExtRate 0 ): not drawn", 120, 120, K);
+	CheckInt("drawv RectRotaGraph2( top left, center 0, 0 )", DrawRectRotaGraph2(150, 120, 0, 0, 4, 4, 0, 0, 1.0, 0.0, q, TRUE), 0);
+	QuadCheck("RectRotaGraph2( top left, center 0, 0 )", 150, 120, 4, 4, R, R, R, R);
+	CheckPixel("drawv RectRotaGraph2( top left ): right of it", 155, 122, K);
+	CheckInt("drawv RectRotaGraph3F( bottom right, ex 2 x 1 )", DrawRectRotaGraph3F(170.0f, 120.0f, 4, 4, 4, 4, 0.0f, 0.0f, 2.0, 1.0, 0.0, q, TRUE), 0);
+	QuadCheck("RectRotaGraph3F( bottom right, ex 2 x 1 )", 170, 120, 8, 4, Y, Y, Y, Y);
+	CheckPixel("drawv RectRotaGraph3F( bottom right ): right of it", 179, 122, K);
+	CheckInt("drawv RectRotaGraph2F( top right, 90 deg )", DrawRectRotaGraph2F(200.0f, 120.0f, 4, 0, 4, 4, 2.0f, 2.0f, 1.0, PI2, q, TRUE), 0);
+	QuadCheck("RectRotaGraph2F( top right, 90 deg )", 198, 118, 4, 4, G, G, G, G);
+	CheckInt("drawv RectRotaGraphFast( bottom left )", DrawRectRotaGraphFast(230, 120, 0, 4, 4, 4, 1.0f, 0.0f, q, TRUE), 0);
+	QuadCheck("RectRotaGraphFast( bottom left )", 228, 118, 4, 4, B, B, B, B);
+	CheckInt("drawv RectRotaGraphFastF( top left, x2 )", DrawRectRotaGraphFastF(250.0f, 120.0f, 0, 0, 4, 4, 2.0f, 0.0f, q, TRUE), 0);
+	QuadCheck("RectRotaGraphFastF( top left, x2 )", 246, 116, 8, 8, R, R, R, R);
+	CheckInt("drawv RectRotaGraphFast2( 4 colors, 90 deg )", DrawRectRotaGraphFast2(280, 120, 0, 0, 8, 8, 4, 4, 1.0f, (float)PI2, q, TRUE), 0);
+	QuadCheck("RectRotaGraphFast2( 4 colors, 90 deg )", 276, 116, 8, 8, B, R, Y, G);
+	CheckInt("drawv RectRotaGraphFast2F( 4 colors, 90 deg )", DrawRectRotaGraphFast2F(300.0f, 120.0f, 0, 0, 8, 8, 4.0f, 4.0f, 1.0f, (float)PI2, q, TRUE), 0);
+	QuadCheck("RectRotaGraphFast2F( 4 colors, 90 deg )", 296, 116, 8, 8, B, R, Y, G);
+	CheckInt("drawv RectRotaGraphFast3( top left, ex 2 x 1 )", DrawRectRotaGraphFast3(10, 150, 0, 0, 4, 4, 0, 0, 2.0f, 1.0f, 0.0f, q, TRUE), 0);
+	QuadCheck("RectRotaGraphFast3( top left, ex 2 x 1 )", 10, 150, 8, 4, R, R, R, R);
+	CheckInt("drawv RectRotaGraphFast3F( top left, ex 2 x 1 )", DrawRectRotaGraphFast3F(40.0f, 150.0f, 0, 0, 4, 4, 0.0f, 0.0f, 2.0f, 1.0f, 0.0f, q, TRUE), 0);
+	QuadCheck("RectRotaGraphFast3F( top left, ex 2 x 1 )", 40, 150, 8, 4, R, R, R, R);
+	CheckInt("drawv RectRotaGraph3( bottom right, ex 1 x 2 )", DrawRectRotaGraph3(70, 150, 4, 4, 4, 4, 0, 0, 1.0, 2.0, 0.0, q, TRUE), 0);
+	QuadCheck("RectRotaGraph3( bottom right, ex 1 x 2 )", 70, 150, 4, 8, Y, Y, Y, Y);
+	CheckInt("drawv RectRotaGraphFast2F( size 0 )", DrawRectRotaGraphFast2F(0.0f, 0.0f, 0, 0, 4, 0, 0.0f, 0.0f, 1.0f, 0.0f, q, TRUE), -1);
+
+	// ---- 矩形指定：拡大
+	CheckInt("drawv RectExtendGraphF( clamped, whole )", DrawRectExtendGraphF(100.0f, 150.0f, 116.0f, 166.0f, 0, 0, 99, 99, q, TRUE), 0);
+	QuadCheck("RectExtendGraphF( clamped, whole )", 100, 150, 16, 16, R, G, B, Y);
+	CheckInt("drawv RectExtendGraphF( clamped to bottom right )", DrawRectExtendGraphF(130.0f, 150.0f, 146.0f, 166.0f, 4, 4, 99, 99, q, TRUE), 0);
+	QuadCheck("RectExtendGraphF( clamped to bottom right )", 130, 150, 16, 16, Y, Y, Y, Y);
+	CheckInt("drawv RectExtendGraphF( outside the image )", DrawRectExtendGraphF(160.0f, 150.0f, 176.0f, 166.0f, 30, 0, 4, 4, q, TRUE), 0);
+	CheckPixel("drawv RectExtendGraphF( outside the image ): not drawn", 168, 158, K);
+	CheckInt("drawv RectExtendGraphF( size 0 )", DrawRectExtendGraphF(160.0f, 150.0f, 176.0f, 166.0f, 0, 0, 0, 4, q, TRUE), -1);
+	CheckInt("drawv RectExtendGraphF2( top left, 3 x 3 )", DrawRectExtendGraphF2(190.0f, 150.0f, 206.0f, 166.0f, 0.0f, 0.0f, 3.0f, 3.0f, q, TRUE), 0);
+	QuadCheck("RectExtendGraphF2( top left, 3 x 3 )", 190, 150, 16, 16, R, R, R, R);
+	CheckInt("drawv RectExtendGraphF2( bad handle )", DrawRectExtendGraphF2(0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, -1, TRUE), -1);
+	CheckInt("drawv RectExtendGraph( whole )", DrawRectExtendGraph(220, 150, 236, 166, 0, 0, 8, 8, q, TRUE), 0);
+	QuadCheck("RectExtendGraph( whole )", 220, 150, 16, 16, R, G, B, Y);
+	CheckInt("drawv RectExtendGraph( right half )", DrawRectExtendGraph(250, 150, 266, 166, 4, 0, 4, 8, q, TRUE), 0);
+	QuadCheck("RectExtendGraph( right half )", 250, 150, 16, 16, G, G, Y, Y);
+	CheckInt("drawv RectExtendGraph( reversed X )", DrawRectExtendGraph(296, 150, 280, 166, 0, 0, 8, 8, q, TRUE), 0);
+	QuadCheck("RectExtendGraph( reversed X )", 280, 150, 16, 16, G, R, Y, B);
+	// 画像からはみ出す指定は、切り詰めない：( 4, 4 )から 8 x 8 のうち、画像にあるのは右下の 4 x 4 だけ( 転送先の左上の 8 x 8 に出る )
+	CheckInt("drawv RectExtendGraph( beyond the image )", DrawRectExtendGraph(10, 180, 26, 196, 4, 4, 8, 8, q, TRUE), 0);
+	CheckPixel("drawv RectExtendGraph( beyond the image ): top left", 14, 184, Y);
+	CheckPixel("drawv RectExtendGraph( beyond the image ): top right", 22, 184, K);
+	CheckPixel("drawv RectExtendGraph( beyond the image ): bottom left", 14, 192, K);
+	CheckInt("drawv RectExtendGraph( size 0 )", DrawRectExtendGraph(0, 0, 10, 10, 0, 0, 4, 0, q, TRUE), -1);
+	CheckInt("drawv RectExtendGraph( bad handle )", DrawRectExtendGraph(0, 0, 10, 10, 0, 0, 4, 4, -1, TRUE), -1);
+	// 描画範囲は、元に戻る
+	DrawFillBox(0, 100, 4, 104, 0xFF0000);
+	CheckPixel("drawv RectExtendGraph: draw area restored", 2, 102, R);
+
+	// ---- 矩形指定：等倍( 画像内の範囲も float )
+	CheckInt("drawv RectGraphF2( right half )", DrawRectGraphF2(40.0f, 180.0f, 4.0f, 0.0f, 4.0f, 8.0f, q, TRUE), 0);
+	QuadCheck("RectGraphF2( right half )", 40, 180, 4, 8, G, G, Y, Y);
+	CheckPixel("drawv RectGraphF2( right half ): right of it", 45, 184, K);
+	CheckInt("drawv RectGraphF2( reverse X, Y )", DrawRectGraphF2(60.0f, 180.0f, 0.0f, 0.0f, 8.0f, 8.0f, q, TRUE, TRUE, TRUE), 0);
+	QuadCheck("RectGraphF2( reverse X, Y )", 60, 180, 8, 8, Y, B, G, R);
+	CheckInt("drawv RectGraphF2( bad handle )", DrawRectGraphF2(0.0f, 0.0f, 0.0f, 0.0f, 4.0f, 4.0f, -1, TRUE), -1);
+}
+
+static void CheckGetters()
+{
+	int a = 0, b = 0, c = 0, d = 0;
+	int oldMode, oldParam, oldR, oldG, oldB, bgR, bgG, bgB, bgA, trR, trG, trB;
+	const int oldDrawMode = GetDrawMode();
+	GetDrawBlendMode(&oldMode, &oldParam);
+	GetDrawBright(&oldR, &oldG, &oldB);
+	GetBackgroundColor(&bgR, &bgG, &bgB, &bgA);
+	GetTransColor(&trR, &trG, &trB);
+
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 300);
+	GetDrawBlendMode(&a, &b);
+	CheckInt("get blend mode", a, DX_BLENDMODE_ALPHA);
+	CheckInt("get blend param (clamp)", b, 255);
+
+	SetDrawBright(10, -5, 999);
+	GetDrawBright(&a, &b, &c);
+	CheckInt("get bright r", a, 10);
+	CheckInt("get bright g (clamp)", b, 0);
+	CheckInt("get bright b (clamp)", c, 255);
+
+	SetDrawMode(DX_DRAWMODE_BILINEAR);
+	CheckInt("get draw mode", GetDrawMode(), DX_DRAWMODE_BILINEAR);
+
+	SetBackgroundColor(1, 2, 3, 4);
+	GetBackgroundColor(&a, &b, &c, &d);
+	CheckInt("get background r", a, 1);
+	CheckInt("get background g", b, 2);
+	CheckInt("get background b", c, 3);
+	CheckInt("get background a", d, 4);
+
+	SetTransColor(11, 22, 0x133);
+	GetTransColor(&a, &b, &c);
+	CheckInt("get trans r", a, 11);
+	CheckInt("get trans g", b, 22);
+	CheckInt("get trans b (low 8 bits)", c, 0x33);
+	CheckInt("get with null", GetTransColor(nullptr, nullptr, nullptr), 0);
+
+	const int num = GetGraphNum();
+	const int graph = MakeGraph(5, 7);
+	CheckInt("graph num after make", GetGraphNum(), num + 1);
+	float w = 0.0f, h = 0.0f;
+	CheckInt("graph size f", GetGraphSizeF(graph, &w, &h), 0);
+	CheckInt("graph size f w", static_cast<int>(w), 5);
+	CheckInt("graph size f h", static_cast<int>(h), 7);
+	DeleteGraph(graph);
+	CheckInt("graph num after delete", GetGraphNum(), num);
+	CheckInt("graph size f deleted", GetGraphSizeF(graph, &w, &h), -1);
+
+	SetDrawBlendMode(oldMode, oldParam);
+	SetDrawBright(oldR, oldG, oldB);
+	SetDrawMode(oldDrawMode);
+	SetBackgroundColor(bgR, bgG, bgB, bgA);
+	SetTransColor(trR, trG, trB);
+}
+
+// 読み込みの確認( 4x2 の画像。列の色は、左から A B C D )
+static void CheckLoad()
+{
+	const unsigned int col[4] = { 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00 };
+	unsigned char px[4 * 2 * 4];
+	for (int y = 0; y < 2; y++)
+	{
+		for (int x = 0; x < 4; x++)
+		{
+			unsigned char* p = px + (y * 4 + x) * 4;
+			p[0] = (col[x] >> 16) & 0xff; p[1] = (col[x] >> 8) & 0xff; p[2] = col[x] & 0xff; p[3] = 255;
+		}
+	}
+	const char* path = "main100_tmp_load.png";
+	if (!WriteTestPng(path, 4, 2, 4, px)) { CheckInt("load: write png", 0, 1); return; }
+	const size_t len = std::strlen(path);
+
+	ShapeBegin();
+	const int normal = LoadGraphWithStrLen(path, len);
+	const int rev = LoadReverseGraph(path);
+	const int rev2 = LoadBmpToGraphWithStrLen(path, len, TRUE, TRUE);
+	DrawGraph(10, 10, normal, FALSE);
+	DrawGraph(20, 10, rev, FALSE);
+	DrawGraph(30, 10, rev2, FALSE);
+	CheckPixel("load: normal x0 = A", 10, 10, col[0]);
+	CheckPixel("load: normal x3 = D", 13, 10, col[3]);
+	CheckPixel("load: reverse x0 = D", 20, 10, col[3]);
+	CheckPixel("load: reverse x1 = C", 21, 10, col[2]);
+	CheckPixel("load: reverse x3 = A", 23, 11, col[0]);
+	CheckPixel("load: bmp reverse x0 = D", 30, 10, col[3]);
+
+	int div[2] = { -1, -1 };
+	CheckInt("load: reverse div", LoadReverseDivGraph(path, 2, 2, 1, 2, 2, div), 0);
+	DrawGraph(40, 10, div[0], FALSE);
+	DrawGraph(50, 10, div[1], FALSE);
+	CheckPixel("load: reverse div0 x0 = B", 40, 10, col[1]);
+	CheckPixel("load: reverse div0 x1 = A", 41, 10, col[0]);
+	CheckPixel("load: reverse div1 x0 = D", 50, 10, col[3]);
+	CheckPixel("load: reverse div1 x1 = C", 51, 10, col[2]);
+
+	int ng[2] = { 0, 0 };
+	CheckInt("load: div too large", LoadDivBmpToGraph(path, 2, 2, 1, 3, 2, ng, TRUE, FALSE), -1);
+	CheckInt("load: null name", LoadGraphWithStrLen(nullptr, 0), -1);
+
+	DeleteGraph(normal);
+	DeleteGraph(rev);
+	DeleteGraph(rev2);
+	DeleteGraph(div[0]);
+	DeleteGraph(div[1]);
+	std::remove(path);
+}
+
+// 画面の保存の確認( 保存して、読み直す )
+static void CheckSaveFile(const char* label, const char* path, unsigned int expected)
+{
+	const int g = LoadGraph(path);
+	DrawGraph(100, 100, g, FALSE);
+	CheckPixel(label, 101, 101, expected);
+	DeleteGraph(g);
+	std::remove(path);
+}
+
+// PNG の色の種類( 2：RGB、6：RGBA )
+static int PngColorType(const char* path)
+{
+	unsigned char head[26] = {};
+	std::ifstream file(path, std::ios::binary);
+	file.read(reinterpret_cast<char*>(head), sizeof(head));
+	return file ? head[25] : -1;
+}
+
+static void CheckSave(int img)
+{
+	const char* png = "main100_tmp_save.png";
+	const char* jpg = "main100_tmp_save.jpg";
+	const int scr = GetDrawScreen();
+
+	ShapeBegin();
+	DrawFillBox(10, 10, 18, 18, ShpRed);
+	CheckInt("save: png with strlen", SaveDrawScreenToPNGWithStrLen(10, 10, 18, 18, png, std::strlen(png)), 0);
+	CheckInt("save: png is RGB", PngColorType(png), 2);
+	CheckSaveFile("save: png pixel", png, ShpRed);
+
+	CheckInt("save: jpeg", SaveDrawScreenToJPEG(10, 10, 18, 18, jpg, 100), 0);
+	const int j = LoadGraph(jpg);
+	DrawGraph(120, 100, j, FALSE);
+	CheckInt("save: jpeg pixel near red", ColorNear(PixelAt(121, 101), ShpRed, 4), 1);
+	DeleteGraph(j);
+	std::remove(jpg);
+
+	// 描画先でない画面( img：色 100,150,200 )を保存する
+	CheckInt("save: valid graph", SaveDrawValidGraphToPNG(img, 0, 0, 8, 8, png), 0);
+	CheckSaveFile("save: valid graph pixel", png, 0x6496C8);
+	CheckInt("save: valid graph (current screen)", SaveDrawValidGraph(scr, 10, 10, 18, 18, png, DX_IMAGESAVETYPE_PNG), 0);
+	CheckSaveFile("save: current screen pixel", png, ShpRed);
+
+	// αを持つ画面は、PNG にαも保存する
+	const int alphaScreen = MakeScreen(8, 8, TRUE);
+	CheckInt("save: alpha screen", SaveDrawValidGraphToPNG(alphaScreen, 0, 0, 8, 8, png), 0);
+	CheckInt("save: png is RGBA", PngColorType(png), 6);
+	std::remove(png);
+	DeleteGraph(alphaScreen);
+
+	// 保存のあとも、描画が続けられる
+	DrawFillBox(40, 40, 50, 50, ShpGreen);
+	CheckPixel("save: draw after save", 45, 45, ShpGreen);
+
+	const char* bmp = "main100_tmp_save.bmp";
+	const char* dds = "main100_tmp_save.dds";
+	CheckInt("save: bmp (default type)", SaveDrawScreen(10, 10, 18, 18, bmp), 0);
+	CheckSaveFile("save: bmp pixel", bmp, ShpRed);
+	CheckInt("save: dds", SaveDrawScreenToDDS(10, 10, 18, 18, dds), 0);
+	unsigned char head[132] = {};
+	std::ifstream file(dds, std::ios::binary);
+	file.read(reinterpret_cast<char*>(head), sizeof(head));
+	CheckInt("save: dds magic", head[0] == 'D' && head[1] == 'D' && head[2] == 'S', 1);
+	CheckInt("save: dds first pixel (BGRA)", head[128] == 0 && head[129] == 0 && head[130] == 255 && head[131] == 255, 1);
+	file.close();
+	std::remove(dds);
+	CheckInt("save: empty rect", SaveDrawScreenToPNG(10, 10, 10, 18, png), -1);
+	CheckInt("save: out of screen", SaveDrawScreenToPNG(0, 0, 321, 10, png), -1);
+	CheckInt("save: bad handle", SaveDrawValidGraphToPNG(-1, 0, 0, 8, 8, png), -1);
+}
+
+// 作成設定の取得と、FillGraph の確認
+static void CheckFill()
+{
+	int samples = -1, quality = -1;
+	SetCreateDrawValidGraphMultiSample(20, 1);
+	GetCreateDrawValidGraphMultiSample(&samples, &quality);
+	CheckInt("get ms samples (clamp)", samples, 16);
+	CheckInt("get ms quality", quality, 1);
+	SetCreateDrawValidGraphMultiSample(0, 0);
+	SetCreateGraphColorBitDepth(16);
+	CheckInt("get color bit depth", GetCreateGraphColorBitDepth(), 16);
+	SetCreateGraphColorBitDepth(0);
+	SetDrawValidFloatTypeGraphCreateFlag(TRUE);
+	CheckInt("get float type flag", GetDrawValidFloatTypeGraphCreateFlag(), TRUE);
+	SetDrawValidFloatTypeGraphCreateFlag(FALSE);
+	SetCreateDrawValidGraphChannelNum(2);
+	CheckInt("get channel num", GetCreateDrawValidGraphChannelNum(), 2);
+	SetCreateDrawValidGraphChannelNum(0);
+
+	ShapeBegin();
+	const int tex = MakeGraph(8, 8);
+	CheckInt("fill: graph", FillGraph(tex, 10, 20, 300), 0);
+	CheckInt("fill: rect", FillRectGraph(tex, 0, 0, 2, 2, 0, 255, 0), 0);
+	const int part = DerivationGraph(4, 4, 4, 4, tex);
+	CheckInt("fill: derived", FillGraph(part, 255, 0, 0), 0);
+	DrawGraph(10, 10, tex, FALSE);
+	CheckPixel("fill: base color (clamp)", 13, 13, 0x0A14FF);
+	CheckPixel("fill: rect color", 11, 11, ShpGreen);
+	CheckPixel("fill: derived area", 14, 14, ShpRed);
+	CheckPixel("fill: beside derived", 13, 14, 0x0A14FF);
+	CheckInt("fill: out of range", FillRectGraph(tex, 6, 0, 3, 1, 0, 0, 0), -1);
+
+	const int screen = MakeScreen(8, 8, FALSE);
+	CheckInt("fill: screen", FillGraph(screen, 0, 0, 255), 0);
+	SetDrawBright(128, 255, 255);
+	CheckInt("fill: screen rect", FillRectGraph(screen, 0, 0, 2, 2, 200, 0, 0), 0);
+	SetDrawBright(255, 255, 255);
+	DrawGraph(30, 10, screen, FALSE);
+	CheckPixel("fill: screen color", 35, 15, ShpBlue);
+	CheckPixel("fill: screen rect with bright", 30, 10, 0x640000);
+
+	DeleteGraph(part);
+	DeleteGraph(tex);
+	DeleteGraph(screen);
+}
+
+// 画面と設定の関数( SetEmulation320x240、GetColorBitDepth、SetWaitVSyncFlag )
+static void CheckSystemSetting()
+{
+	SetDrawScreen(DX_SCREEN_BACK);
+	ClearDrawScreen();
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+
+	// 初期化のあとは、-1( 本家と同じ )
+	CheckInt("sys SetEmulation320x240( after init ): return", SetEmulation320x240(TRUE), -1);
+	// SetGraphMode( 1280, 720, 32 ) で指定した値
+	CheckInt("sys GetColorBitDepth: return", GetColorBitDepth(), 32);
+
+	// 垂直同期：待たないほうが、ScreenFlip が速い( 表示の方式によっては、差が出ない )
+	const int flipNum = 20;
+	CheckInt("sys SetWaitVSyncFlag( FALSE ): return", SetWaitVSyncFlag(FALSE), 0);
+	std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+	for (int i = 0; i < flipNum; i++) { ClearDrawScreen(); ScreenFlip(); }
+	const double msOff = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+	CheckInt("sys SetWaitVSyncFlag( TRUE ): return", SetWaitVSyncFlag(TRUE), 0);
+	t0 = std::chrono::steady_clock::now();
+	for (int i = 0; i < flipNum; i++) { ClearDrawScreen(); ScreenFlip(); }
+	const double msOn = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+	printf("blend: sys vsync: %d flips: off = %.1f ms, on = %.1f ms\n", flipNum, msOff, msOn);
+	CheckInt("sys vsync: off is faster than on", msOff < msOn ? 1 : 0, 1);
+}
+
 int main()
 {
 	SetGraphMode(1280, 720, 32);
+	ChangeWindowMode(TRUE);  // 確認用はウインドウで実行する
+	SetAlwaysRunFlag(TRUE);  // コンソールを選んでも止まらないようにする
 	if (DX12Lib_Init() != 0)
 	{
 		MessageBoxW(nullptr, L"初期化に失敗しました", L"DX12Lib", MB_OK | MB_ICONERROR);
@@ -1457,6 +2460,15 @@ int main()
 			ClearDrawScreen(); // MakeScreen の画面は、ClearDrawScreen で描画用の状態になる。次の ClearDrawScreen( scr )で、ここまでの描画が img に出る
 			DrawBox(0, 0, 8, 8, GetColor(100, 150, 200), TRUE);
 
+			// 4 色の画像( 左上が赤、右上が緑、左下が青、右下が黄。向きや、切り出しの確認に使う )。これも、描画先の切り替えの前に作る
+			const int imgQ = MakeScreen(8, 8, FALSE);
+			SetDrawScreen(imgQ);
+			ClearDrawScreen();
+			DrawBox(0, 0, 4, 4, 0xFF0000, TRUE);
+			DrawBox(4, 0, 8, 4, 0x00FF00, TRUE);
+			DrawBox(0, 4, 4, 8, 0x0000FF, TRUE);
+			DrawBox(4, 4, 8, 8, 0xFFFF00, TRUE);
+
 			const int scr = MakeScreen(320, 200, FALSE);
 			SetDrawScreen(scr);
 			ClearDrawScreen();
@@ -1468,10 +2480,22 @@ int main()
 			CheckZBufferDraw(img, imgA);
 			CheckZBufferApi(img, imgA);
 			CheckZBuffer();
+			CheckShapes(img);
+			CheckDrawVariants(imgQ);
+			CheckGetters();
+			CheckLoad();
+			SetDrawScreen(scr); // CheckZBuffer が描画先を DX_SCREEN_BACK に戻したままなので、保存の確認は scr( 320x200 )で行う
+			CheckSave(img);
+			CheckFill();
+			ShapeBegin();
 			CheckMask();
+			CheckTextMask();
+			CheckTextNumber();
+			CheckSystemSetting();
 			SetDrawScreen(DX_SCREEN_BACK);
 			DeleteGraph(scr);
 			DeleteGraph(img);
+			DeleteGraph(imgQ);
 			DeleteGraph(imgA);
 			maskDrawFrame = frame + 1; // 画面の削除が済んだあとの、次のフレームで、マスクの描画を確認する
 		}
@@ -1482,6 +2506,13 @@ int main()
 	DX12Lib_End();
 	return 0;
 }
+
+
+
+
+
+
+
 
 
 

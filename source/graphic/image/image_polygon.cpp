@@ -1,6 +1,7 @@
 // ポリゴン描画( DrawPolygon 系 )：頂点ごとの座標・UV・色を指定して、三角形を描く
 //   頂点は、CPU で PolyVertex に変換して、バッチに積む。発行は graphic.cpp の Graphic_FlushBatchNoMask( BatchKind::Poly )。
 //   画像なし( DX_NONE_GRAPH )は、白い 1x1 の画像を使う。
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <tuple>
@@ -110,6 +111,11 @@ static bool PolyEnsureVertexBuffer()
 //   画像なし( DX_NONE_GRAPH )は、白い 1x1 の画像( 最初に使うときに作る。InitGraph などで消えたら、作り直す )
 // ------------------------------------------------------------------------------------------------
 static int g_PolyWhiteHandle = -1;
+
+bool GraphicPoly_HasWhiteImage()
+{
+	return GraphicImage_Find(g_PolyWhiteHandle) != nullptr;
+}
 
 static GraphicHandleData* PolyFindImage(int GrHandle)
 {
@@ -315,3 +321,130 @@ int DrawPolygon32bitIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const 
 	if (IndexArray == nullptr) return -1;
 	return PolyDraw2D(VertexArray, VertexNum, IndexArray, true, PolygonNum * 3, DX_PRIMTYPE_TRIANGLELIST, GrHandle, TransFlag);
 }
+
+// ------------------------------------------------------------------------------------------------
+// 円グラフ的な描画( DrawCircleGauge )
+//   画像の中心を CenterX, CenterY に置き、StartPercent から Percent までの扇形だけを描く( 0% が真上、時計回り )。
+//   90 度ごとに三角形に分けて、DrawPolygon で描く( 最大 12 個 )。描画範囲は、ゲージの四角に絞る( 元の描画範囲とは重ねる )。
+//   整数版と F 版の違いは、四角の余白だけ( 整数版：Scale が 1 なら 0、それ以外 1。F 版：2 )
+// ------------------------------------------------------------------------------------------------
+static const double kGaugePi = 3.14159265358979323846;
+static const float kGaugePiF = 3.1415926535897932384626433832795f;
+
+// 描画範囲を元に戻す( full：描画先全体のままだった )
+static void GaugeRestoreDrawArea(bool full, const RECT& backup)
+{
+	if (full)
+	{
+		FlushCurrentBatch();
+		DrawSetting_ResetDrawArea();
+		Screen_ApplyScissor();
+	}
+	else
+	{
+		SetDrawArea(backup.left, backup.top, backup.right, backup.bottom);
+	}
+}
+
+// 三角形 1 つを描く( 頂点は、中心からの位置。UV は、画像全体を 0〜1 とした値 )
+static void GaugeDrawTriangle(int GrHandle, float CenterX, float CenterY, const float (*pos)[2], float SizeR, int ReverseX, int ReverseY)
+{
+	VERTEX vert[3];
+	for (int i = 0; i < 3; i++)
+	{
+		vert[i].x = (ReverseX ? -pos[i][0] : pos[i][0]) + CenterX;
+		vert[i].y = (ReverseY ? -pos[i][1] : pos[i][1]) + CenterY;
+		vert[i].u = pos[i][0] * SizeR + 0.5f;
+		vert[i].v = pos[i][1] * SizeR + 0.5f;
+		vert[i].b = 255; vert[i].g = 255; vert[i].r = 255; vert[i].a = 255;
+	}
+	DrawPolygon(vert, 1, GrHandle, TRUE, TRUE);
+}
+
+static int GaugeDraw(float CenterXF, float CenterYF, int CenterXI, int CenterYI, double Percent, int GrHandle, double StartPercent, double Scale, int ReverseX, int ReverseY, bool IsF)
+{
+	if (GraphicImage_Find(GrHandle) == nullptr) return -1;
+
+	// 範囲を丸める
+	if (StartPercent > 200.0) StartPercent = 200.0;
+	else if (StartPercent < -100.0) StartPercent = -100.0;
+	if (Percent > 200.0) Percent = 200.0;
+	else if (Percent < -100.0) Percent = -100.0;
+	if (Percent - StartPercent > 100.0)
+	{
+		StartPercent = 0.0;
+		Percent = 100.0;
+	}
+	if (StartPercent >= Percent) return 0;
+
+	int sizeX = 0, sizeY = 0;
+	GetGraphSize(GrHandle, &sizeX, &sizeY);
+	if (sizeX <= 0 || sizeY <= 0) return -1;
+
+	const float radian = (float)(Percent * 2 * kGaugePi / 100.0);
+	const float radian2 = (float)(StartPercent * 2 * kGaugePi / 100.0);
+	const float length = (float)(sizeX * Scale * 0.75f);
+	const float sizeR = (float)(1.0f / (sizeX * Scale));
+
+	// 90 度ごとの位置( 上、右、下、左 )と、終わりの角度、始まりの角度の位置
+	const float position[4][2] = { { 0.0f, -length }, { length, 0.0f }, { 0.0f, length }, { -length, 0.0f } };
+	const float positionR2[2] = { cosf(radian2 - kGaugePiF * 0.5f) * length, sinf(radian2 - kGaugePiF * 0.5f) * length };
+	const float positionR[2] = { cosf(radian - kGaugePiF * 0.5f) * length, sinf(radian - kGaugePiF * 0.5f) * length };
+
+	// 描画範囲をゲージの四角に絞る
+	RECT backup = { 0, 0, 0, 0 };
+	const bool full = !DrawSetting_GetDrawArea(&backup);
+	RECT rect;
+	if (Scale != 1.0)
+	{
+		const int halfX = (int)(sizeX * Scale) / 2, halfY = (int)(sizeY * Scale) / 2;
+		const int m = IsF ? 2 : 1;
+		rect.left = CenterXI - halfX - m;  rect.top = CenterYI - halfY - m;
+		rect.right = CenterXI + halfX + m; rect.bottom = CenterYI + halfY + m;
+	}
+	else
+	{
+		const int m = IsF ? 2 : 0;
+		rect.left = CenterXI - sizeX / 2 - m;  rect.top = CenterYI - sizeY / 2 - m;
+		rect.right = CenterXI + sizeX / 2 + m; rect.bottom = CenterYI + sizeY / 2 + m;
+	}
+	if (!full)
+	{
+		if (rect.left < backup.left) rect.left = backup.left;
+		if (rect.top < backup.top) rect.top = backup.top;
+		if (rect.right > backup.right) rect.right = backup.right;
+		if (rect.bottom > backup.bottom) rect.bottom = backup.bottom;
+		if (rect.left >= rect.right || rect.top >= rect.bottom) return 0; // 重なりが無い
+	}
+	SetDrawArea(rect.left, rect.top, rect.right, rect.bottom);
+
+	// 90 度分ずつ描く
+	for (int i = 0; i < 12; i++)
+	{
+		const float startRad = kGaugePiF * 0.5f * (float)(i - 4);
+		const float endRad = kGaugePiF * 0.5f * (float)(i - 4 + 1);
+		if ((radian2 >= startRad && radian2 <= endRad) || (startRad >= radian2 && startRad <= radian))
+		{
+			float vertex[3][2] = { { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f } };
+			const float* v1 = radian2 <= startRad ? position[i % 4] : positionR2;
+			const float* v2 = radian >= endRad ? position[(i + 1) % 4] : positionR;
+			vertex[1][0] = v1[0]; vertex[1][1] = v1[1];
+			vertex[2][0] = v2[0]; vertex[2][1] = v2[1];
+			GaugeDrawTriangle(GrHandle, CenterXF, CenterYF, vertex, sizeR, ReverseX, ReverseY);
+		}
+	}
+
+	GaugeRestoreDrawArea(full, backup);
+	return 0;
+}
+
+int DrawCircleGauge(int CenterX, int CenterY, double Percent, int GrHandle, double StartPercent, double Scale, int ReverseX, int ReverseY)
+{
+	return GaugeDraw((float)CenterX, (float)CenterY, CenterX, CenterY, Percent, GrHandle, StartPercent, Scale, ReverseX, ReverseY, false);
+}
+
+int DrawCircleGaugeF(float CenterX, float CenterY, double Percent, int GrHandle, double StartPercent, double Scale, int ReverseX, int ReverseY)
+{
+	return GaugeDraw(CenterX, CenterY, (int)CenterX, (int)CenterY, Percent, GrHandle, StartPercent, Scale, ReverseX, ReverseY, true);
+}
+

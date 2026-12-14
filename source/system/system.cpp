@@ -43,11 +43,35 @@ HWND g_MainWindowHandle;
 // ------------------------------------------------------------------------------------------------
 // ウィンドウサイズの事前設定
 // ------------------------------------------------------------------------------------------------
+static int g_ColorBitDepth = 0;				// SetGraphMode で指定された色ビット深度( 0：未設定 )
+static int g_Emulation320x240Flag = FALSE;	// SetEmulation320x240 の値( 保存するだけ )
+
 int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int RefreshRate)
 {
     g_WindowWidth = ScreenSizeX;
     g_WindowHeight = ScreenSizeY;
-    // ColorBitDepthとRefreshRateは今のところ未使用(将来のフルスクリーン対応時に使用予定)
+    g_ColorBitDepth = ColorBitDepth;
+    // RefreshRate は今のところ未使用(将来のフルスクリーン対応時に使用予定)
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画面の色ビット深度を取得する( 本家と同じ：SetGraphMode で指定が無ければ DEFAULT_COLOR_BITDEPTH )
+// ------------------------------------------------------------------------------------------------
+int GetColorBitDepth(void)
+{
+    return g_ColorBitDepth == 0 ? DEFAULT_COLOR_BITDEPTH : g_ColorBitDepth;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 320x240 の画面でエミュレーションするかを設定する( 本家と同じ：初期化後は -1。TRUE なら、画面を 320x240 にする )
+//   本家は、拡大の方式も NEAREST にするが、こちらにはフルスクリーンの拡大の設定が無い
+// ------------------------------------------------------------------------------------------------
+int SetEmulation320x240(int Flag)
+{
+    if (DxLib_InitializeFlag == TRUE) return -1;
+    g_Emulation320x240Flag = Flag;
+    if (Flag != FALSE) SetGraphMode(320, 240, g_ColorBitDepth);
     return 0;
 }
 
@@ -57,18 +81,24 @@ int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int Refres
 // ------------------------------------------------------------------------------------------------
 int ProcessMessage(void)
 {
-    // ウィンドウのイベントを処理して、終了要求（ウィンドウを閉じる）が出ていたら -1 を返す
-    if (Window_ProcessEvents() != 0)
+    for (;;)
     {
-        return -1;
-    }
+        // ウィンドウのイベントを処理して、終了要求（ウィンドウを閉じる）が出ていたら -1 を返す
+        if (Window_ProcessEvents() != 0)
+        {
+            return -1;
+        }
 
-    // 終了要求が出ていないときは、サウンドの周期的な処理、削除リクエスト、非同期読み込みの依頼を処理する
-    Sound_ProcessPlayFinishDelete();    // 再生が終わった「自動削除」のサウンドハンドルを削除する
-    ProcessActKeyInput();               // アクティブな入力ハンドルの編集（本家と同じく、ここで呼ぶ）
-    DeleteRequestHandleDelete(0);
-    AsyncLoader_ProcessMainThreadRequests();
-    return 0;
+        // 終了要求が出ていないときは、サウンドの周期的な処理、削除リクエスト、非同期読み込みの依頼を処理する
+        Sound_ProcessPlayFinishDelete();    // 再生が終わった「自動削除」のサウンドハンドルを削除する
+        ProcessActKeyInput();               // アクティブな入力ハンドルの編集（本家と同じく、ここで呼ぶ）
+        DeleteRequestHandleDelete(0);
+        AsyncLoader_ProcessMainThreadRequests();
+
+        // 非アクティブの間は、ここで待つ（SetAlwaysRunFlag が FALSE のとき。本家と同じ）
+        if (!Window_IsStopRequired()) return 0;
+        Window_WaitEvents();
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -110,6 +140,24 @@ int SleepThread(int WaitTime)
 {
 	if (WaitTime < 0) WaitTime = 0;
 	std::this_thread::sleep_for(std::chrono::milliseconds(WaitTime));
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// ディスプレイの垂直同期信号を、指定の回数だけ待つ( 本家の D3D11 と同じく、常に 0 )
+// ------------------------------------------------------------------------------------------------
+int WaitVSync(int SyncNum)
+{
+	if (g_pSwapChain == nullptr) return 0;
+
+	// ウィンドウが今ある画面( モニター )を調べて待つ
+	Microsoft::WRL::ComPtr<IDXGIOutput> pOutput;
+	if (FAILED(g_pSwapChain->GetContainingOutput(&pOutput))) return 0;
+
+	for (int i = 0; i < SyncNum; i++)
+	{
+		pOutput->WaitForVBlank();
+	}
 	return 0;
 }
 
@@ -311,6 +359,13 @@ int DX12Lib_Init()
 
 
 		if (DirectX_Init() == -1) goto ERROR_DX;
+
+		// GetFPS の値を安定させるために、ScreenFlip を 6 回実行する( 本家と同じ )
+		for (int i = 0; i < 6; i++)
+		{
+			ClearDrawScreen();
+			ScreenFlip();
+		}
 	}
 	// 文字コードバッファの初期化
 	// InitializeInputCharBuf();
@@ -660,3 +715,4 @@ int GetRectSize(const RECT* Rect, int* Width, int* Height)
 
 	return 0;
 }
+

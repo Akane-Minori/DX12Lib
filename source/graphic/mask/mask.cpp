@@ -178,6 +178,24 @@ static void Mask_MarkDirty(int Left, int Top, int Right, int Bottom)
 	g_Mask.DirtyRect.bottom = (std::max)((int)g_Mask.DirtyRect.bottom, Bottom);
 }
 
+// 文字などを、マスク画面のバッファへ直接書くための口
+//   Begin：溜まっている描画を、今のマスクで出し切ってから、書き込み用のバッファを返す。マスク画面が無ければ NULL
+//   End  ：書いた範囲( 左上を含み、右下を含まない )を、マスク画像( GPU 側 )へ転送する印にする
+unsigned char* GraphicMask_BeginDirectWrite(int* Pitch, int* SizeX, int* SizeY)
+{
+	if (g_Mask.InitializeFlag == FALSE || g_Mask.MaskBuffer == nullptr) return nullptr;
+	FlushCurrentBatch();
+	if (Pitch) *Pitch = g_Mask.MaskBufferPitch;
+	if (SizeX) *SizeX = g_Mask.MaskBufferSizeX;
+	if (SizeY) *SizeY = g_Mask.MaskBufferSizeY;
+	return g_Mask.MaskBuffer;
+}
+
+void GraphicMask_EndDirectWrite(int Left, int Top, int Right, int Bottom)
+{
+	Mask_MarkDirty(Left, Top, Right, Bottom);
+}
+
 void GraphicMask_MarkAllDirty()
 {
 	g_Mask.HasDirty = FALSE;
@@ -770,3 +788,4 @@ int DrawFillMaskToDirectData(int x1, int y1, int x2, int y2, int Width, int Heig
 	HandleTable_Sub(Mask_GetTable(), maskHandle, FALSE, FALSE);
 	return 0;
 }
+

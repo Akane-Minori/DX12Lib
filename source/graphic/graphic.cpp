@@ -10,6 +10,7 @@
 #include "../system/system_internal.h"
 #include "../system/system.h"
 #include "../system/log/log.h"
+#include "../window/window_internal.h"
 
 #include <vector>
 #include <cmath>
@@ -166,8 +167,11 @@ int DirectX_Init()
 		if (FAILED(hr)) return -1;
 
 		DXGI_SWAP_CHAIN_DESC1 desc = {};
-		desc.Width = g_WindowWidth;
-		desc.Height = g_WindowHeight;
+		// スワップチェーンは、ウィンドウのクライアント領域の大きさ( ゲーム画面は、別のテクスチャに描いてから写す )
+		int clientWidth = 0, clientHeight = 0;
+		Window_GetClientSize(&clientWidth, &clientHeight);
+		desc.Width = clientWidth > 0 ? clientWidth : g_WindowWidth;
+		desc.Height = clientHeight > 0 ? clientHeight : g_WindowHeight;
 		desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 		desc.SampleDesc.Count = 1;
 		desc.SampleDesc.Quality = 0;
@@ -186,6 +190,9 @@ int DirectX_Init()
 			&pSwapChain1
 		);
 		if (FAILED(hr)) return -1;
+
+		// Alt+Enter による、DXGI の切り替えは使わない
+		pFactory->MakeWindowAssociation(g_MainWindowHandle, DXGI_MWA_NO_ALT_ENTER);
 
 		// IDXGISwapChain3(拡張インターフェース)にキャストしておく
 		hr = pSwapChain1.As(&g_pSwapChain);
@@ -209,7 +216,20 @@ int DirectX_Init()
 		D3D12_CPU_DESCRIPTOR_HANDLE handle = g_pHeapRTV->GetCPUDescriptorHandleForHeapStart();
 
 		for (UINT i = 0; i < FrameCount; ++i) {
-			hr = g_pSwapChain->GetBuffer(i, IID_PPV_ARGS(&g_pColorBuffer[i]));
+			// 裏画面( ゲーム画面の大きさ )。状態 PRESENT は COMMON と同じ値
+			D3D12_HEAP_PROPERTIES heapProps = {};
+			heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
+			D3D12_RESOURCE_DESC resDesc = {};
+			resDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+			resDesc.Width = (UINT64)g_WindowWidth;
+			resDesc.Height = (UINT)g_WindowHeight;
+			resDesc.DepthOrArraySize = 1;
+			resDesc.MipLevels = 1;
+			resDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+			resDesc.SampleDesc.Count = 1;
+			resDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+			hr = g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &resDesc,
+				D3D12_RESOURCE_STATE_PRESENT, nullptr, IID_PPV_ARGS(&g_pColorBuffer[i]));
 			if (FAILED(hr)) return -1;
 
 			g_pDevice->CreateRenderTargetView(g_pColorBuffer[i].Get(), nullptr, handle);
@@ -262,6 +282,7 @@ int DirectX_Init()
 		if (g_FenceEvent == nullptr) return -1;
 	}
 
+	if (GraphicPresent_Init() != 0) return -1;
 	if (GraphicPrimitive_Init() != 0) return -1;
 	if (GraphicImage_Init() != 0) return -1;
 	if (GraphicFilter_Init() != 0) return -1;
@@ -278,6 +299,7 @@ void DirectX_End()
 	GraphicText_End();
 	GraphicFilter_End();
 	GraphicImage_End();
+	GraphicPresent_End();
 }
 
 
@@ -526,3 +548,4 @@ void Graphic_FlushBatchNoMask()
 
 	g_BatchKind = BatchKind::None;
 }
+

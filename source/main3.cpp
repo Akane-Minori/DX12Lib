@@ -486,7 +486,9 @@ static void CheckFontNameWithStrLen()
 	eq("Change: UTF-16LE length 3 units = Ari", (d16 != nullptr && std::memcmp(d16, ari16, sizeof(ari16)) == 0) ? 1 : 0, 1);
 	SetUseCharCodeFormat(DX_CHARCODEFORMAT_UTF8);
 	ChangeFont("", DX_CHARSET_UTF8);
-	eq("Change: empty name does not restore", same(GetFontName(), "Ari"), 1);
+	// 空の名前は「変えない」( 本家の RefreshDefaultFont：名前が空なら、同じ名前として扱う )。直前の UTF-16LE の Ari が、そのまま残る
+	const char* e16 = GetFontName();
+	eq("Change: empty name does not restore", (e16 != nullptr && std::memcmp(e16, ari16, sizeof(ari16)) == 0) ? 1 : 0, 1);
 
 	// SetDefaultFontStateWithStrLen
 	int sz = 0, th = 0, ft = 0, cs = 0, es = 0, it = 0;
@@ -708,7 +710,7 @@ static void CheckFontSubstitute()
 // 文字の画像置き換え( AddFontImageToHandle、SubFontImageToHandle )
 //   本家の動き：最初の 1 文字だけを使う。同じ文字は上書き。256 文字まで。送り幅は AddX。カーニングは無い。
 //   画像は、位置のずれ( DrawX、DrawY )だけずらして、そのまま描く。縁は描かない。元のフォントに無い文字は、代替フォントの画像も使える
-static void CheckFontImage()
+static void CheckFontImage(const int g)    // g：置き換える画像( 8x8、赤で塗ってある。作り方は main のループ側を参照 )
 {
 	auto eq = [](const char* label, int got, int expected)
 	{
@@ -718,7 +720,6 @@ static void CheckFontImage()
 	const char hira[] = "\xE3\x81\x82";    // あ( UTF-8 )
 	const int bx = 960, by = 190;
 
-	const int g = MakeScreen(8, 8, FALSE);                  // 置き換える画像
 	const int f = CreateFontToHandle("Arial", 16, 3);       // 画像を登録するフォント
 	const int fRef = CreateFontToHandle("Arial", 16, 3);    // 登録なしの、比較用
 
@@ -944,6 +945,8 @@ static void CheckConvStringTable()
 int main()
 {
 	SetGraphMode(1280, 720, 32);
+	ChangeWindowMode(TRUE);  // 確認用はウインドウで実行する
+	SetAlwaysRunFlag(TRUE);  // コンソールを選んでも止まらないようにする
 	if (DX12Lib_Init() != 0)
 	{
 		MessageBoxW(nullptr, L"初期化に失敗しました", L"DX12Lib", MB_OK | MB_ICONERROR);
@@ -967,6 +970,11 @@ int main()
 		{
 			SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 			SetDrawBright(200, 100, 50);
+			// 文字の画像置き換え用の画像( 赤。描画先を切り替えたら ClearDrawScreen が要る。scr の表示を消さないよう、scr より先に作る )
+			const int img = MakeScreen(8, 8, FALSE);
+			SetDrawScreen(img);
+			ClearDrawScreen();
+			DrawBox(0, 0, 8, 8, 0xFF0000, TRUE);
 			const int scr = MakeScreen(1100, 240, FALSE);
 			SetDrawScreen(scr);
 			ClearDrawScreen();
@@ -979,7 +987,7 @@ int main()
 			CheckFontNameWithStrLen();
 			CheckFontList();
 			CheckFontSubstitute();
-			CheckFontImage();
+			CheckFontImage(img);
 			CheckConvStringUnicode();
 			CheckConvStringTable();
 			printf("===== COMPLETE (main3) =====\n");
@@ -994,3 +1002,6 @@ int main()
 	DX12Lib_End();
 	return 0;
 }
+
+
+

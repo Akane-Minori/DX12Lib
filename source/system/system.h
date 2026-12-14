@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <stddef.h>                 // size_t
 
@@ -37,6 +37,12 @@ int DxLib_IsInit(void);
 // ウィンドウサイズの事前設定（DX12Lib_Initより前に呼ぶ）
 int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int RefreshRate = 60);
 
+// 画面の色ビット深度を取得する( SetGraphMode で指定された値。指定が無ければ DEFAULT_COLOR_BITDEPTH )
+int GetColorBitDepth(void);
+
+// 320x240 の画面でエミュレーションするか( 初期化の前だけ有効。後は -1。TRUE なら画面を 320x240 にする )
+int SetEmulation320x240(int Flag);
+
 // メッセージ処理（ウィンドウのイベント、ハンドルの削除、非同期読み込み、サウンドの周期的な処理）
 // ウィンドウが閉じられたら -1 を返す
 int ProcessMessage(void);
@@ -46,6 +52,9 @@ int WaitTimer(int WaitTime);
 
 // 指定の時間（ミリ秒）だけスレッドを眠らせる（メッセージ処理はしない。負の値は 0）
 int SleepThread(int WaitTime);
+
+// ディスプレイの垂直同期信号を、指定の回数だけ待つ( 本家の D3D11 と同じく、常に 0 )
+int WaitVSync(int SyncNum);
 
 // データの CRC32 のハッシュ値を計算する（一般的な CRC-32。SrcData が NULL のときは 0）
 unsigned int HashCRC32(const void* SrcData, size_t SrcDataSize);
@@ -74,3 +83,4 @@ int GetNotDrawFlag(void);
 int SetNotSoundFlag(int Flag);
 // 入力状態取得機能を使うかどうかのフラグをセットする
 int SetNotInputFlag(int Flag);
+

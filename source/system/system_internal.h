@@ -1,6 +1,9 @@
 #pragma once
 #include "windows.h"
 
+// ScreenFlip が呼ばれた時間を記録する( GetFPS 用。実体は clock.cpp )
+void Clock_RecordScreenFlipTime(void);
+
 // ウィンドウサイズ
 extern int g_WindowWidth;
 extern int g_WindowHeight;

@@ -1,6 +1,7 @@
 #pragma once
 #include <wrl/client.h>
 #include <d3d12.h>
+#include <vector>
 #include "../graphic_internal.h"
 
 extern int g_DrawScreen;
@@ -19,6 +20,12 @@ extern bool g_ScreenRtvUsed[]; // 要素数は MaxScreenCount
 
 // 現在の描画先の1ピクセルを読み戻す( GetPixel 用。GPUの完了を待つ )。成功なら true。rgba は R,G,B,A の順
 bool Screen_ReadPixel(int x, int y, unsigned char rgba[4]);
+
+// 画面( DX_SCREEN_BACK か MakeScreen の画面 )の矩形を読み戻す。rgba は R,G,B,A の順。成功なら true
+bool Screen_ReadRect(int Screen, int x1, int y1, int x2, int y2, std::vector<unsigned char>& rgba);
+
+// MakeScreen の画面の矩形を、色( 0〜255 )で塗る( ブレンドなし )。成功なら true
+bool Screen_FillRect(int GrHandle, int x, int y, int Width, int Height, int Red, int Green, int Blue, int Alpha);
 
 // 描画可能領域( SetDrawArea )を反映した、シザー矩形を作る( Width、Height は描画先の大きさ )
 D3D12_RECT Screen_MakeScissorRect(int Width, int Height);
@@ -81,4 +88,5 @@ bool Screen_BindTargetWithDepth();
 int Screen_GetBoundDepthFormat();
 // 画面の専用のZバッファを捨てる( GPU の完了を待ってから。次に使うときに、作り直される )
 void Screen_ReleaseDepth(int GrHandle);
+
 

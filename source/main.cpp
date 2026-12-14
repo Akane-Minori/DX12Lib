@@ -3897,6 +3897,8 @@ int main()
 
 	SetGraphMode(1280, 720, 32);		// 確認用に、ウィンドウを広げる（DX12Lib_Init より前に呼ぶ）
 
+	ChangeWindowMode(TRUE);  // 確認用はウインドウで実行する
+	SetAlwaysRunFlag(TRUE);  // コンソールを選んでも止まらないようにする
 	if (DX12Lib_Init() != 0)
 	{
 		MessageBoxW(nullptr, L"初期化に失敗しました", L"DX12Lib", MB_OK | MB_ICONERROR);
@@ -4026,6 +4028,11 @@ int main()
 		// ---- 派生・分割・矩形描画・回転3の確認：6キーで実行。専用の画面(1024x768)に描いて、色を読んで比べる ----
 		if (graphTest2)
 		{
+			// 前のフレームのブレンドモードが残っているので、控えてから NOBLEND にする( 終わりに元に戻す )
+			const int savedBlendMode = DrawSetting_GetBlendMode();
+			const int savedBlendParam = DrawSetting_GetBlendParam();
+			SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+
 			int sx = -1, sy = -1;
 			const int d = DerivationGraph(100, 100, 200, 150, grhandle);
 			int r = GetGraphSize(d, &sx, &sy);
@@ -4116,6 +4123,8 @@ int main()
 			DeleteGraph(dd);
 			DeleteGraph(dClip);
 			for (int n = 0; n < 6; n++) DeleteGraph(tiles[n]);
+
+			SetDrawBlendMode(savedBlendMode, savedBlendParam);
 		}
 
 		// ---- 明るさ・描画モード・透過色・乗算済みアルファの確認：7キーで実行。専用の画面(256x256)に描いて、色を読んで比べる ----
@@ -5012,4 +5021,6 @@ int main()
 	DX12Lib_End();
 	return 0;
 }
+
+
 

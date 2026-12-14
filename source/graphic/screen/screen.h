@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <windows.h>
 
 // 描画先画面指定用定義
@@ -10,6 +10,11 @@
 
 int ClearDrawScreen(void);
 int ScreenFlip(void);
+
+// ScreenFlip で、垂直同期を待つかを設定する( 既定 TRUE。初期化の後でも有効。常に 0 を返す )
+int SetWaitVSyncFlag(int Flag);
+// ScreenFlip で、垂直同期を待つかを取得する
+int GetWaitVSyncFlag(void);
 
 
 // 描画先画面を設定する
@@ -61,3 +66,34 @@ int GetDrawScreenGraph(int x1, int y1, int x2, int y2, int GrHandle, int UseClie
 
 // MakeScreen で作った画面から、指定領域を別のグラフィックハンドルの (DestX, DestY) へコピーする
 int BltDrawValidGraph(int TargetDrawValidGrHandle, int x1, int y1, int x2, int y2, int DestX, int DestY, int DestGrHandle);
+
+
+// 画像の保存形式
+#define DX_IMAGESAVETYPE_BMP  (0)
+#define DX_IMAGESAVETYPE_JPEG (1)
+#define DX_IMAGESAVETYPE_PNG  (2)
+#define DX_IMAGESAVETYPE_DDS  (3)
+
+// 画面の指定領域(x2、y2 は含まない)を保存する。SaveDrawScreen は今の描画先、SaveDrawValidGraph は MakeScreen の画面
+// ( 領域やハンドルが不正なら -1。ファイルの書き込みに失敗しても 0( 本家と同じ )。BMP と DDS の形式は、本家と同じか未確認。PNG は、αを持つ画面ならαも保存する。Jpeg_Sample2x1 は使わない( 本家と同じ ) )
+int SaveDrawScreen(int x1, int y1, int x2, int y2, const char* FileName, int SaveType = DX_IMAGESAVETYPE_BMP, int Jpeg_Quality = 80, int Jpeg_Sample2x1 = TRUE, int Png_CompressionLevel = -1);
+int SaveDrawScreenWithStrLen(int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int SaveType = DX_IMAGESAVETYPE_BMP, int Jpeg_Quality = 80, int Jpeg_Sample2x1 = TRUE, int Png_CompressionLevel = -1);
+int SaveDrawScreenToJPEG(int x1, int y1, int x2, int y2, const char* FileName, int Quality = 80, int Sample2x1 = TRUE);
+int SaveDrawScreenToJPEGWithStrLen(int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int Quality = 80, int Sample2x1 = TRUE);
+int SaveDrawScreenToPNG(int x1, int y1, int x2, int y2, const char* FileName, int CompressionLevel = -1);
+int SaveDrawScreenToPNGWithStrLen(int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int CompressionLevel = -1);
+int SaveDrawValidGraph(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, int SaveType = DX_IMAGESAVETYPE_BMP, int Jpeg_Quality = 80, int Jpeg_Sample2x1 = TRUE, int Png_CompressionLevel = -1);
+int SaveDrawValidGraphWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int SaveType = DX_IMAGESAVETYPE_BMP, int Jpeg_Quality = 80, int Jpeg_Sample2x1 = TRUE, int Png_CompressionLevel = -1);
+int SaveDrawValidGraphToJPEG(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, int Quality = 80, int Sample2x1 = TRUE);
+int SaveDrawValidGraphToJPEGWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int Quality = 80, int Sample2x1 = TRUE);
+int SaveDrawValidGraphToPNG(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, int CompressionLevel = -1);
+int SaveDrawValidGraphToPNGWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength, int CompressionLevel = -1);
+int SaveDrawScreenToBMP(int x1, int y1, int x2, int y2, const char* FileName);
+int SaveDrawScreenToBMPWithStrLen(int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength);
+int SaveDrawScreenToDDS(int x1, int y1, int x2, int y2, const char* FileName);
+int SaveDrawScreenToDDSWithStrLen(int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength);
+int SaveDrawValidGraphToBMP(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName);
+int SaveDrawValidGraphToBMPWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength);
+int SaveDrawValidGraphToDDS(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName);
+int SaveDrawValidGraphToDDSWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength);
+

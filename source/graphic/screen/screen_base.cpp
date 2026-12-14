@@ -348,6 +348,26 @@ int ClearDrawScreen(void)
 	return 0;
 }
 
+// ScreenFlip で、垂直同期を待つか( 既定 TRUE )
+static int g_WaitVSyncFlag = 1;
+
+// ------------------------------------------------------------------------------------------------
+// ScreenFlip で、垂直同期を待つかを設定する( 本家の D3D11 と同じ：初期化の後でも有効。常に 0 )
+// ------------------------------------------------------------------------------------------------
+int SetWaitVSyncFlag(int Flag)
+{
+	g_WaitVSyncFlag = Flag ? 1 : 0;
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// ScreenFlip で、垂直同期を待つかを取得する
+// ------------------------------------------------------------------------------------------------
+int GetWaitVSyncFlag(void)
+{
+	return g_WaitVSyncFlag;
+}
+
 // ------------------------------------------------------------------------------------------------
 // 裏画面を表画面に反映する。
 // ------------------------------------------------------------------------------------------------
@@ -355,32 +375,36 @@ int ScreenFlip(void)
 {
 	FlushCurrentBatch();
 
-	if (g_CmdListOpen)
-	{
-		// このフレームで裏画面に何か描かれていた場合のみ、表示できる状態に戻す
-		if (g_BackBufferState == D3D12_RESOURCE_STATE_RENDER_TARGET)
-		{
-			D3D12_RESOURCE_BARRIER barrier = {};
-			barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-			barrier.Transition.pResource = g_pColorBuffer[g_FrameIndex].Get();
-			barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-			barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
-			barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-			g_pCmdList->ResourceBarrier(1, &barrier);
-			g_BackBufferState = D3D12_RESOURCE_STATE_PRESENT;
-		}
+	// 写す裏画面の番号( このフレームで裏画面に描いていれば、それ )
+	const UINT srcIndex = (g_BackBufferState == D3D12_RESOURCE_STATE_RENDER_TARGET) ? g_FrameIndex : g_pSwapChain->GetCurrentBackBufferIndex();
 
-		g_pCmdList->Close();
-		ID3D12CommandList* lists[] = { g_pCmdList.Get() };
-		g_pQueue->ExecuteCommandLists(1, lists);
-		g_CmdListOpen = false;
+	// ウィンドウの大きさが変わっていたら、スワップチェーンを作り直す
+	GraphicPresent_Resize();
+
+	if (!g_CmdListOpen)
+	{
+		g_FrameIndex = g_pSwapChain->GetCurrentBackBufferIndex();
+		g_pCmdAllocator[g_FrameIndex]->Reset();
+		g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
+		g_CmdListOpen = true;
 	}
 
-	g_pSwapChain->Present(1, 0);
+	// 裏画面をウィンドウに写す
+	GraphicPresent_Record(srcIndex, g_BackBufferState);
+	g_BackBufferState = D3D12_RESOURCE_STATE_PRESENT;
+
+	g_pCmdList->Close();
+	ID3D12CommandList* lists[] = { g_pCmdList.Get() };
+	g_pQueue->ExecuteCommandLists(1, lists);
+	g_CmdListOpen = false;
+
+	g_pSwapChain->Present(g_WaitVSyncFlag ? 1 : 0, 0);
 
 	WaitForGpu();					// 毎フレーム、GPUの完了を待つ( 頂点バッファを、次のフレームで書き直すため )
 
 	Graphic_ResetFrameBuffers();	// GPUが読み終えたので、頂点バッファの書き込み位置を先頭に戻す
+
+	Clock_RecordScreenFlipTime();	// GetFPS 用
 
 	return 0;
 }
@@ -834,6 +858,138 @@ bool Screen_ReadPixel(int x, int y, unsigned char rgba[4])
 }
 
 // ------------------------------------------------------------------------------------------------
+// 画面の矩形を読み戻す( 画面の保存用 )。Screen は DX_SCREEN_BACK か MakeScreen の画面
+//   rgba には、左上から右へ、1画素 4 バイト( R,G,B,A )で入る
+// ------------------------------------------------------------------------------------------------
+bool Screen_ReadRect(int Screen, int x1, int y1, int x2, int y2, std::vector<unsigned char>& rgba)
+{
+	DrawTargetInfo drawInfo;
+	if (!GetDrawTargetInfo(&drawInfo)) return false;
+
+	DrawTargetInfo info = drawInfo;
+	if (Screen != g_DrawScreen)
+	{
+		if (Screen == (int)DX_SCREEN_BACK)
+		{
+			g_FrameIndex = g_pSwapChain->GetCurrentBackBufferIndex();
+			info.pResource = g_pColorBuffer[g_FrameIndex].Get();
+			info.State = g_BackBufferState;
+			info.Width = g_WindowWidth;
+			info.Height = g_WindowHeight;
+			info.Format = ScreenFormat_RGBA8;
+		}
+		else
+		{
+			const GraphicHandleData* pHandle = GraphicImage_Find(Screen);
+			if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->Texture) return false;
+			info.pResource = pHandle->Texture.Get();
+			info.State = pHandle->CurrentState;
+			info.Width = pHandle->Width;
+			info.Height = pHandle->Height;
+			info.Format = pHandle->Format;
+		}
+	}
+	if (x1 < 0 || y1 < 0 || x1 >= x2 || y1 >= y2 || x2 > info.Width || y2 > info.Height) return false;
+
+	const UINT width = (UINT)(x2 - x1);
+	const UINT height = (UINT)(y2 - y1);
+	const UINT bytes = Graphic_FormatBytesPerPixel(info.Format);
+	const UINT pitch = (width * bytes + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) / D3D12_TEXTURE_DATA_PITCH_ALIGNMENT * D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+
+	D3D12_HEAP_PROPERTIES heapProps = {};
+	heapProps.Type = D3D12_HEAP_TYPE_READBACK;
+
+	D3D12_RESOURCE_DESC bufDesc = {};
+	bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	bufDesc.Width = (UINT64)pitch * height;
+	bufDesc.Height = 1;
+	bufDesc.DepthOrArraySize = 1;
+	bufDesc.MipLevels = 1;
+	bufDesc.Format = DXGI_FORMAT_UNKNOWN;
+	bufDesc.SampleDesc.Count = 1;
+	bufDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+	Microsoft::WRL::ComPtr<ID3D12Resource> readback;
+	if (FAILED(g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufDesc,
+		D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback)))) return false;
+
+	FlushCurrentBatch();
+	const bool wasOpen = Screen_BeginCommands();
+	Screen_ResolveIfNeeded(Screen);
+
+	TransitionResource(info.pResource, info.State, D3D12_RESOURCE_STATE_COPY_SOURCE);
+
+	D3D12_TEXTURE_COPY_LOCATION src = {};
+	src.pResource = info.pResource;
+	src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	src.SubresourceIndex = 0;
+
+	D3D12_TEXTURE_COPY_LOCATION dst = {};
+	dst.pResource = readback.Get();
+	dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+	dst.PlacedFootprint.Footprint.Format = Graphic_FormatToDxgi(info.Format);
+	dst.PlacedFootprint.Footprint.Width = width;
+	dst.PlacedFootprint.Footprint.Height = height;
+	dst.PlacedFootprint.Footprint.Depth = 1;
+	dst.PlacedFootprint.Footprint.RowPitch = pitch;
+
+	const D3D12_BOX box = { (UINT)x1, (UINT)y1, 0, (UINT)x2, (UINT)y2, 1 };
+	g_pCmdList->CopyTextureRegion(&dst, 0, 0, 0, &src, &box);
+
+	TransitionResource(info.pResource, D3D12_RESOURCE_STATE_COPY_SOURCE, info.State);
+	ExecuteAndWaitGpu();
+
+	bool result = false;
+	void* mapped = nullptr;
+	const D3D12_RANGE readRange = { 0, (SIZE_T)pitch * height };
+	if (SUCCEEDED(readback->Map(0, &readRange, &mapped)) && mapped != nullptr)
+	{
+		rgba.resize((size_t)width * height * 4);
+		for (UINT y = 0; y < height; y++)
+		{
+			const unsigned char* row = (const unsigned char*)mapped + (size_t)pitch * y;
+			for (UINT x = 0; x < width; x++)
+			{
+				ConvertPixelToRgba8(info.Format, row + (size_t)x * bytes, &rgba[((size_t)y * width + x) * 4]);
+			}
+		}
+		result = true;
+		const D3D12_RANGE noWrite = { 0, 0 };
+		readback->Unmap(0, &noWrite);
+	}
+
+	// 描画の途中だった場合は、今の描画先に戻して、続けられるようにする
+	if (wasOpen) ReopenCommandList(drawInfo);
+	return result;
+}
+
+// ------------------------------------------------------------------------------------------------
+// MakeScreen の画面の矩形を塗る( FillGraph 用 )
+// ------------------------------------------------------------------------------------------------
+bool Screen_FillRect(int GrHandle, int x, int y, int Width, int Height, int Red, int Green, int Blue, int Alpha)
+{
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->Texture) return false;
+
+	FlushCurrentBatch();
+	const bool wasOpen = Screen_BeginCommands();
+
+	// マルチサンプルの画面は、MsTexture( 常に RENDER_TARGET )を塗る
+	const bool ms = (bool)pHandle->MsTexture;
+	if (!ms) TransitionResource(pHandle->Texture.Get(), pHandle->CurrentState, D3D12_RESOURCE_STATE_RENDER_TARGET);
+
+	const float color[4] = { Red / 255.0f, Green / 255.0f, Blue / 255.0f, Alpha / 255.0f };
+	const D3D12_RECT rect = { x, y, x + Width, y + Height };
+	g_pCmdList->ClearRenderTargetView(pHandle->ScreenRtvHandle, color, 1, &rect);
+
+	if (!ms) TransitionResource(pHandle->Texture.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, pHandle->CurrentState);
+	else pHandle->MsDirty = true;
+
+	Screen_EndCommands(wasOpen);
+	return true;
+}
+
+// ------------------------------------------------------------------------------------------------
 // 画面から画像へのコピー( GetDrawScreenGraph、BltDrawValidGraph の共通処理 )
 //   コピーはコマンドリストに記録するだけで、GPUの完了は待たない( 記録中でなかった場合だけ、実行して待つ )。
 //   画面の状態は、コピーのあとに元へ戻す。
@@ -936,5 +1092,7 @@ int BltDrawValidGraph(int TargetDrawValidGrHandle, int x1, int y1, int x2, int y
 
 	return CopyScreenToGraph(info, TargetDrawValidGrHandle, x1, y1, x2, y2, DestX, DestY, DestGrHandle);
 }
+
+
 
 

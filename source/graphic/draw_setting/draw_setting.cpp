@@ -252,6 +252,31 @@ int SetDrawBright(int RedBright, int GreenBright, int BlueBright)
 	return 0;
 }
 
+// 描画ブレンドモード、描画輝度、描画モード、背景色を得る( 出力先が nullptr の項目は飛ばす )
+int GetDrawBlendMode(int* BlendMode, int* BlendParam)
+{
+	if (BlendMode) *BlendMode = g_BlendMode;
+	if (BlendParam) *BlendParam = g_BlendParam;
+	return 0;
+}
+
+int GetDrawBright(int* Red, int* Green, int* Blue)
+{
+	DrawSetting_GetBright(Red, Green, Blue);
+	return 0;
+}
+
+int GetDrawMode(void)
+{
+	return g_DrawMode;
+}
+
+int GetBackgroundColor(int* Red, int* Green, int* Blue, int* Alpha)
+{
+	DrawSetting_GetBackgroundColor(Red, Green, Blue, Alpha);
+	return 0;
+}
+
 // ------------------------------------------------------------------------------------------------
 // 画像を描くときの補間方法を設定する
 // ------------------------------------------------------------------------------------------------
@@ -445,5 +470,6 @@ bool DrawSetting_GetBlendGraph(BlendGraphSetting* Setting)
 
 void DrawSetting_GetBlendGraphRaw(BlendGraphSetting* Setting) { *Setting = g_BlendGraph; }
 void DrawSetting_SetBlendGraphRaw(const BlendGraphSetting& Setting) { g_BlendGraph = Setting; }
+
 
 

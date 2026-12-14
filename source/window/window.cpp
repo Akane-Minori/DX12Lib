@@ -2,6 +2,10 @@
 #include "../system/system_internal.h"
 #include "../system/charcode/charcode.h"
 #include "window_internal.h"
+#include "../graphic/image/image.h"
+#include "../graphic/text/text.h"
+#include "../graphic/mask/mask.h"
+#include "../graphic/graphic_internal.h"
 #include "input/input_internal.h"
 
 #define GLFW_EXPOSE_NATIVE_WIN32
@@ -27,6 +31,15 @@ static int g_FullScreenScalingMode = DX_FSSCALINGMODE_BILINEAR;
 static int g_FullScreenFitScaling = FALSE;
 static int g_FSAASamples = 0;
 static int g_FSAAQuality = 0;
+
+// ウインドウの形の設定値( 初期値は本家と同じ )
+static int g_WindowModeFlag = FALSE;                        // FALSE はフルスクリーン
+static int g_SizeChangeEnableFlag = FALSE;
+static int g_NotFitWindowSize = FALSE;                      // TRUE は、画面をウインドウに合わせない
+static double g_ExRateX = 1.0;
+static double g_ExRateY = 1.0;
+static int g_AlwaysRunFlag = FALSE;
+static int g_ApplyingStyle = FALSE;                         // このファイルが大きさを変えている最中
 
 // ウインドウのタイトルとアイコン
 #define WINDOW_TEXT_LENGTH  (256)           // タイトルのバッファの大きさ( ヌル文字を含む )
@@ -167,6 +180,220 @@ static void ApplyWindowIcon()
 
 
 // ------------------------------------------------------------------------------------------------
+// ウインドウの形
+// ------------------------------------------------------------------------------------------------
+// フルスクリーンで使うディスプレイ( SetUseDisplayIndex の指定。無ければプライマリ )
+static const DisplayData* GetTargetDisplay()
+{
+    SetupDisplayInfo();
+    if (g_ValidUseDisplayIndex) return GetDisplayData(g_UseDisplayIndex);
+    for (const DisplayData& Display : g_Displays)
+    {
+        if (Display.IsPrimary) return &Display;
+    }
+    return GetDisplayData(0);
+}
+
+// ウインドウを、作業領域の中央に置く
+static void CenterWindow(int Width, int Height)
+{
+    const DisplayData* Display = GetTargetDisplay();
+    if (Display == nullptr) return;
+
+    MONITORINFO Info = {};
+    Info.cbSize = sizeof(Info);
+    if (GetMonitorInfoW(MonitorFromRect(&Display->DesktopRect, MONITOR_DEFAULTTONEAREST), &Info) == 0) return;
+
+    int Left = 0, Top = 0, Right = 0, Bottom = 0;
+    glfwGetWindowFrameSize(g_pWindow, &Left, &Top, &Right, &Bottom);
+    const int X = Info.rcWork.left + (Info.rcWork.right - Info.rcWork.left - (Width + Left + Right)) / 2 + Left;
+    const int Y = Info.rcWork.top + (Info.rcWork.bottom - Info.rcWork.top - (Height + Top + Bottom)) / 2 + Top;
+    glfwSetWindowPos(g_pWindow, X, Y);
+}
+
+// 今の設定を、ウインドウに反映する( KeepSize は、今の大きさを保てる場合は保つ )
+static void ApplyWindowStyle(bool KeepSize)
+{
+    if (g_pWindow == nullptr) return;
+    g_ApplyingStyle = TRUE;
+
+    if (glfwGetWindowAttrib(g_pWindow, GLFW_MAXIMIZED)) glfwRestoreWindow(g_pWindow);
+    glfwSetWindowAspectRatio(g_pWindow, GLFW_DONT_CARE, GLFW_DONT_CARE);
+
+    if (g_WindowModeFlag)
+    {
+        int Width = static_cast<int>(g_WindowWidth * g_ExRateX);
+        int Height = static_cast<int>(g_WindowHeight * g_ExRateY);
+        if (KeepSize && g_NotFitWindowSize) glfwGetWindowSize(g_pWindow, &Width, &Height);
+
+        glfwSetWindowAttrib(g_pWindow, GLFW_DECORATED, GLFW_TRUE);
+        glfwSetWindowAttrib(g_pWindow, GLFW_RESIZABLE, g_SizeChangeEnableFlag ? GLFW_TRUE : GLFW_FALSE);
+        glfwSetWindowSize(g_pWindow, Width, Height);
+        CenterWindow(Width, Height);
+        // 画面を合わせる場合は、ドラッグしても縦横比を保つ
+        if (g_SizeChangeEnableFlag && !g_NotFitWindowSize) glfwSetWindowAspectRatio(g_pWindow, Width, Height);
+    }
+    else
+    {
+        // 枠のないウインドウを、ディスプレイ全体に広げる
+        const DisplayData* Display = GetTargetDisplay();
+        if (Display != nullptr)
+        {
+            const RECT& Rect = Display->DesktopRect;
+            glfwSetWindowAttrib(g_pWindow, GLFW_DECORATED, GLFW_FALSE);
+            glfwSetWindowPos(g_pWindow, Rect.left, Rect.top);
+            glfwSetWindowSize(g_pWindow, Rect.right - Rect.left, Rect.bottom - Rect.top);
+        }
+    }
+
+    g_ApplyingStyle = FALSE;
+}
+
+// ドラッグで大きさが変わったら、比率を合わせる
+static void OnWindowSize(GLFWwindow* Window, int Width, int Height)
+{
+    if (g_ApplyingStyle || !g_WindowModeFlag || !g_SizeChangeEnableFlag || g_NotFitWindowSize) return;
+    if (Width <= 0 || Height <= 0 || glfwGetWindowAttrib(Window, GLFW_MAXIMIZED)) return;
+    g_ExRateX = static_cast<double>(Width) / g_WindowWidth;
+    g_ExRateY = static_cast<double>(Height) / g_WindowHeight;
+}
+
+int ChangeWindowMode(int Flag)
+{
+    Flag = Flag ? TRUE : FALSE;
+    if (Flag == g_WindowModeFlag) return 0;
+    g_WindowModeFlag = Flag;
+
+    // ウインドウがまだ無い場合は、保存だけする
+    if (g_MainWindowHandle == nullptr) return 0;
+    ApplyWindowStyle(false);
+
+    // 本家と同じく、設定に応じてハンドルをすべて削除する
+    if (DxLib_InitializeFlag == TRUE && g_ChangeScreenModeResetFlag)
+    {
+        FlushCurrentBatch();
+        InitGraph();
+        InitFontToHandle();
+        InitMask();
+    }
+    return 0;
+}
+
+int SetWindowSizeChangeEnableFlag(int Flag, int FitScreen)
+{
+    const int NotFit = FitScreen == TRUE ? FALSE : TRUE;
+    if (g_SizeChangeEnableFlag == Flag && g_NotFitWindowSize == NotFit) return 0;
+    g_SizeChangeEnableFlag = Flag;
+    g_NotFitWindowSize = NotFit;
+
+    if (g_WindowModeFlag) ApplyWindowStyle(true);
+    return 0;
+}
+
+int SetWindowSizeExtendRate(double ExRateX, double ExRateY)
+{
+    if (ExRateY <= 0.0) ExRateY = ExRateX;
+    if (g_ExRateX == ExRateX && g_ExRateY == ExRateY) return 0;
+
+    g_ExRateX = ExRateX <= 0.0 ? 1.0 : ExRateX;
+    g_ExRateY = ExRateY <= 0.0 ? 1.0 : ExRateY;
+
+    if (g_WindowModeFlag) ApplyWindowStyle(true);
+    return 0;
+}
+
+int SetAlwaysRunFlag(int Flag)
+{
+    g_AlwaysRunFlag = Flag;
+    return 0;
+}
+
+int Window_IsStopRequired(void)
+{
+    if (DxLib_InitializeFlag != TRUE || g_AlwaysRunFlag || g_pWindow == nullptr) return FALSE;
+    if (glfwWindowShouldClose(g_pWindow)) return FALSE;
+    return (!glfwGetWindowAttrib(g_pWindow, GLFW_FOCUSED) || glfwGetWindowAttrib(g_pWindow, GLFW_ICONIFIED)) ? TRUE : FALSE;
+}
+
+void Window_WaitEvents(void)
+{
+    glfwWaitEventsTimeout(0.01);
+}
+
+void Window_GetClientSize(int* Width, int* Height)
+{
+    RECT Rect = {};
+    if (g_MainWindowHandle != nullptr) GetClientRect(g_MainWindowHandle, &Rect);
+    *Width = Rect.right - Rect.left;
+    *Height = Rect.bottom - Rect.top;
+}
+
+void Window_GetDrawDestRect(int* X, int* Y, int* Width, int* Height)
+{
+    int ClientWidth = 0, ClientHeight = 0;
+    Window_GetClientSize(&ClientWidth, &ClientHeight);
+
+    if (g_WindowModeFlag)
+    {
+        *Width = static_cast<int>(g_WindowWidth * g_ExRateX);
+        *Height = static_cast<int>(g_WindowHeight * g_ExRateY);
+        *X = 0;
+        *Y = 0;
+        // 最大化したときは中央に置く
+        if (!g_NotFitWindowSize && g_pWindow != nullptr && glfwGetWindowAttrib(g_pWindow, GLFW_MAXIMIZED))
+        {
+            *X = (ClientWidth - *Width) / 2;
+            *Y = (ClientHeight - *Height) / 2;
+        }
+        return;
+    }
+
+    // フルスクリーン：縦横比を保って最大に拡大する( FitScaling が TRUE なら全体に引き伸ばす )
+    int SizeX = ClientWidth;
+    int SizeY = ClientHeight;
+    if (!g_FullScreenFitScaling)
+    {
+        SizeX = ClientHeight * g_WindowWidth / g_WindowHeight;
+        if (SizeX >= ClientWidth)
+        {
+            SizeX = ClientWidth;
+            SizeY = ClientWidth * g_WindowHeight / g_WindowWidth;
+        }
+    }
+    *X = (ClientWidth - SizeX) / 2;
+    *Y = (ClientHeight - SizeY) / 2;
+    *Width = SizeX;
+    *Height = SizeY;
+}
+
+int Window_GetUseNearestScaling(void)
+{
+    return (!g_WindowModeFlag && g_FullScreenScalingMode == DX_FSSCALINGMODE_NEAREST) ? TRUE : FALSE;
+}
+
+void Window_ClientToScreenPos(double ClientX, double ClientY, int* ScreenX, int* ScreenY)
+{
+    int X = 0, Y = 0, Width = 0, Height = 0;
+    Window_GetDrawDestRect(&X, &Y, &Width, &Height);
+    if (Width <= 0 || Height <= 0)
+    {
+        *ScreenX = static_cast<int>(ClientX);
+        *ScreenY = static_cast<int>(ClientY);
+        return;
+    }
+    *ScreenX = static_cast<int>((ClientX - X) * g_WindowWidth / Width);
+    *ScreenY = static_cast<int>((ClientY - Y) * g_WindowHeight / Height);
+}
+
+void Window_ScreenToClientPos(int ScreenX, int ScreenY, double* ClientX, double* ClientY)
+{
+    int X = 0, Y = 0, Width = 0, Height = 0;
+    Window_GetDrawDestRect(&X, &Y, &Width, &Height);
+    *ClientX = static_cast<double>(ScreenX) * Width / g_WindowWidth + X;
+    *ClientY = static_cast<double>(ScreenY) * Height / g_WindowHeight + Y;
+}
+
+// ------------------------------------------------------------------------------------------------
 // ウィンドウ作成
 // ------------------------------------------------------------------------------------------------
 int Window_Init()
@@ -177,6 +404,9 @@ int Window_Init()
     ReleaseDisplayInfo();
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);    // 形を整えてから表示する
+    glfwWindowHint(GLFW_RESIZABLE, g_SizeChangeEnableFlag ? GLFW_TRUE : GLFW_FALSE);
+    glfwWindowHint(GLFW_DECORATED, g_WindowModeFlag ? GLFW_TRUE : GLFW_FALSE);
     g_pWindow = glfwCreateWindow(g_WindowWidth, g_WindowHeight, "", nullptr, nullptr);
 
     if (!g_pWindow)
@@ -192,6 +422,10 @@ int Window_Init()
     SetWindowTextW(g_MainWindowHandle, g_WindowText);
     ApplyWindowIcon();
 
+    ApplyWindowStyle(false);
+    glfwSetWindowSizeCallback(g_pWindow, OnWindowSize);
+    glfwShowWindow(g_pWindow);
+
     Input_AttachWindow(g_pWindow);      // 入力（キー・マウス）を使えるようにする
     return 0;
 }
@@ -203,6 +437,7 @@ void Window_End()
 {
     Input_DetachWindow();               // ウィンドウを壊す前に、入力の後始末をする
     glfwDestroyWindow(g_pWindow);
+    g_pWindow = nullptr;
     g_MainWindowHandle = nullptr;       // 壊したウィンドウを、設定の関数が触らないようにする
     glfwTerminate();
     ReleaseDisplayInfo();
@@ -364,7 +599,7 @@ int GetUseFullScreenResolutionMode(void)
 }
 
 // ------------------------------------------------------------------------------------------------
-// フルスクリーンモードで使っているディスプレイモード( 本家は、ウインドウモードならエラー値。今は常にウインドウモード )
+// フルスクリーンモードで使っているディスプレイモード( フルスクリーンは枠なしウインドウで、モニターの設定は変えないので、常にエラー値 )
 // ------------------------------------------------------------------------------------------------
 DISPLAYMODEDATA GetFullScreenUseDisplayMode(void)
 {
@@ -373,7 +608,7 @@ DISPLAYMODEDATA GetFullScreenUseDisplayMode(void)
 }
 
 // ------------------------------------------------------------------------------------------------
-// 画面モード変更時にグラフィックスシステムをリセットするかの設定( 今は、値を保存するだけ )
+// 画面モード変更時にグラフィックスシステムをリセットするかの設定( ChangeWindowMode で使う )
 // ------------------------------------------------------------------------------------------------
 int SetChangeScreenModeGraphicsSystemResetFlag(int Flag)
 {
@@ -526,3 +761,4 @@ int SetClipboardTextWithStrLen(const char* Text, size_t TextLength)
     if (Text == nullptr || TextLength > static_cast<size_t>(INT_MAX)) return -1;
     return StoreClipboardText(Text, static_cast<int>(TextLength));
 }
+

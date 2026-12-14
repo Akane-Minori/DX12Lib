@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <cstddef>
 #include "../../system/types.h"
@@ -12,6 +12,21 @@
 #endif
 
 int LoadGraph(const char* FileName);
+int LoadGraphWithStrLen(const char* FileName, size_t FileNameLength, int NotUse3DFlag = 0);
+int LoadGraphScreenWithStrLen(int x, int y, const char* GraphName, size_t GraphNameLength, int TransFlag);
+
+// 画像を左右反転して読み込む( ReverseFlag が TRUE のときだけ反転。TextureFlag、SurfaceMode、NotUse3DFlag は使わない )
+int LoadBmpToGraph(const char* FileName, int TextureFlag, int ReverseFlag, int SurfaceMode = 0);
+int LoadBmpToGraphWithStrLen(const char* FileName, size_t FileNameLength, int TextureFlag, int ReverseFlag, int SurfaceMode = 0);
+int LoadReverseGraph(const char* FileName, int NotUse3DFlag = 0);
+int LoadReverseGraphWithStrLen(const char* FileName, size_t FileNameLength, int NotUse3DFlag = 0);
+
+// 分割読み込み( 反転する版は、各コマが鏡像になる。番号の順は変わらない )
+int LoadDivGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag = 0, int XStride = 0, int YStride = 0);
+int LoadDivBmpToGraph(const char* FileName, int AllNum, int XNum, int YNum, int SizeX, int SizeY, int* HandleArray, int TextureFlag, int ReverseFlag, int XStride = 0, int YStride = 0);
+int LoadDivBmpToGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int SizeX, int SizeY, int* HandleArray, int TextureFlag, int ReverseFlag, int XStride = 0, int YStride = 0);
+int LoadReverseDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag = 0, int XStride = 0, int YStride = 0);
+int LoadReverseDivGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag = 0, int XStride = 0, int YStride = 0);
 
 // 画像ファイルを読みこんで画面に描画する( 描画したあと、画像は削除される )
 int LoadGraphScreen(int x, int y, const char* GraphName, int TransFlag);
@@ -89,11 +104,43 @@ int DrawPolygonIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsig
 int DrawPolygon32bitIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned int* IndexArray, int PolygonNum, int GrHandle, int TransFlag);
 // プリミティブの種類( DX_PRIMTYPE_TRIANGLELIST、TRIANGLESTRIP、TRIANGLEFAN )を指定して描く。点と線の種類は、まだ使えない( -1 )
 int DrawPolygonBase(const VERTEX* VertexArray, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag, int UVScaling = FALSE);
+int DrawCircleGauge(int CenterX, int CenterY, double Percent, int GrHandle, double StartPercent = 0.0, double Scale = 1.0, int ReverseX = FALSE, int ReverseY = FALSE);
+int DrawCircleGaugeF(float CenterX, float CenterY, double Percent, int GrHandle, double StartPercent = 0.0, double Scale = 1.0, int ReverseX = FALSE, int ReverseY = FALSE);
 int DrawRectModiGraphF(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag);
 
 // 画像の指定矩形部分(SrcX, SrcY, Width, Height)だけを、(DestX, DestY) に等倍で描画する
 int DrawRectGraph(int DestX, int DestY, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
 int DrawRectGraphF(float DestX, float DestY, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+
+// 画像描画の続き：float 版、高速版( Fast )、矩形指定版( Rect )
+int DrawExtendGraphF(float x1f, float y1f, float x2f, float y2f, int GrHandle, int TransFlag);
+int DrawTurnGraphF(float xf, float yf, int GrHandle, int TransFlag);
+int DrawReverseGraphF(float xf, float yf, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraphF(float xf, float yf, double ExRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraph2F(float xf, float yf, float cxf, float cyf, double ExtRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraph3F(float xf, float yf, float cxf, float cyf, double ExtRateX, double ExtRateY, double Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraphFast(int x, int y, float ExRate, float Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraphFast2(int x, int y, int cx, int cy, float ExtRate, float Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraphFast3(int x, int y, int cx, int cy, float ExtRateX, float ExtRateY, float Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraphFastF(float xf, float yf, float ExRate, float Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraphFast2F(float xf, float yf, float cxf, float cyf, float ExtRate, float Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraphFast3F(float xf, float yf, float cxf, float cyf, float ExtRateX, float ExtRateY, float Angle, int GrHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectGraphF2(float DestX, float DestY, float SrcX, float SrcY, float SrcWidth, float SrcHeight, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectExtendGraph(int DestX1, int DestY1, int DestX2, int DestY2, int SrcX, int SrcY, int SrcWidth, int SrcHeight, int GraphHandle, int TransFlag);
+int DrawRectExtendGraphF(float DestX1, float DestY1, float DestX2, float DestY2, int SrcX, int SrcY, int SrcWidth, int SrcHeight, int GraphHandle, int TransFlag);
+int DrawRectExtendGraphF2(float DestX1, float DestY1, float DestX2, float DestY2, float SrcX, float SrcY, float SrcWidth, float SrcHeight, int GraphHandle, int TransFlag);
+int DrawRectRotaGraph(int x, int y, int SrcX, int SrcY, int Width, int Height, double ExtRate, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraph2(int x, int y, int SrcX, int SrcY, int Width, int Height, int cx, int cy, double ExtRate, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraph3(int x, int y, int SrcX, int SrcY, int Width, int Height, int cx, int cy, double ExtRateX, double ExtRateY, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraphF(float x, float y, int SrcX, int SrcY, int Width, int Height, double ExtRate, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraph2F(float x, float y, int SrcX, int SrcY, int Width, int Height, float cxf, float cyf, double ExtRate, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraph3F(float x, float y, int SrcX, int SrcY, int Width, int Height, float cxf, float cyf, double ExtRateX, double ExtRateY, double Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraphFast(int x, int y, int SrcX, int SrcY, int Width, int Height, float ExtRate, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraphFast2(int x, int y, int SrcX, int SrcY, int Width, int Height, int cx, int cy, float ExtRate, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraphFast3(int x, int y, int SrcX, int SrcY, int Width, int Height, int cx, int cy, float ExtRateX, float ExtRateY, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraphFastF(float x, float y, int SrcX, int SrcY, int Width, int Height, float ExtRate, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraphFast2F(float x, float y, int SrcX, int SrcY, int Width, int Height, float cxf, float cyf, float ExtRate, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRectRotaGraphFast3F(float x, float y, int SrcX, int SrcY, int Width, int Height, float cxf, float cyf, float ExtRateX, float ExtRateY, float Angle, int GraphHandle, int TransFlag, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
 
 // 読み込んだハンドルを解放する
 int DeleteGraph(int GrHandle);
@@ -117,6 +164,13 @@ int LoadDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize
 
 // 以降に読み込む画像の「透過色」を設定する( アルファチャンネルのない画像に効く。既定は黒 )
 int SetTransColor(int Red, int Green, int Blue);
+int GetTransColor(int* Red, int* Green, int* Blue);
+
+// グラフィックハンドルの画像のサイズを float で得る
+int GetGraphSizeF(int GrHandle, float* SizeXBuf, float* SizeYBuf);
+
+// グラフィックハンドルの数を得る
+int GetGraphNum(void);
 
 // 画像ファイル読み込み時に、乗算済みアルファ画像に変換するかどうかを設定する( TRUE:変換する  FALSE:変換しない( 既定 ) )
 int SetUsePremulAlphaConvertLoad(int UseFlag);
@@ -148,3 +202,16 @@ int DrawBlendGraph(int x, int y, int GrHandle, int TransFlag, int BlendGraph, in
 int DrawBlendGraphF(float x, float y, int GrHandle, int TransFlag, int BlendGraph, int BorderParam, int BorderRange);
 // ブレンド画像の起点座標( bx, by )を指定する版
 int DrawBlendGraphPos(int x, int y, int GrHandle, int TransFlag, int bx, int by, int BlendGraph, int BorderParam, int BorderRange);
+
+
+
+// 次に MakeScreen で作る画面の設定を得る
+int GetCreateDrawValidGraphMultiSample(int* Samples, int* Quality);
+int GetCreateGraphColorBitDepth(void);
+int GetDrawValidFloatTypeGraphCreateFlag(void);
+int GetCreateDrawValidGraphChannelNum(void);
+
+// グラフィックハンドルの画像を、指定の色( 0〜255 )で塗りつぶす
+int FillGraph(int GrHandle, int Red, int Green, int Blue, int Alpha = 255);
+int FillRectGraph(int GrHandle, int x, int y, int Width, int Height, int Red, int Green, int Blue, int Alpha = 255);
+

@@ -1,4 +1,5 @@
 #include "clock.h"
+#include "system_internal.h"
 #include <chrono>
 #include <ctime>
 #ifdef _WIN32
@@ -129,4 +130,25 @@ int GetBatteryLifePercent(void)
 #else
 	return -1;
 #endif
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// フレームレート
+// ------------------------------------------------------------------------------------------------
+
+// ScreenFlip が呼ばれた時間( マイクロ秒。[0] が前回、[1] が前々回 )
+static long long g_ScreenFlipTime[2] = { 0, 0 };
+
+void Clock_RecordScreenFlipTime(void)
+{
+	g_ScreenFlipTime[1] = g_ScreenFlipTime[0];
+	g_ScreenFlipTime[0] = GetNowHiPerformanceCount();
+}
+
+float GetFPS(void)
+{
+	const long long interval = g_ScreenFlipTime[0] - g_ScreenFlipTime[1];
+	if (interval <= 0) return 0.0f;
+	return (float)(1000000.0 / (double)interval);
 }

@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -30,9 +31,13 @@
 #include <windows.h>
 #include "../image/image_internal.h"
 #include "../graphic_internal.h"
+#include "../mask/mask_internal.h"
 #else
 // Windows 以外( 文法の確認用 )
 extern unsigned int g_GraphicFrameSerial;
+const unsigned char* GraphicMask_GetBuffer(int* Pitch, int* SizeX, int* SizeY);
+unsigned char* GraphicMask_BeginDirectWrite(int* Pitch, int* SizeX, int* SizeY);
+void GraphicMask_EndDirectWrite(int Left, int Top, int Right, int Bottom);
 #endif
 
 // ------------------------------------------------------------------------------------------------
@@ -912,4 +917,286 @@ int GetObtainsStringCharPosition_CharClip(int x, int y, int AddY, const char* St
 int GetObtainsStringCharPosition_WordClip(int x, int y, int AddY, const char* String, int StrLen, int* PosX, int* PosY, int FontHandle, int* LineCount)
 {
 	return DrawObtainsStringCore(ObtainsClipWord, x, y, AddY, String, (size_t)-1, StrLen, 0, 0, FontHandle, 0, 0, 0, 0, 0, false, PosX, PosY, LineCount);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 数値の描画( 本家の DrawNumber 系 )
+//   整数：本家の _ITOAW_S で文字列にする( 負数は '-' を付けて、絶対値を Radix 進数に。10 以上の桁は a から )
+//         Radix が 2 未満や 41 以上のとき、本家は止まる( 0 割り、または桁が文字にならない )ので、こちらは -1 を返す
+//   小数：書式 "%." + Length + "f" で文字列にする( 255 文字で切る )
+//   Plus：NoteString + "=" + 数値。NoteString が 1792 文字( UTF-16 )を超えると -1( 本家の 2048 - 256 )。NULL も -1( 本家は止まる )
+//   描画は、本家と同じく、縦書きなし( DrawStringToHandle )
+// ------------------------------------------------------------------------------------------------
+static bool IntToString(int Value, int Radix, std::string* Out)
+{
+	if (Radix < 2 || Radix > 40) return false;
+	unsigned long long magnitude = Value < 0 ? (unsigned long long)(-(long long)Value) : (unsigned long long)Value;
+	std::string digits;
+	if (magnitude == 0) digits = "0";
+	while (magnitude != 0)
+	{
+		const int digit = (int)(magnitude % (unsigned long long)Radix);
+		digits.insert(digits.begin(), (char)(digit <= 9 ? '0' + digit : 'a' + digit - 10));
+		magnitude /= (unsigned long long)Radix;
+	}
+	*Out = Value < 0 ? "-" + digits : digits;
+	return true;
+}
+
+static void DoubleToString(double Num, int Length, std::string* Out)
+{
+	std::string length;
+	IntToString(Length, 10, &length);
+	const std::string format = "%." + length + "f";
+	char buffer[256];
+	std::snprintf(buffer, sizeof(buffer), format.c_str(), Num);
+	buffer[sizeof(buffer) - 1] = '\0';
+	*Out = buffer;
+}
+
+// UTF-8 の文字列の、UTF-16 での長さ( 本家の wchar_t の数 )
+static int CountUtf16Units(const char* String)
+{
+	int count = 0;
+	for (const unsigned char* p = (const unsigned char*)String; *p != 0; p++)
+	{
+		if ((*p & 0xC0) == 0x80) continue;   // 続きのバイト
+		count += *p >= 0xF0 ? 2 : 1;
+	}
+	return count;
+}
+
+static int DrawNumberStringToHandle(int X, int Y, const char* NoteString, const std::string& Number, unsigned int Color, int FontHandle, unsigned int EdgeColor)
+{
+	std::string text;
+	if (NoteString != nullptr)
+	{
+		if (CountUtf16Units(NoteString) > 2048 - 256) return -1;
+		text = std::string(NoteString) + "=";
+	}
+	text += Number;
+	return DrawStringToHandleCore(X, Y, text.c_str(), (size_t)-1, Color, FontHandle, EdgeColor, false);
+}
+
+int DrawNumberToIToHandle(int x, int y, int Num, int RisesNum, unsigned int Color, int FontHandle, unsigned int EdgeColor)
+{
+	std::string number;
+	if (!IntToString(Num, RisesNum, &number)) return -1;
+	return DrawNumberStringToHandle(x, y, nullptr, number, Color, FontHandle, EdgeColor);
+}
+
+int DrawNumberToFToHandle(int x, int y, double Num, int Length, unsigned int Color, int FontHandle, unsigned int EdgeColor)
+{
+	std::string number;
+	DoubleToString(Num, Length, &number);
+	return DrawNumberStringToHandle(x, y, nullptr, number, Color, FontHandle, EdgeColor);
+}
+
+int DrawNumberPlusToIToHandle(int x, int y, const char* NoteString, int Num, int RisesNum, unsigned int Color, int FontHandle, unsigned int EdgeColor)
+{
+	if (NoteString == nullptr) return -1;
+	std::string number;
+	if (!IntToString(Num, RisesNum, &number)) return -1;
+	return DrawNumberStringToHandle(x, y, NoteString, number, Color, FontHandle, EdgeColor);
+}
+
+int DrawNumberPlusToFToHandle(int x, int y, const char* NoteString, double Num, int Length, unsigned int Color, int FontHandle, unsigned int EdgeColor)
+{
+	if (NoteString == nullptr) return -1;
+	std::string number;
+	DoubleToString(Num, Length, &number);
+	return DrawNumberStringToHandle(x, y, NoteString, number, Color, FontHandle, EdgeColor);
+}
+
+int DrawNumberToI(int x, int y, int Num, int RisesNum, unsigned int Color, unsigned int EdgeColor)
+{
+	return DrawNumberToIToHandle(x, y, Num, RisesNum, Color, DX_DEFAULT_FONT_HANDLE, EdgeColor);
+}
+
+int DrawNumberToF(int x, int y, double Num, int Length, unsigned int Color, unsigned int EdgeColor)
+{
+	return DrawNumberToFToHandle(x, y, Num, Length, Color, DX_DEFAULT_FONT_HANDLE, EdgeColor);
+}
+
+int DrawNumberPlusToI(int x, int y, const char* NoteString, int Num, int RisesNum, unsigned int Color, unsigned int EdgeColor)
+{
+	return DrawNumberPlusToIToHandle(x, y, NoteString, Num, RisesNum, Color, DX_DEFAULT_FONT_HANDLE, EdgeColor);
+}
+
+int DrawNumberPlusToF(int x, int y, const char* NoteString, double Num, int Length, unsigned int Color, unsigned int EdgeColor)
+{
+	return DrawNumberPlusToFToHandle(x, y, NoteString, Num, Length, Color, DX_DEFAULT_FONT_HANDLE, EdgeColor);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 文字列をマスク画面へ描く( 本家の DrawStringMaskToHandle_WCHAR_T。FontCacheStringDrawToHandle_WCHAR_T の、8 ビットの枝 )
+//   マスク画面が無ければ -1。フォントが無効、または、文字のキャッシュをテクスチャにしているフォント( SetFontCacheToTextureFlag の既定 )も -1
+//   文字列が空なら 0。描画先は、マスク画面のバッファ( 1 画素 1 バイト )。値は、Flag が 0 なら 0、それ以外なら 0xff( 縁も同じ )
+//   書く範囲は、描画可能領域( SetDrawArea )で切る。本家はバッファの外へも書くが、こちらはバッファの内側に収める
+//   書く文字：縁なし( DX_FONTTYPE_NORMAL )は、文字の画素。縁つき( DX_FONTTYPE_EDGE )は、本体か縁の画素。アンチエイリアスのフォントは、何も書かない( 本家と同じ )
+//   位置、送り幅、字間、カーニング、改行、代替フォントは、通常の描画と同じ。文字が見つからなければ、そこで -1
+//   戻り値は、最後の行の幅( 本家の TotalWidth )
+//   本家との差分：N 付きの長さは、本家( UNICODE 版 )は無視して、文字列の終わりまで描くが、こちらは長さで切る / 絵が無い文字を飛ばす前に、位置の準備をする点は同じ
+// ------------------------------------------------------------------------------------------------
+static int DrawStringMaskCore(int X, int Y, int Flag, int FontHandle, const char* String, size_t Length)
+{
+	if (GraphicMask_GetBuffer(nullptr, nullptr, nullptr) == nullptr) return -1;
+	FontHandleData* font = GraphicText_Find(FontHandle);
+	if (font == nullptr) return -1;
+	if (font->TextureCacheFlag != 0) return -1;
+	if (String == nullptr || String[0] == '\0' || Length == 0) return 0;
+
+	int pitch = 0, sizeX = 0, sizeY = 0;
+	unsigned char* buffer = GraphicMask_BeginDirectWrite(&pitch, &sizeX, &sizeY);
+	if (buffer == nullptr) return -1;
+	const unsigned char value = (unsigned char)(Flag == 0 ? 0 : 0xff);
+
+	// 書ける範囲( 描画可能領域と、バッファの共通部分 )
+	RECT clip;
+	GetDrawAreaOrFull(&clip);
+	clip.left = (std::max)((int)clip.left, 0);
+	clip.top = (std::max)((int)clip.top, 0);
+	clip.right = (std::min)((int)clip.right, sizeX);
+	clip.bottom = (std::min)((int)clip.bottom, sizeY);
+
+	const int charCodeFormat = GetFontDataCharCodeFormat(font);
+	const size_t realLength = StrLenCharCode(charCodeFormat, String);
+	if (Length > realLength) Length = realLength;
+	std::vector<unsigned int> codes;
+	codes.reserve(Length);
+	DecodeCharCode(charCodeFormat, String, (int)Length, &codes);
+	const int count = (int)codes.size();
+
+	// 文字を、元のフォントのキャッシュに入れる
+	for (int i = 0; i < count; i++)
+	{
+		if (codes[(size_t)i] == '\n') continue;
+		FontGlyph cached;
+		if (TextGlyph_Get(font, codes[(size_t)i], &cached)) TextGlyph_MarkUsed(font->GlyphCache, cached);
+	}
+
+	const int lineAdd = font->LineSpaceValid ? font->LineSpace : font->FontHeight - font->FontAddHeight;
+	int x = X, y = Y;
+	int totalWidth = 0, totalHeight = 0, result = 0;
+	RECT written = { 0x7fffffff, 0x7fffffff, -1, -1 };
+	for (int i = 0; i < count; i++)
+	{
+		const unsigned int code = codes[(size_t)i];
+		if (code == '\n' && g_IgnoreLFFlag) continue;
+
+		FontHandleData* use = font;
+		FontGlyph glyph;
+		if (code != '\n')
+		{
+			int offsetX = 0, offsetY = 0;
+			if (!TextGlyph_Resolve(font, code, false, &use, &offsetX, &offsetY, &glyph))
+			{
+				result = -1;
+				break;
+			}
+			TextGlyph_MarkUsed(use->GlyphCache, glyph);
+
+			if (code != ' ' && code != 0x3000 && (glyph.SizeX != 0 || glyph.SizeY != 0) &&
+				(use->FontType == DX_FONTTYPE_NORMAL || use->FontType == DX_FONTTYPE_EDGE))
+			{
+				double shiftX = 0.0, shiftY = 0.0;
+				TextGlyph_CharShift(font, use, offsetX, offsetY, false, true, 1.0, 1.0, &shiftX, &shiftY);
+				const int baseX = x + (int)shiftX + glyph.DrawX;
+				const int baseY = y + (int)shiftY + glyph.DrawY;
+				RECT dest = { baseX, baseY, baseX + glyph.SizeX, baseY + glyph.SizeY };
+				RectClippingInline(&dest, &clip);
+				if (dest.right > dest.left && dest.bottom > dest.top)
+				{
+					// 文字のキャッシュの画素( RGBA。αが、文字の濃さ )。縁つきは、右半分が縁
+					const FontGlyphCache* cache = use->GlyphCache;
+					const int srcLeft = glyph.GraphIndexX * use->MaxWidth + 1 + (dest.left - baseX);
+					const int srcTop = glyph.GraphIndexY * use->MaxWidth + 1 + (dest.top - baseY);
+					const bool edge = use->FontType == DX_FONTTYPE_EDGE;
+					for (int py = dest.top; py < dest.bottom; py++)
+					{
+						const unsigned char* srcRow = &cache->Pixels[((size_t)(srcTop + py - dest.top) * (size_t)cache->CacheWidth + (size_t)srcLeft) * 4];
+						unsigned char* destRow = buffer + (size_t)py * (size_t)pitch;
+						for (int px = dest.left; px < dest.right; px++)
+						{
+							const unsigned char* pixel = srcRow + (size_t)(px - dest.left) * 4;
+							const bool on = pixel[3] != 0 || (edge && pixel[(size_t)cache->CacheHalf * 4 + 3] != 0);
+							if (on) destRow[px] = value;
+						}
+					}
+					written.left = (std::min)((int)written.left, (int)dest.left);
+					written.top = (std::min)((int)written.top, (int)dest.top);
+					written.right = (std::max)((int)written.right, (int)dest.right);
+					written.bottom = (std::max)((int)written.bottom, (int)dest.bottom);
+				}
+			}
+		}
+
+		// 送り幅、改行
+		if (code == '\n')
+		{
+			y += lineAdd;
+			totalHeight += lineAdd;
+			x = X;
+			totalWidth = 0;
+		}
+		else
+		{
+			totalWidth += glyph.AddX + use->Space;
+			if (totalHeight < glyph.DrawY + glyph.SizeY) totalHeight = glyph.DrawY + glyph.SizeY;
+			x += glyph.AddX + use->Space;
+		}
+
+		// カーニング
+		if (use->KerningPairNum > 0 && i < count - 1)
+		{
+			const int kern = FindKerning(use, code, codes[(size_t)i + 1]);
+			totalWidth += kern;
+			x += kern;
+		}
+	}
+	(void)totalHeight;
+
+	if (written.right > written.left && written.bottom > written.top)
+		GraphicMask_EndDirectWrite((int)written.left, (int)written.top, (int)written.right, (int)written.bottom);
+	return result < 0 ? result : totalWidth;
+}
+
+int DrawStringMask(int x, int y, int Flag, const char* String)
+{
+	return DrawStringMaskCore(x, y, Flag, DX_DEFAULT_FONT_HANDLE, String, (size_t)-1);
+}
+
+int DrawNStringMask(int x, int y, int Flag, const char* String, size_t StringLength)
+{
+	return DrawStringMaskCore(x, y, Flag, DX_DEFAULT_FONT_HANDLE, String, StringLength);
+}
+
+int DrawStringMaskToHandle(int x, int y, int Flag, int FontHandle, const char* String)
+{
+	return DrawStringMaskCore(x, y, Flag, FontHandle, String, (size_t)-1);
+}
+
+int DrawNStringMaskToHandle(int x, int y, int Flag, int FontHandle, const char* String, size_t StringLength)
+{
+	return DrawStringMaskCore(x, y, Flag, FontHandle, String, StringLength);
+}
+
+int DrawFormatStringMask(int x, int y, int Flag, const char* FormatString, ...)
+{
+	char buffer[2048];
+	va_list vaList;
+	va_start(vaList, FormatString);
+	FormatToBuffer(buffer, sizeof(buffer), FormatString, vaList);
+	va_end(vaList);
+	return DrawStringMaskCore(x, y, Flag, DX_DEFAULT_FONT_HANDLE, buffer, (size_t)-1);
+}
+
+int DrawFormatStringMaskToHandle(int x, int y, int Flag, int FontHandle, const char* FormatString, ...)
+{
+	char buffer[2048];
+	va_list vaList;
+	va_start(vaList, FormatString);
+	FormatToBuffer(buffer, sizeof(buffer), FormatString, vaList);
+	va_end(vaList);
+	return DrawStringMaskCore(x, y, Flag, FontHandle, buffer, (size_t)-1);
 }

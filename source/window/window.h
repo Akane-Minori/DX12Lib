@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "input/input.h"
 #include "../system/types.h"     // RECT
@@ -20,6 +20,16 @@
 int SetMainWindowText(const char* WindowText);
 // 使用するアイコンのリソース ID をセットする( 0 は標準のアイコン。DX12Lib_Init の前でも有効 )
 int SetWindowIconID(int ID);
+
+// ウインドウモードを変更する( TRUE:ウインドウ  FALSE:フルスクリーン( 既定 ) )
+// 初期化後に切り替えると、SetChangeScreenModeGraphicsSystemResetFlag が TRUE( 既定 )なら、画像、フォント、マスクのハンドルをすべて削除する( 本家と同じ )
+int ChangeWindowMode(int Flag);
+// ウインドウの端をつかんで大きさを変えられるようにするか( 既定 FALSE )。FitScreen が TRUE なら、画面をウインドウに合わせて拡大する
+int SetWindowSizeChangeEnableFlag(int Flag, int FitScreen = 1);
+// 描画画面に対するウインドウの大きさの比率( ExRateY が 0 以下なら ExRateX を使う。比率が 0 以下なら 1.0 )
+int SetWindowSizeExtendRate(double ExRateX, double ExRateY = -1.0);
+// 非アクティブでも処理を続けるか( 既定 FALSE。FALSE の間は、ProcessMessage の中で待つ )
+int SetAlwaysRunFlag(int Flag);
 
 // ディスプレイモードの情報
 typedef struct tagDISPLAYMODEDATA
@@ -44,7 +54,7 @@ int GetDisplayMaxResolution(int* SizeX, int* SizeY, int DisplayIndex = 0);
 
 // フルスクリーンモード時の解像度モードを設定する( 今は、値を保存するだけ )
 int SetFullScreenResolutionMode(int ResolutionMode);
-// フルスクリーンモード時の画面拡大モードを設定する( 今は、値を保存するだけ )
+// フルスクリーンモード時の画面拡大モードを設定する( フルスクリーンの拡大に使う )
 int SetFullScreenScalingMode(int ScalingMode, int FitScaling = 0);
 // 画面のフルスクリーンアンチエイリアスモードを設定する( DX12Lib_Init の前でのみ有効。今は、値を保存するだけ )
 int SetFullSceneAntiAliasingMode(int Samples, int Quality);
@@ -55,7 +65,7 @@ int GetFullScreenResolutionMode(int* ResolutionMode, int* UseResolutionMode);
 int GetUseFullScreenResolutionMode(void);
 // フルスクリーンモードで使っているディスプレイモードを取得する( ウインドウモードでは全て -1。今は常にウインドウモード )
 DISPLAYMODEDATA GetFullScreenUseDisplayMode(void);
-// 画面モード変更時にグラフィックスシステムの設定やハンドルをリセットするかを設定する( TRUE:する  FALSE:しない。今は、値を保存するだけ )
+// 画面モード変更時にグラフィックスシステムの設定やハンドルをリセットするかを設定する( TRUE:する  FALSE:しない。ChangeWindowMode で、ハンドルを削除するかに使う )
 int SetChangeScreenModeGraphicsSystemResetFlag(int Flag);
 // 通常使用しない( 本家も何もしない )
 int SetWindowDrawRect(const RECT* DrawRect);
@@ -73,3 +83,4 @@ int GetClipboardText(char* DestBuffer, int DestBufferBytes = -1);
 int SetClipboardText(const char* Text);
 // 長さ指定版（TextLength は、文字コードの単位の数）
 int SetClipboardTextWithStrLen(const char* Text, size_t TextLength);
+

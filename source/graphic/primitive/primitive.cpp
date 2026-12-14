@@ -58,10 +58,27 @@ void GraphicPrimitive_PushLines(const ColorVertex2D* vertices, size_t vertexCoun
 // ------------------------------------------------------------------------------------------------
 int DrawLine(int x1, int y1, int x2, int y2, unsigned int Color, int Thickness)
 {
+	// 本家は、始点と終点が同じなら何も描かない
+	if (x1 == x2 && y1 == y2) return 0;
+
+	// 本家は、画素の中心( +0.5 )を通す。縦線と横線は、終点の画素を描かないよう 0.1 だけ補正する
+	float fx1 = (float)x1 + 0.5f, fy1 = (float)y1 + 0.5f;
+	float fx2 = (float)x2 + 0.5f, fy2 = (float)y2 + 0.5f;
+	if (x1 == x2)
+	{
+		const float d = (y1 < y2) ? -0.1f : 0.1f;
+		fy1 += d; fy2 += d;
+	}
+	if (y1 == y2)
+	{
+		const float d = (x1 < x2) ? -0.1f : 0.1f;
+		fx1 += d; fx2 += d;
+	}
+
 	float c[4]; ColorToFloat4(Color, c);
 	float nx1, ny1, nx2, ny2;
-	Graphic_ScreenToNDC((float)x1, (float)y1, nx1, ny1);
-	Graphic_ScreenToNDC((float)x2, (float)y2, nx2, ny2);
+	Graphic_ScreenToNDC(fx1, fy1, nx1, ny1);
+	Graphic_ScreenToNDC(fx2, fy2, nx2, ny2);
 
 	const int blend = DrawSetting_GetRenderBlend(false);
 	ColorVertex2D verts[2] = {
@@ -98,10 +115,8 @@ int DrawBox(int x1, int y1, int x2, int y2, unsigned int Color, int FillFlag, in
 	}
 	else
 	{
-		DrawLine(x1, y1, x2, y1, Color, LineThickness);
-		DrawLine(x2, y1, x2, y2, Color, LineThickness);
-		DrawLine(x2, y2, x1, y2, Color, LineThickness);
-		DrawLine(x1, y2, x1, y1, Color, LineThickness);
+		// 本家は、枠を DrawLineBox に任せる
+		return DrawLineBox(x1, y1, x2, y2, Color, LineThickness);
 	}
 	return 0;
 }
@@ -894,3 +909,4 @@ unsigned int GetPixel(int x, int y)
 	if (!Screen_ReadPixel(x, y, rgba)) return 0xffffffff;
 	return 0xff000000u | ((unsigned int)rgba[0] << 16) | ((unsigned int)rgba[1] << 8) | (unsigned int)rgba[2];
 }
+
