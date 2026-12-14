@@ -3,7 +3,7 @@
 //   起動して 3 フレーム目に、確認を実行して、結果をコンソールに出す。W キーで、もう一度実行する。ESC で終了。
 //   行末の「(expected ...)」と合わない行には「<-- NG」が付く。タイトルは、長さと、内容が合うか( 1:合う )で確かめる。
 // ================================================================================================
-#include "dx12lib.h"
+#include "DxLib.h"
 #include "system/system_internal.h"     // g_MainWindowHandle
 #include "window/input/input_internal.h"  // 偽のパッドに差し替える
 // window_internal.h は GLFW のヘッダを読むので、テスト用の読み取り関数だけここで宣言する( window.cpp が定義 )

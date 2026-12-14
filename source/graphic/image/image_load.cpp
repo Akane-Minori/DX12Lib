@@ -1,4 +1,6 @@
-﻿#include <cmath>
+#include <cmath>
+#include <cstring>
+#include <windows.h>
 #include <string>
 #include <vector>
 #include "image.h"
@@ -618,7 +620,7 @@ int DerivationGraph(int SrcX, int SrcY, int Width, int Height, int SrcGraphHandl
 // 画像ファイルを読みこんで、分割したグラフィックハンドルを作成する
 // ------------------------------------------------------------------------------------------------
 // Reverse なら、画像全体を左右反転してから、横は右の列から順に分割する( 本家と同じ。各コマが鏡像になり、番号の順は変わらない )
-static int LoadDivGraphCore(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int XStride, int YStride, bool Reverse)
+static int LoadDivGraphCore(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int XStride, int YStride, bool Reverse, const void* FileImage = nullptr, int FileImageSize = 0)
 {
 	if (HandleArray == nullptr || AllNum <= 0) return -1;
 	if (XNum <= 0 || YNum <= 0 || XSize <= 0 || YSize <= 0) return -1;
@@ -627,7 +629,7 @@ static int LoadDivGraphCore(const char* FileName, int AllNum, int XNum, int YNum
 	if (YStride == 0) YStride = YSize;
 
 	// 元の画像を読み込む
-	const int baseHandle = LoadGraphCore(FileName, Reverse);
+	const int baseHandle = LoadGraphCore(FileName, Reverse, FileImage, FileImageSize);
 	if (baseHandle < 0) return -1;
 
 	int baseWidth = 0, baseHeight = 0;
@@ -1000,4 +1002,78 @@ void GraphicImage_PauseGraphUpdate()
 	// 本家：非アクティブになったとき( WM_ACTIVATE )は必ず出す。非アクティブの間の WM_PAINT は、SetAlwaysRunFlag が FALSE で、最小化されていないときだけ出す
 	if (deactivated || (!active && paint && !Window_GetAlwaysRunFlag() && !Window_IsMinimized()))
 		GraphicImage_DrawPauseGraph();
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// リソースからの読み込み( 本家の LoadGraphToResource 系。リソースは、実行ファイルのものを使う )
+// ------------------------------------------------------------------------------------------------
+
+// リソースのデータを取り出す( 名前と種類は、MAKEINTRESOURCE の整数でもよい )。見つからなければ nullptr
+static const unsigned char* GetResourceData(const char* ResourceName, const char* ResourceType, int* Size)
+{
+	const HMODULE module = GetModuleHandleA(nullptr);
+	const HRSRC resource = FindResourceA(module, ResourceName, ResourceType);
+	if (resource == nullptr) return nullptr;
+	const HGLOBAL global = LoadResource(module, resource);
+	if (global == nullptr) return nullptr;
+	*Size = (int)SizeofResource(module, resource);
+	return (const unsigned char*)LockResource(global);
+}
+
+// ビットマップリソース( BITMAPFILEHEADER の無い DIB )に、ファイルヘッダを付けて、ＢＭＰファイルのデータにする
+static bool MakeBmpFileFromResource(int ResourceID, std::vector<unsigned char>* File)
+{
+	int size = 0;
+	const unsigned char* dib = GetResourceData(MAKEINTRESOURCEA(ResourceID), RT_BITMAP, &size);
+	if (dib == nullptr || size < (int)sizeof(BITMAPINFOHEADER)) return false;
+
+	BITMAPINFOHEADER header;
+	std::memcpy(&header, dib, sizeof(header));
+	// 画素データまでの大きさ：ヘッダ、( ビットフィールドのマスク )、パレット
+	unsigned int paletteNum = header.biClrUsed;
+	if (paletteNum == 0 && header.biBitCount <= 8) paletteNum = 1u << header.biBitCount;
+	unsigned int offset = 14 + header.biSize + paletteNum * 4;
+	if (header.biCompression == BI_BITFIELDS && header.biSize == sizeof(BITMAPINFOHEADER)) offset += 12;
+
+	File->assign(14 + (size_t)size, 0);
+	(*File)[0] = 'B';
+	(*File)[1] = 'M';
+	const unsigned int fileSize = 14 + (unsigned int)size;
+	std::memcpy(&(*File)[2], &fileSize, 4);
+	std::memcpy(&(*File)[10], &offset, 4);
+	std::memcpy(File->data() + 14, dib, (size_t)size);
+	return true;
+}
+
+int LoadGraphToResource(int ResourceID)
+{
+	std::vector<unsigned char> file;
+	if (!MakeBmpFileFromResource(ResourceID, &file)) return -1;
+	return LoadGraphCore(nullptr, false, file.data(), (int)file.size());
+}
+
+int LoadGraphToResource(const char* ResourceName, const char* ResourceType)
+{
+	int size = 0;
+	const unsigned char* data = GetResourceData(ResourceName, ResourceType, &size);
+	if (data == nullptr) return -1;
+	return LoadGraphCore(nullptr, false, data, size);
+}
+
+int LoadDivGraphToResource(int ResourceID, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray)
+{
+	std::vector<unsigned char> file;
+	if (!MakeBmpFileFromResource(ResourceID, &file)) return -1;
+	// 本家と同じ：分割の結果は見ず、リソースがあれば 0 を返す
+	LoadDivGraphCore(nullptr, AllNum, XNum, YNum, XSize, YSize, HandleArray, 0, 0, false, file.data(), (int)file.size());
+	return 0;
+}
+
+int LoadDivGraphToResource(const char* ResourceName, const char* ResourceType, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray)
+{
+	int size = 0;
+	const unsigned char* data = GetResourceData(ResourceName, ResourceType, &size);
+	if (data == nullptr) return -1;
+	return LoadDivGraphCore(nullptr, AllNum, XNum, YNum, XSize, YSize, HandleArray, 0, 0, false, data, size);
 }

@@ -3735,7 +3735,7 @@ static int RunUnitTests()
 // ---- 単体テスト（ここまで）----------------------------------------------------------------------
 
 // ---- 2. 目視確認 ---------------------------------------------------------------------------------
-#include "dx12lib.h"
+#include "DxLib.h"
 #include "graphic/draw_setting/draw_setting_internal.h"
 #include <string>
 #include <cstdio>

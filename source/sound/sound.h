@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "../system/types.h"
 #include <stddef.h>
@@ -95,6 +95,8 @@ int LoadSoundMem(const char* FileName, int BufferNum = 3, int UnionHandle = -1);
 
 // サウンドファイルからサウンドハンドルを作成する（LoadSoundMem の本体。LoadSoundMem は別名）
 int LoadSoundMemBase(const char* FileName, int BufferNum, int UnionHandle = -1);
+// 実行ファイルのリソースから音声ファイルを読み込んで、サウンドハンドルを作成する( 見つからなければ -1 )
+int LoadSoundMemByResource(const char* ResourceName, const char* ResourceType, int BufferNum = 3);
 
 // ストリーム再生（ファイルを順に読んで再生する。本家の DX_SOUNDTYPE_STREAMSTYLE）
 //   本家の先読み（ProcessStreamSoundMem）は miniaudio が行うので、ProcessStreamSoundMem(All) は何もしない
@@ -307,4 +309,5 @@ int StopBeep(void);                 // ビープ音を止める
 //   DxLib_Init より前、または DxLib_End のあとは nullptr を返す。DxLib_End のあとは、返したポインタを使ってはいけない
 // ------------------------------------------------------------------------------------------------
 void* GetMASoundEngine(void);
+
 

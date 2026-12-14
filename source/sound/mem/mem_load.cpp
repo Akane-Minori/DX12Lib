@@ -1,10 +1,12 @@
-﻿#include "../sound.h"
+#include "../sound.h"
 #include "../sound_internal.h"
 #include "../../system/system.h"
 #include "../../system/handle/handle_internal.h"
 #include "../../system/handle/async_loader_internal.h"
 #include "../../window/window.h"
 #include <string>
+#include <cstdio>
+#include <windows.h>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -115,6 +117,25 @@ int LoadSoundMemBase(const char* FileName, int BufferNum, int UnionHandle)
 int LoadSoundMem(const char* FileName, int BufferNum, int UnionHandle)
 {
     return LoadSoundMemBase(FileName, BufferNum, UnionHandle);
+}
+
+// リソースから読み込む。本家は、ResourceName と ResourceType から探したデータを元に、サウンドハンドルを作る
+int LoadSoundMemByResource(const char* ResourceName, const char* ResourceType, int BufferNum)
+{
+    const HMODULE module = GetModuleHandleA(nullptr);
+    const HRSRC resource = FindResourceA(module, ResourceName, ResourceType);
+    if (resource == nullptr) return -1;
+    const HGLOBAL global = LoadResource(module, resource);
+    if (global == nullptr) return -1;
+    const void* data = LockResource(global);
+    const size_t size = (size_t)SizeofResource(module, resource);
+    if (data == nullptr || size == 0) return -1;
+
+    // 名前が整数( MAKEINTRESOURCE )の場合もあるので、登録名にはポインタ値を使う
+    char key[64];
+    snprintf(key, sizeof(key), "res://%p", data);
+    if (!Sound_RegisterEncodedData(key, data, size)) return -1;
+    return LoadSoundMemBase(key, BufferNum, -1);
 }
 
 // 同時再生数指定型（本家は、LoadSoundMemBase( 名前, BufferNum, -1 ) を呼ぶだけ）
@@ -284,3 +305,4 @@ int LoadSoundMem2(const char* FileName1, const char* FileName2)
     }
     return soundHandle;
 }
+

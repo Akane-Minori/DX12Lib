@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "input/input.h"
 #include "../system/types.h"     // RECT
@@ -30,6 +30,10 @@ int SetWindowSizeChangeEnableFlag(int Flag, int FitScreen = 1);
 int SetWindowSizeExtendRate(double ExRateX, double ExRateY = -1.0);
 // 非アクティブでも処理を続けるか( 既定 FALSE。FALSE の間は、ProcessMessage の中で待つ )
 int SetAlwaysRunFlag(int Flag);
+// メインウィンドウのハンドルを取得する( まだ無ければ NULL )
+struct HWND__;
+typedef struct HWND__* HWND;
+HWND GetMainWindowHandle(void);
 
 // ディスプレイモードの情報
 typedef struct tagDISPLAYMODEDATA
@@ -83,4 +87,5 @@ int GetClipboardText(char* DestBuffer, int DestBufferBytes = -1);
 int SetClipboardText(const char* Text);
 // 長さ指定版（TextLength は、文字コードの単位の数）
 int SetClipboardTextWithStrLen(const char* Text, size_t TextLength);
+
 

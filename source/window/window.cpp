@@ -1,4 +1,4 @@
-﻿#include "window.h"
+#include "window.h"
 #include "../system/system_internal.h"
 #include "../system/charcode/charcode.h"
 #include "window_internal.h"
@@ -328,6 +328,11 @@ int Window_TakePaintRequest(void)
     const int Result = g_PaintRequested;
     g_PaintRequested = FALSE;
     return Result;
+}
+
+HWND GetMainWindowHandle(void)
+{
+    return g_MainWindowHandle;
 }
 
 int Window_GetAlwaysRunFlag(void)
@@ -800,5 +805,6 @@ int SetClipboardTextWithStrLen(const char* Text, size_t TextLength)
     if (Text == nullptr || TextLength > static_cast<size_t>(INT_MAX)) return -1;
     return StoreClipboardText(Text, static_cast<int>(TextLength));
 }
+
 
 

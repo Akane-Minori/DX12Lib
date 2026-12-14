@@ -4,7 +4,7 @@
 // 期待値は、本家の D3D11 のブレンド表( g_DefaultBlendDescArray )と、描画準備のブレンドモードの決め方から出した。
 // 行頭は「blend:」。行末の「(expected ...)」と合わない行には「<-- NG」が付く。
 // ================================================================================================
-#include "dx12lib.h"
+#include "DxLib.h"
 #include "graphic/draw_setting/draw_setting_internal.h"
 #include "graphic/graphic_internal.h"
 #include "graphic/screen/screen_internal.h"

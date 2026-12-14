@@ -1,4 +1,4 @@
-﻿#include "sound.h"
+#include "sound.h"
 
 // miniaudio の実装は、このファイルだけに持たせる
 // sound_internal.h が miniaudio.h を読むので、それより前に定義しておく
@@ -25,6 +25,13 @@ ma_engine g_SoundEngine;
 // 既定のままだと、音がエンジンのサンプルレート（48000 など）に変換されて読み込まれる。
 // 本家は元ファイルのレートのまま持つので、レートを変えない設定（decodedSampleRate = 0）にする
 static ma_resource_manager g_SoundResourceManager;
+
+// メモリ上の音声ファイルのデータを、名前を付けてリソースマネージャーに登録する( 同じ名前の２回目以降は何もせず成功 )。data は、プログラム終了まで有効であること
+bool Sound_RegisterEncodedData(const char* Name, const void* Data, size_t Size)
+{
+    const ma_result result = ma_resource_manager_register_encoded_data(&g_SoundResourceManager, Name, Data, Size);
+    return result == MA_SUCCESS || result == MA_ALREADY_EXISTS;
+}
 int g_EngineInitialized = 0;
 
 
@@ -112,3 +119,4 @@ void* GetMASoundEngine(void)
     if (g_EngineInitialized == 0) return nullptr;
     return &g_SoundEngine;
 }
+

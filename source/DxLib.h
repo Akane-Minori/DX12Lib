@@ -35,3 +35,5 @@
 
 #include "sound/sound.h"
 
+// DxLib:: 名前空間（本家と同じ。中身は dxlib_namespace.h）
+#include "dxlib_namespace.h"

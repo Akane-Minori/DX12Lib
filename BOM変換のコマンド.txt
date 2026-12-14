@@ -1,0 +1,6 @@
+Get-ChildItem -Recurse -Include *.cpp,*.h | ForEach-Object {
+  $b = [IO.File]::ReadAllBytes($_.FullName)
+  if (-not ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)) {
+    [IO.File]::WriteAllBytes($_.FullName, [byte[]](0xEF,0xBB,0xBF) + $b)
+  }
+}

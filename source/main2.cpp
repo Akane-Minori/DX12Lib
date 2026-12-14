@@ -2,7 +2,7 @@
 // DX12Lib の確認用プログラム( 文字描画 )。main.cpp から、文字の確認だけを分けたもの。
 //   起動すると、すぐに文字の確認を実行して、結果をコンソールに出す。W キーで、もう一度実行する。ESC で終了。
 // ================================================================================================
-#include "dx12lib.h"
+#include "DxLib.h"
 #include "graphic/draw_setting/draw_setting_internal.h"
 #include "graphic/text/text_internal.h"
 #include "system/handle/handle.h"

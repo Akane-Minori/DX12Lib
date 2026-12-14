@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "miniaudio.h"
 #include "sound.h"
@@ -110,6 +110,7 @@ long long Sound_SampleToMilliSec(int SamplesPerSec, long long Sample);
 void Stream_Destroy(SoundStream* s);
 
 // ---- mem/mem_load.cpp が、music/music.cpp にも提供する ----
+bool Sound_RegisterEncodedData(const char* Name, const void* Data, size_t Size);
 int LoadSoundMemBase_UseGParam(const char* FileName, int BufferNum, int UnionHandle, int ASyncLoadFlag, int ASyncThread);
 
 // ------------------------------------------------------------------------------------------------
@@ -228,3 +229,4 @@ int Mci_GetMemPosition(MusicHandleData* Data);
 int Mci_SetVolume(int Volume);
 int Mci_GetPosition();
 #endif
+

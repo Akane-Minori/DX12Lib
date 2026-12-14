@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <cstddef>
 #include "../../system/types.h"
@@ -12,6 +12,13 @@
 #endif
 
 int LoadGraph(const char* FileName);
+// 実行ファイルのリソースから画像を読み込む( ResourceID：ビットマップリソース( RT_BITMAP )の番号。
+// ResourceName、ResourceType：画像ファイルのデータを入れたリソースの名前と種類( MAKEINTRESOURCE の整数も使える )。読めなければ -1 )
+int LoadGraphToResource(int ResourceID);
+int LoadGraphToResource(const char* ResourceName, const char* ResourceType);
+// 実行ファイルのリソースから画像を読み込んで、分割する( 整数版は、リソースがあれば、分割の結果によらず 0 を返す。本家と同じ )
+int LoadDivGraphToResource(int ResourceID, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray);
+int LoadDivGraphToResource(const char* ResourceName, const char* ResourceType, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray);
 // ウィンドウが非アクティブのとき、代わりに表示する画像を、ファイルから読み込む( 本家と同じ：NULL は何もせず 0。初期化前も何もせず 0。読めなければ -1。
 // 画像があるとき、非アクティブになった時と、非アクティブの間に再描画が必要になった時( SetAlwaysRunFlag が FALSE で、最小化されていないとき )に、この画像をウィンドウ全体に出す。
 // 非アクティブの間は、ScreenFlip は取りやめる。アクティブに戻ると、また ScreenFlip が効く )
@@ -103,6 +110,8 @@ typedef struct tagVERTEX2D
 //   UVScaling：TRUE なら、UV を「画像の中の位置( 0〜1 )」として扱う( 分割した画像のハンドルなどで使う )。FALSE なら、テクスチャ全体に対する値
 int DrawPolygon(const VERTEX* VertexArray, int PolygonNum, int GrHandle, int TransFlag, int UVScaling = FALSE);
 int DrawPolygon2D(const VERTEX2D* VertexArray, int PolygonNum, int GrHandle, int TransFlag);
+// ２Ｄプリミティブを描画する( PrimitiveType：DX_PRIMTYPE_*。頂点は VertexNum 個。成功で 0、失敗で -1 )
+int DrawPrimitive2D(const VERTEX2D* VertexArray, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag);
 // 頂点インデックス付き( IndexArray の PolygonNum x 3 個で、VertexArray の頂点を選ぶ )
 int DrawPolygonIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned short* IndexArray, int PolygonNum, int GrHandle, int TransFlag);
 int DrawPolygon32bitIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned int* IndexArray, int PolygonNum, int GrHandle, int TransFlag);
@@ -218,5 +227,6 @@ int GetCreateDrawValidGraphChannelNum(void);
 // グラフィックハンドルの画像を、指定の色( 0〜255 )で塗りつぶす
 int FillGraph(int GrHandle, int Red, int Green, int Blue, int Alpha = 255);
 int FillRectGraph(int GrHandle, int x, int y, int Width, int Height, int Red, int Green, int Blue, int Alpha = 255);
+
 
 

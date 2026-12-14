@@ -1,4 +1,4 @@
-﻿// ポリゴン描画( DrawPolygon 系 )：頂点ごとの座標・UV・色を指定して、三角形を描く
+// ポリゴン描画( DrawPolygon 系 )：頂点ごとの座標・UV・色を指定して、三角形を描く
 //   頂点は、CPU で PolyVertex に変換して、バッチに積む。発行は graphic.cpp の Graphic_FlushBatchNoMask( BatchKind::Poly )。
 //   画像なし( DX_NONE_GRAPH )は、白い 1x1 の画像を使う。
 #include <cmath>
@@ -310,6 +310,11 @@ int DrawPolygon2D(const VERTEX2D* VertexArray, int PolygonNum, int GrHandle, int
 	return PolyDraw2D(VertexArray, PolygonNum * 3, nullptr, false, 0, DX_PRIMTYPE_TRIANGLELIST, GrHandle, TransFlag);
 }
 
+int DrawPrimitive2D(const VERTEX2D* VertexArray, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag)
+{
+	return PolyDraw2D(VertexArray, VertexNum, nullptr, false, 0, PrimitiveType, GrHandle, TransFlag);
+}
+
 int DrawPolygonIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned short* IndexArray, int PolygonNum, int GrHandle, int TransFlag)
 {
 	if (IndexArray == nullptr) return -1;
@@ -447,5 +452,6 @@ int DrawCircleGaugeF(float CenterX, float CenterY, double Percent, int GrHandle,
 {
 	return GaugeDraw(CenterX, CenterY, (int)CenterX, (int)CenterY, Percent, GrHandle, StartPercent, Scale, ReverseX, ReverseY, true);
 }
+
 
 

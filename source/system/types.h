@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // 基本の構造体( 本家 DxLib.h の MATRIX、VECTOR、FLOAT2、COLOR_F、COLOR_U8、FLOAT4、DOUBLE4、INT4 と同じ )
 // ３Ｄ、サウンド、そのほかで共通に使う
@@ -20,6 +20,16 @@ typedef struct tagVECTOR
 {
 	float x, y, z;
 } VECTOR, *LPVECTOR, FLOAT3, *LPFLOAT3;
+
+// ベクトルを取得する
+inline VECTOR VGet(float x, float y, float z)
+{
+	VECTOR Result;
+	Result.x = x;
+	Result.y = y;
+	Result.z = z;
+	return Result;
+}
 
 // ベクトル( double )
 typedef struct tagVECTOR_D
@@ -44,6 +54,17 @@ typedef struct tagCOLOR_U8
 {
 	unsigned char b, g, r, a;
 } COLOR_U8;
+
+// COLOR_U8 の値を作る( 各成分は 0〜255 )
+inline COLOR_U8 GetColorU8(int Red, int Green, int Blue, int Alpha)
+{
+	COLOR_U8 Result;
+	Result.r = (unsigned char)Red;
+	Result.g = (unsigned char)Green;
+	Result.b = (unsigned char)Blue;
+	Result.a = (unsigned char)Alpha;
+	return Result;
+}
 
 // float 4 個
 typedef struct tagFLOAT4
@@ -73,3 +94,4 @@ typedef struct tagRECT
 	long left, top, right, bottom;
 } RECT;
 #endif
+

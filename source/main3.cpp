@@ -3,7 +3,7 @@
 //   起動すると、すぐに確認を実行して、結果をコンソールに出す。W キーで、もう一度実行する。ESC で終了。
 //   差のある画素は、位置と、2 つの色を出す。
 // ================================================================================================
-#include "dx12lib.h"
+#include "DxLib.h"
 #include "graphic/draw_setting/draw_setting_internal.h"
 #include "graphic/text/text_internal.h"
 #include <cstdio>
