@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // charcode.cpp と charcode_table.cpp が使う( 最後の 3 つは ini.cpp も使う )
 

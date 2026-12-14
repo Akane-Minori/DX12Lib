@@ -1,4 +1,4 @@
-// text_info.cpp : 文字列の幅・サイズ・文字情報、カーニング、フォントの取得・設定
+﻿// text_info.cpp : 文字列の幅・サイズ・文字情報、カーニング、フォントの取得・設定
 
 // std::min / std::max を使うので、windows.h を読む前に、min / max のマクロを無効にしておく
 #ifdef _WIN32

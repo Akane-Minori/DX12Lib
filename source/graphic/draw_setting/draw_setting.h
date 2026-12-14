@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // ブレンドモード定数(DxLib互換の一部のみ、必要に応じて追加)
 #define DX_BLENDMODE_NOBLEND 0  // 通常(不透明)
@@ -7,11 +7,40 @@
 #define DX_BLENDMODE_SUB 3       // 減算ブレンド
 #define DX_BLENDMODE_MUL 4       // 乗算ブレンド
 #define DX_BLENDMODE_DESTCOLOR 8 // カラーは更新されない( ZBuffer への描画で使う )
+#define DX_BLENDMODE_CUSTOM 32   // カスタムブレンドモード( SetDrawCustomBlendMode が設定する )
+
+// カスタムブレンドモード用のブレンド要素タイプ( 本家の値 )
+#define DX_BLEND_ZERO           (0)  // 0
+#define DX_BLEND_ONE            (1)  // 1
+#define DX_BLEND_SRC_COLOR      (2)  // Cs
+#define DX_BLEND_INV_SRC_COLOR  (3)  // 1 - Cs
+#define DX_BLEND_SRC_ALPHA      (4)  // As
+#define DX_BLEND_INV_SRC_ALPHA  (5)  // 1 - As
+#define DX_BLEND_DEST_COLOR     (6)  // Cd
+#define DX_BLEND_INV_DEST_COLOR (7)  // 1 - Cd
+#define DX_BLEND_DEST_ALPHA     (8)  // Ad
+#define DX_BLEND_INV_DEST_ALPHA (9)  // 1 - Ad
+#define DX_BLEND_SRC_ALPHA_SAT  (10) // min( As, 1 - Ad )
+#define DX_BLEND_NUM            (11)
+
+// カスタムブレンドモード用のブレンド処理タイプ( 本家の値 )
+#define DX_BLENDOP_ADD          (0) // 加算
+#define DX_BLENDOP_SUBTRACT     (1) // Src - Dest
+#define DX_BLENDOP_REV_SUBTRACT (2) // Dest - Src
+#define DX_BLENDOP_MIX          (3) // 小さい方( D3D の MIN )
+#define DX_BLENDOP_MAX          (4) // 大きい方
+#define DX_BLENDOP_NUM          (5)
 
 #define DX_NONE_GRAPH 0xfffffffb // グラフィックなしハンドル
 
 // 現在のブレンドモードを設定する(以後のDrawGraph等に影響。NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR に対応。それ以外の値は保存するだけで、ブレンドしない。BlendParam は 0〜255 に丸める。常に 0 を返す)
 int SetDrawBlendMode(int BlendMode, int BlendParam);
+
+// カスタムブレンドモードを設定する( BlendMode が DX_BLENDMODE_CUSTOM になる。BlendEnable：ブレンドするか、Src / Dest：DX_BLEND_*、Op：DX_BLENDOP_*、
+// RGB と A を別々に指定する。BlendParam は 0〜255 に丸める( 描く色のαに使う )。値が表の範囲外のときは、DX_BLEND_SRC_ALPHA と DX_BLEND_INV_SRC_ALPHA の ADD で描く。常に 0 を返す )
+int SetDrawCustomBlendMode(int BlendEnable, int SrcBlendRGB, int DestBlendRGB, int BlendOpRGB, int SrcBlendA, int DestBlendA, int BlendOpA, int BlendParam);
+// カスタムブレンドモードの設定を取得する( NULL の引数は飛ばす。常に 0 を返す )
+int GetDrawCustomBlendMode(int* BlendEnable, int* SrcBlendRGB, int* DestBlendRGB, int* BlendOpRGB, int* SrcBlendA, int* DestBlendA, int* BlendOpA, int* BlendParam);
 
 // 比較の種類( 本家の値 )
 #ifndef DX_CMP_NEVER
@@ -98,4 +127,5 @@ int GetDrawBlendMode(int* BlendMode, int* BlendParam);
 int GetDrawBright(int* Red, int* Green, int* Blue);
 int GetDrawMode(void);
 int GetBackgroundColor(int* Red, int* Green, int* Blue, int* Alpha);
+
 

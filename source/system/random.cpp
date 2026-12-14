@@ -1,4 +1,4 @@
-#include "random.h"
+﻿#include "random.h"
 #include "log/log.h"                  // LogFileAdd_Internal
 #include <string.h>
 #include <new>                        // std::nothrow

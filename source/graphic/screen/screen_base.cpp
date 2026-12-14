@@ -1,4 +1,4 @@
-#include <cmath>
+﻿#include <cmath>
 #include <memory>
 #include "screen.h"
 #include "screen_internal.h"
@@ -371,8 +371,16 @@ int GetWaitVSyncFlag(void)
 // ------------------------------------------------------------------------------------------------
 // 裏画面を表画面に反映する。
 // ------------------------------------------------------------------------------------------------
+int ScreenCopy(void)
+{
+	return ScreenFlip();
+}
+
 int ScreenFlip(void)
 {
+	// LoadPauseGraph の画像があって、アプリが非アクティブなら、フリップしない( 本家と同じ：何もせずに戻る。描画は溜まったまま )
+	if (GraphicImage_PauseGraphFlipCancel()) return 0;
+
 	FlushCurrentBatch();
 
 	// 写す裏画面の番号( このフレームで裏画面に描いていれば、それ )
@@ -1092,6 +1100,7 @@ int BltDrawValidGraph(int TargetDrawValidGrHandle, int x1, int y1, int x2, int y
 
 	return CopyScreenToGraph(info, TargetDrawValidGrHandle, x1, y1, x2, y2, DestX, DestY, DestGrHandle);
 }
+
 
 
 

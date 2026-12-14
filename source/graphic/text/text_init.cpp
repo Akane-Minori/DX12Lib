@@ -1,4 +1,4 @@
-// text_init.cpp : 既定のフォントの設定、初期化と終了、フォントハンドル
+﻿// text_init.cpp : 既定のフォントの設定、初期化と終了、フォントハンドル
 
 // std::min / std::max を使うので、windows.h を読む前に、min / max のマクロを無効にしておく
 #ifdef _WIN32

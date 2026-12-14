@@ -1,4 +1,6 @@
-#pragma once
+﻿#pragma once
+
+struct TOUCHINPUTDATA;
 
 // 入力の内部用。GLFW に依存する部分は「バックエンド」の関数ポインタ経由にして、
 // ロジック（履歴・ホイール・キー判定）は GLFW なしで単体テストできるようにする。
@@ -21,6 +23,8 @@ void Input_Reset(void);
 
 // イベントの受け口（GLFW のコールバックから呼ぶ）。Button は MOUSE_INPUT_LEFT / RIGHT / MIDDLE
 void Input_OnMouseButton(int Button, int IsDown, int X, int Y);
+// タッチの今の状態を追加する( 離れた点は含めない )。履歴はここで作る
+void Input_AddTouchData(const TOUCHINPUTDATA& Data);
 // Offset はノッチ単位（1.0 = WHEEL_DELTA）。向きは Windows のメッセージと同じ（上と右が正）
 void Input_OnScroll(double YOffset);
 void Input_OnHScroll(double XOffset);
@@ -52,6 +56,10 @@ struct InputJoypadBackend
     unsigned int (*GetTimeMs)(void);                            // ミリ秒単位の時刻
     // GetAxes の順の軸の種類（INPUT_JOYPAD_AXIS_*）。戻り値は軸の数で、分からなければ 0。nullptr でもよい
     int (*GetAxisKinds)(int Id, int* Kinds, int MaxNum);
+    // XInput のパッドの振動（値は 0 ～ 65535）。以下の 3 つは nullptr でもよい
+    void (*SetVibration)(int Id, unsigned short LeftMotorSpeed, unsigned short RightMotorSpeed);
+    int (*IsActive)(void);                                      // ウィンドウがアクティブなら 1
+    int (*GetAlwaysRun)(void);                                  // SetAlwaysRunFlag が TRUE なら 1
 };
 
 // 読み取り口を設定して、パッドを調べ直す（nullptr で解除。解除中は、パッドの数が 0 になる）
@@ -62,6 +70,11 @@ int Input_GetJoypadBackend(InputJoypadBackend* Backend);
 void Input_OnJoypadConnectionChange(void);
 // 通知が来ていたら ReSetupJoypad を呼ぶ（ProcessMessage の中で呼ぶ。本家と同じ）
 void Input_ProcessJoypadChange(void);
+// 振動の時間切れと、装置への反映（ProcessMessage の中で呼ぶ）
+void Input_ProcessJoypadVibration(void);
+
+// XInput のパッドのうち、Order 番目（0 から）の装置を振動させる（input_joypad_axis_win.cpp）
+void Input_SetXInputVibration(int Order, unsigned short LeftMotorSpeed, unsigned short RightMotorSpeed);
 
 // 名前と GUID（GLFW の形式）が同じ装置の軸の種類を、GLFW の軸の順で得る（input_joypad_axis_win.cpp）。
 // 戻り値は軸の数。分からなければ 0
@@ -160,6 +173,7 @@ void Input_DetachCharReceiver(void);
 // ウィンドウ側の組み込み（input_glfw.cpp）
 void Input_AttachWindow(void* GlfwWindow);   // Window_Init の後に呼ぶ
 void Input_DetachWindow(void);               // Window_End の前に呼ぶ
+
 
 
 

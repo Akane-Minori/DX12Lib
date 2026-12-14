@@ -1,4 +1,4 @@
-#include "filter_internal.h"
+﻿#include "filter_internal.h"
 #include "../image/image.h"
 #include "../image/image_internal.h"
 #include "../screen/screen_internal.h"

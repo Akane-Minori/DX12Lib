@@ -1,4 +1,4 @@
-#include "async_load_internal.h"
+﻿#include "async_load_internal.h"
 #include <utility>
 #ifdef _WIN32
 #include <windows.h>

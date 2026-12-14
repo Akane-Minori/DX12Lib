@@ -1,4 +1,4 @@
-// screen_present.cpp : 裏画面( ゲーム画面の大きさのテクスチャ )を、ウィンドウのスワップチェーンへ写す
+﻿// screen_present.cpp : 裏画面( ゲーム画面の大きさのテクスチャ )を、ウィンドウのスワップチェーンへ写す
 // ( 本家の D3D11 の「サブバックバッファをバックバッファに拡大して転送する」に当たる )
 #include "screen_internal.h"
 #include "../graphic_internal.h"

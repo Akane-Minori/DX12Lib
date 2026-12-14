@@ -1,4 +1,4 @@
-// text_draw_transform.cpp : 文字列の拡大描画( DrawExtend 系 32個 )と、回転描画( DrawRota 系 12個 )と、変形描画( DrawModi 系 12個 )、Zバッファへの文字列の描画( ToZBuffer 系 36個 )
+﻿// text_draw_transform.cpp : 文字列の拡大描画( DrawExtend 系 32個 )と、回転描画( DrawRota 系 12個 )と、変形描画( DrawModi 系 12個 )、Zバッファへの文字列の描画( ToZBuffer 系 36個 )
 
 // std::min / std::max を使うので、windows.h を読む前に、min / max のマクロを無効にしておく
 #ifdef _WIN32

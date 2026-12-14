@@ -1,4 +1,4 @@
-#include "charcode.h"
+﻿#include "charcode.h"
 #include "charcode_internal.h"
 #include <string.h>
 #include <string>

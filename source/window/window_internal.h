@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <GLFW/glfw3.h>
 
 
@@ -12,6 +12,14 @@ void Window_End();
 int Window_ProcessEvents();
 // 非アクティブで、処理を止める状態か( SetAlwaysRunFlag が FALSE のとき )
 int Window_IsStopRequired(void);
+// 再描画が必要になったか( 本家の WM_PAINT。取り出すと、通知は消える )
+int Window_TakePaintRequest(void);
+// SetAlwaysRunFlag の値
+int Window_GetAlwaysRunFlag(void);
+// メインウィンドウが最小化されているか
+int Window_IsMinimized(void);
+// アプリがアクティブか( 本家の ActiveFlag。前面のウィンドウがこのアプリのもので、メインウィンドウが最小化されていない。ウィンドウが無ければ TRUE )
+int Window_GetActiveFlag(void);
 // ウィンドウのイベントを待つ( 止まっている間に使う )
 void Window_WaitEvents(void);
 // クライアント領域の大きさ( ウィンドウが無ければ 0 )
@@ -29,3 +37,4 @@ void Window_ScreenToClientPos(int ScreenX, int ScreenY, double* ClientX, double*
 int Window_GetUseDisplayIndex(void);
 // SetChangeScreenModeGraphicsSystemResetFlag の設定( TRUE:リセットする )
 int Window_GetChangeScreenModeResetFlag(void);
+

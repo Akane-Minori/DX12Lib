@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <stddef.h>
 
@@ -326,6 +326,42 @@ int GetHitKeyStateAll(char* KeyStateArray);                     // 256個分の�
 int GetHitKeyStateAllEx(int* KeyStateArray);
 
 // マウス
+// タッチの情報( 本家の TOUCHINPUTPOINT、TOUCHINPUTDATA )。Windows の WM_TOUCH から入る値は、Device( 0 )、ID、座標、時間だけ
+struct TOUCHINPUTPOINT
+{
+    unsigned long Device;
+    unsigned long ID;
+    int PositionX;
+    int PositionY;
+    float Pressure;
+    float Orientation;
+    float Tilt;
+    int ToolType;
+};
+struct TOUCHINPUTDATA
+{
+    long long Time;
+    unsigned int Source;
+    int PointNum;
+    TOUCHINPUTPOINT Point[TOUCHINPUTPOINT_MAX];
+};
+
+// タッチの履歴( 古いものから最大 120 件 )。PeekFlag が TRUE なら、取り出しても消さない
+int GetTouchInputLogNum(void);
+int ClearTouchInputLog(void);
+TOUCHINPUTDATA GetTouchInputLogOne(int PeekFlag = 0);                        // 無ければ全て 0
+int GetTouchInputLog(TOUCHINPUTDATA* TouchData, int GetNum, int PeekFlag = 0);   // 戻り値は取り出した数
+// 触れ始めた点の履歴
+int GetTouchInputDownLogNum(void);
+int ClearTouchInputDownLog(void);
+TOUCHINPUTPOINT GetTouchInputDownLogOne(int PeekFlag = 0);
+int GetTouchInputDownLog(TOUCHINPUTPOINT* PointData, int GetNum, int PeekFlag = 0);
+// 離した点の履歴
+int GetTouchInputUpLogNum(void);
+int ClearTouchInputUpLog(void);
+TOUCHINPUTPOINT GetTouchInputUpLogOne(int PeekFlag = 0);
+int GetTouchInputUpLog(TOUCHINPUTPOINT* PointData, int GetNum, int PeekFlag = 0);
+
 int GetMousePoint(int* XBuf, int* YBuf);                        // ウィンドウ内の座標を取得する
 int SetMousePoint(int PointX, int PointY);                      // ウィンドウ内の座標を設定する
 int GetMouseInput(void);                                        // ボタンの状態（MOUSE_INPUT_* のビット）
@@ -378,6 +414,12 @@ int GetJoypadAnalogInput(int* XBuf, int* YBuf, int InputType);          // 左�
 int GetJoypadAnalogInputRight(int* XBuf, int* YBuf, int InputType);     // 右スティック（XInput は Rx、Ry。他は Z、Rz）
 int GetJoypadPOVState(int InputType, int POVNumber);            // ハットの角度（入力なし、エラーは -1）
 // PadInput（PAD_INPUT_* のビット）に対応するキーを設定する（使わない所は -1）
+// 振動（XInput のパッドだけ。Power は 0 ～ 1000、負なら前の強さ。Time はミリ秒で、負なら止めるまで）
+// EffectIndex は 0:左 1:右。-1 は両方で、左は Power の 2 倍、右は 500 を超えた分の 2 倍の強さになる
+int StartJoypadVibration(int InputType, int Power, int Time, int EffectIndex = -1);    // 振動できないパッドは -1
+int StopJoypadVibration(int InputType, int EffectIndex = -1);
+int SetUseJoypadVibrationFlag(int Flag);                        // 振動を使うか（既定 TRUE）
+
 int SetJoypadInputToKeyInput(int InputType, int PadInput, int KeyInput1, int KeyInput2 = -1, int KeyInput3 = -1, int KeyInput4 = -1);
 
 // ジョイパッドのデッドゾーン（方向入力の無効範囲。0.0 ～ 1.0 で、範囲外の値は収める。既定値は 0.35）
@@ -472,3 +514,4 @@ struct IMEINPUTDATA
 };
 // 入力中でなければ nullptr。次に呼ぶまで有効
 const IMEINPUTDATA* GetIMEInputData(void);
+

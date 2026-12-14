@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "windows.h"
 
 // ScreenFlip が呼ばれた時間を記録する( GetFPS 用。実体は clock.cpp )

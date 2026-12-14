@@ -1,4 +1,4 @@
-// ポリゴン描画( DrawPolygon 系 )：頂点ごとの座標・UV・色を指定して、三角形を描く
+﻿// ポリゴン描画( DrawPolygon 系 )：頂点ごとの座標・UV・色を指定して、三角形を描く
 //   頂点は、CPU で PolyVertex に変換して、バッチに積む。発行は graphic.cpp の Graphic_FlushBatchNoMask( BatchKind::Poly )。
 //   画像なし( DX_NONE_GRAPH )は、白い 1x1 の画像を使う。
 #include <cmath>
@@ -41,9 +41,9 @@ static_assert(sizeof(PolyVertex) == 44, "PolyVertex の大きさが、入力レ�
 ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
-	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count) return nullptr;
+	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count + Graphic_GetCustomBlendCount()) return nullptr;
 	if (DepthFormat < 0 || DepthFormat > 2) return nullptr;
-	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = ZKey == 0
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = (ZKey == 0 && Blend < RenderBlend_Count)
 		? g_PolyPsoCache[Blend][Format][sampleIndex]
 		: g_PolyZPsoCache[std::make_tuple(Blend, (int)Format, sampleIndex, ZKey, DepthFormat)];
 	if (slot) return slot.Get();
@@ -447,4 +447,5 @@ int DrawCircleGaugeF(float CenterX, float CenterY, double Percent, int GrHandle,
 {
 	return GaugeDraw(CenterX, CenterY, (int)CenterX, (int)CenterY, Percent, GrHandle, StartPercent, Scale, ReverseX, ReverseY, true);
 }
+
 

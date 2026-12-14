@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <cstddef>
 #include "../../system/types.h"
@@ -12,6 +12,10 @@
 #endif
 
 int LoadGraph(const char* FileName);
+// ウィンドウが非アクティブのとき、代わりに表示する画像を、ファイルから読み込む( 本家と同じ：NULL は何もせず 0。初期化前も何もせず 0。読めなければ -1。
+// 画像があるとき、非アクティブになった時と、非アクティブの間に再描画が必要になった時( SetAlwaysRunFlag が FALSE で、最小化されていないとき )に、この画像をウィンドウ全体に出す。
+// 非アクティブの間は、ScreenFlip は取りやめる。アクティブに戻ると、また ScreenFlip が効く )
+int LoadPauseGraph(const char* FileName);
 int LoadGraphWithStrLen(const char* FileName, size_t FileNameLength, int NotUse3DFlag = 0);
 int LoadGraphScreenWithStrLen(int x, int y, const char* GraphName, size_t GraphNameLength, int TransFlag);
 
@@ -214,4 +218,5 @@ int GetCreateDrawValidGraphChannelNum(void);
 // グラフィックハンドルの画像を、指定の色( 0〜255 )で塗りつぶす
 int FillGraph(int GrHandle, int Red, int Green, int Blue, int Alpha = 255);
 int FillRectGraph(int GrHandle, int x, int y, int Width, int Height, int Red, int Green, int Blue, int Alpha = 255);
+
 

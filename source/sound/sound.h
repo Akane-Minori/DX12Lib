@@ -287,6 +287,15 @@ int SetVolumeMusic(int Volume);                                         // Ｍ�
 int GetMusicPosition(void);                                             // ＭＩＤＩの現在の再生位置を取得する( ミリ秒 )
 int SelectMidiMode(int Mode);                                           // ＭＩＤＩの演奏形態をセットする( DX_MIDIMODE_MCI 等 )
 
+// MP3 ファイルのタグ情報( ID3v1、ID3v2 )を取得する。取り出す文字列は、SetUseCharCodeFormat の形式( FileName は UTF-8 )。不要な項目は NULL( 大きさ 0 )でよい
+//   タグが無いか、開けなければ -1。PictureGrHandle には、埋め込み画像のグラフィックハンドル( 無ければ -1 )が入る
+int GetMP3TagInfo(const char* FileName, char* TitleBuffer, size_t TitleBufferBytes, char* ArtistBuffer, size_t ArtistBufferBytes,
+    char* AlbumBuffer, size_t AlbumBufferBytes, char* YearBuffer, size_t YearBufferBytes, char* CommentBuffer, size_t CommentBufferBytes,
+    char* TrackBuffer, size_t TrackBufferBytes, char* GenreBuffer, size_t GenreBufferBytes, int* PictureGrHandle);
+int GetMP3TagInfoWithStrLen(const char* FileName, size_t FileNameLength, char* TitleBuffer, size_t TitleBufferBytes, char* ArtistBuffer, size_t ArtistBufferBytes,
+    char* AlbumBuffer, size_t AlbumBufferBytes, char* YearBuffer, size_t YearBufferBytes, char* CommentBuffer, size_t CommentBufferBytes,
+    char* TrackBuffer, size_t TrackBufferBytes, char* GenreBuffer, size_t GenreBufferBytes, int* PictureGrHandle);
+
 // ビープ音
 int SetBeepFrequency(int Freq);    // ビープ音周波数設定関数（0 以下と 22050 より大きい値は -1）
 int PlayBeep(void);                 // ビープ音を再生する（周波数が未設定なら 1500Hz）
@@ -298,3 +307,4 @@ int StopBeep(void);                 // ビープ音を止める
 //   DxLib_Init より前、または DxLib_End のあとは nullptr を返す。DxLib_End のあとは、返したポインタを使ってはいけない
 // ------------------------------------------------------------------------------------------------
 void* GetMASoundEngine(void);
+

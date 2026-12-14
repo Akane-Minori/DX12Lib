@@ -1,4 +1,4 @@
-// 入力ハンドルの編集（本家 DxInputString.cpp の ProcessActKeyInput）。
+﻿// 入力ハンドルの編集（本家 DxInputString.cpp の ProcessActKeyInput）。
 // 式と順序は本家通り。位置と長さは UTF-16 の単位。IME の処理は、まだ無い。
 #include "input.h"
 #include "input_internal.h"

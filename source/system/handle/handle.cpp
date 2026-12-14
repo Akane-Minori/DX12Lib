@@ -1,4 +1,4 @@
-#include "handle_internal.h"
+﻿#include "handle_internal.h"
 #include "handle.h"
 #include "async_loader_internal.h"
 #include <chrono>

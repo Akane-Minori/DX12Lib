@@ -1,4 +1,4 @@
-// 文字入力の共通部分（文字バッファと、取り出す関数）。OS に依存する型や処理は入れない。
+﻿// 文字入力の共通部分（文字バッファと、取り出す関数）。OS に依存する型や処理は入れない。
 // 文字は UTF-16 の単位でためる。受け口は OS ごと（Windows は input_string_win.cpp）。
 #include "input.h"
 #include "input_internal.h"

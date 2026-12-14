@@ -1,4 +1,4 @@
-// ジョイパッドのロジック（公開関数と値の変換）。
+﻿// ジョイパッドのロジック（公開関数と値の変換）。
 // 装置の読み取りは InputJoypadBackend を通す。GLFW と Windows には依存しない。
 #include "input.h"
 #include "input_internal.h"
@@ -40,6 +40,23 @@ static const int g_XInputButtonTable[XINPUT_GLFW_BUTTON_NUM] =
     XINPUT_BUTTON_LEFT_THUMB, XINPUT_BUTTON_RIGHT_THUMB,
 };
 
+// 振動（本家の DINPUTPAD_MOTOR_*、DX_FFNOMINALMAX）
+#define JOYPAD_MOTOR_LEFT       0
+#define JOYPAD_MOTOR_RIGHT      1
+#define JOYPAD_MOTOR_NUM        2
+#define JOYPAD_FFNOMINALMAX     10000
+
+struct JoypadEffect
+{
+    int PlayFlag;
+    int Power;                                  // 0 ～ JOYPAD_FFNOMINALMAX
+    int Time;                                   // 振動する時間（負なら無限）
+    int CompTime;                               // 経過した時間
+    int BackTime;                               // 前回調べた時刻
+    int PrevSetTime;                            // 装置に設定した時刻（[0] だけを使う）
+    int SetPower;                               // 装置に設定した強さ
+};
+
 struct JoypadData
 {
     int          Id;                            // 装置側の番号
@@ -55,6 +72,10 @@ struct JoypadData
     int             AxisKindNum;                // 軸の種類が分かる軸の数（分からなければ 0）
     int             AxisKinds[INPUT_JOYPAD_AXIS_MAX];
     DINPUT_JOYSTATE State;
+    JoypadEffect    Effect[JOYPAD_MOTOR_NUM];
+    int             EnableSetVibState;          // SetLeft、SetRight が有効か
+    unsigned short  SetLeft;                    // 装置に送った値
+    unsigned short  SetRight;
 };
 
 static InputJoypadBackend g_JoypadBackend;
@@ -62,6 +83,7 @@ static int                g_HasJoypadBackend = 0;
 static JoypadData         g_Pad[JOYPAD_MAX_NUM];
 static int                g_PadNum = 0;
 static int                g_ConnectionChanged = 0;
+static int                g_NoUseVibration = 0;     // 再セットアップしても残す
 
 // デッドゾーンの全体の既定値。再セットアップや読み取り口の解除では消さない
 static int          g_DefaultDeadZoneEnable = 0;
@@ -100,6 +122,7 @@ static void AddPad(int Id, int WantXInput)
     Pad.Id = Id;
     Pad.DeadZone = g_DefaultDeadZone;
     Pad.DeadZoneD = g_DefaultDeadZoneD;
+    for (int i = 0; i < JOYPAD_MOTOR_NUM; i++) Pad.Effect[i].Power = JOYPAD_FFNOMINALMAX;
     if (Pad.IsXInput)
     {
         Pad.ButtonNum = XINPUT_BUTTON_NUM;
@@ -766,3 +789,168 @@ int GetJoypadPOVState(int InputType, int POVNumber)
     return (int)POV;
 }
 
+// ------------------------------------------------------------------------------------------------
+// 振動（本家の XInput のパッドの処理。XInput 以外のパッドは、振動に対応していない扱い）
+// ------------------------------------------------------------------------------------------------
+static int GetVibrationTime(void)
+{
+    return g_JoypadBackend.GetTimeMs != nullptr ? static_cast<int>(g_JoypadBackend.GetTimeMs()) : 0;
+}
+
+static void SendVibration(JoypadData* Pad, unsigned short Left, unsigned short Right, int Time)
+{
+    g_JoypadBackend.SetVibration(Pad->Id, Left, Right);
+    Pad->EnableSetVibState = 1;
+    Pad->SetLeft = Left;
+    Pad->SetRight = Right;
+    Pad->Effect[0].PrevSetTime = Time;
+}
+
+// 装置の振動を、今の状態に合わせる（本家の RefreshEffectPlayState_PF）
+static void RefreshEffectPlayState(int AlwaysRunFlag)
+{
+    if (!g_HasJoypadBackend) return;
+    if (g_NoUseVibration && !AlwaysRunFlag) return;
+
+    const int AlwaysRun = AlwaysRunFlag ||
+        (g_JoypadBackend.GetAlwaysRun != nullptr && g_JoypadBackend.GetAlwaysRun() != 0);
+    const int Active = g_JoypadBackend.IsActive == nullptr || g_JoypadBackend.IsActive() != 0;
+    const int Time = GetVibrationTime();
+
+    for (int i = 0; i < g_PadNum; i++)
+    {
+        JoypadData* Pad = &g_Pad[i];
+        if (!Pad->IsXInput) continue;
+
+        const int Enable = (Active || AlwaysRun) && !g_NoUseVibration;
+        unsigned short Speed[JOYPAD_MOTOR_NUM] = { 0, 0 };
+        int Changed = 0;
+        for (int j = 0; j < JOYPAD_MOTOR_NUM; j++)
+        {
+            JoypadEffect* Effect = &Pad->Effect[j];
+            const int SetPower = (Enable && Effect->PlayFlag) ? Effect->Power : 0;
+            Speed[j] = static_cast<unsigned short>(SetPower * 65535 / JOYPAD_FFNOMINALMAX);
+            if (Effect->SetPower != SetPower || Time - Pad->Effect[0].PrevSetTime > 1000)
+            {
+                Changed = 1;
+                Effect->SetPower = SetPower;
+            }
+        }
+
+        if (g_JoypadBackend.SetVibration == nullptr) continue;
+        if (!Changed && !(Enable && AlwaysRun)) continue;
+
+        const unsigned short Left = Speed[JOYPAD_MOTOR_LEFT];
+        const unsigned short Right = Speed[JOYPAD_MOTOR_RIGHT];
+        // 止める値は、前と同じなら送らない
+        if (Enable && (Left != 0 || Right != 0))
+        {
+            SendVibration(Pad, Left, Right, Time);
+        }
+        else if (!Pad->EnableSetVibState || Pad->SetLeft != Left || Pad->SetRight != Right)
+        {
+            SendVibration(Pad, Left, Right, Time);
+        }
+    }
+}
+
+int StartJoypadVibration(int InputType, int Power, int Time, int EffectIndex)
+{
+    if (!g_HasJoypadBackend) return -1;
+    JoypadData* Pad = GetPad(InputType);
+    if (Pad == nullptr) return -1;
+
+    if (EffectIndex < 0)
+    {
+        // 左は弱い値から、右は半分より上の値から強くなる
+        const int Max = JOYPAD_FFNOMINALMAX / 10;
+        int LeftPower = 0;
+        int RightPower = 0;
+        if (Power >= 0)
+        {
+            LeftPower = Power > Max / 2 ? Max : Power * 2;
+            RightPower = Power <= Max / 2 ? 0 : (Power >= Max ? Max : (Power - Max / 2) * 2);
+        }
+
+        int Result = 0;
+        if (StartJoypadVibration(InputType, Power < 0 ? Pad->Effect[JOYPAD_MOTOR_LEFT].Power : LeftPower,
+                                 Time, JOYPAD_MOTOR_LEFT) < 0) Result = -1;
+        if (StartJoypadVibration(InputType, Power < 0 ? Pad->Effect[JOYPAD_MOTOR_RIGHT].Power : RightPower,
+                                 Time, JOYPAD_MOTOR_RIGHT) < 0) Result = -1;
+        return Result;
+    }
+    if (EffectIndex >= JOYPAD_MOTOR_NUM || !Pad->IsXInput) return -1;
+
+    JoypadEffect* Effect = &Pad->Effect[EffectIndex];
+    if (Power < 0)
+    {
+        Power = Effect->Power;
+    }
+    else
+    {
+        Power = Power > JOYPAD_FFNOMINALMAX / 10 ? JOYPAD_FFNOMINALMAX : Power * 10;
+    }
+
+    if (Power == 0)
+    {
+        StopJoypadVibration(InputType, EffectIndex);
+        return 0;
+    }
+
+    Effect->BackTime = GetVibrationTime();
+    Effect->Time = Time;
+    Effect->CompTime = 0;
+    Effect->PrevSetTime = -1;
+    if (Effect->PlayFlag && Effect->Power == Power) return 0;
+    Effect->PlayFlag = 1;
+    Effect->Power = Power;
+    RefreshEffectPlayState(0);
+    return 0;
+}
+
+int StopJoypadVibration(int InputType, int EffectIndex)
+{
+    if (!g_HasJoypadBackend) return -1;
+    JoypadData* Pad = GetPad(InputType);
+    if (Pad == nullptr) return 0;
+
+    if (EffectIndex < 0)
+    {
+        StopJoypadVibration(InputType, JOYPAD_MOTOR_LEFT);
+        StopJoypadVibration(InputType, JOYPAD_MOTOR_RIGHT);
+        return 0;
+    }
+    if (EffectIndex >= JOYPAD_MOTOR_NUM || !Pad->IsXInput || !Pad->Effect[EffectIndex].PlayFlag) return 0;
+
+    Pad->Effect[EffectIndex].PlayFlag = 0;
+    Pad->Effect[EffectIndex].Power = JOYPAD_FFNOMINALMAX;
+    RefreshEffectPlayState(0);
+    return 0;
+}
+
+int SetUseJoypadVibrationFlag(int Flag)
+{
+    g_NoUseVibration = !Flag;
+    RefreshEffectPlayState(1);
+    return 0;
+}
+
+void Input_ProcessJoypadVibration(void)
+{
+    if (!g_HasJoypadBackend) return;
+
+    const int Time = GetVibrationTime();
+    for (int i = 0; i < g_PadNum; i++)
+    {
+        for (int j = 0; j < JOYPAD_MOTOR_NUM; j++)
+        {
+            JoypadEffect* Effect = &g_Pad[i].Effect[j];
+            if (!g_Pad[i].IsXInput || !Effect->PlayFlag || Effect->Time < 0 || Effect->BackTime == Time) continue;
+            if (Time < Effect->BackTime) Effect->BackTime = Time;
+            Effect->CompTime += Time - Effect->BackTime;
+            Effect->BackTime = Time;
+            if (Effect->CompTime >= Effect->Time) StopJoypadVibration(i + 1, j);
+        }
+    }
+    RefreshEffectPlayState(0);
+}

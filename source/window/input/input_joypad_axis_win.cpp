@@ -1,4 +1,4 @@
-// ジョイパッドの軸の種類を調べる（Windows）。
+﻿// ジョイパッドの軸の種類を調べる（Windows）。
 // 本家は DirectInput で軸の種類ごとの欄に値を受け取る。GLFW は軸の種類を返さないので、
 // DirectInput で種類だけを調べ、GLFW の軸の番号の順に並べる（値は GLFW で読む）。
 #include "input_internal.h"
@@ -151,6 +151,56 @@ int Input_FindJoypadAxisKinds(const char* Name, const char* Guid, int* Kinds, in
 int Input_FindJoypadAxisKinds(const char* /*Name*/, const char* /*Guid*/, int* /*Kinds*/, int /*MaxNum*/)
 {
     return 0;
+}
+
+#endif
+
+// ------------------------------------------------------------------------------------------------
+// XInput のパッドの振動（DLL は、使うときに読み込む）
+// ------------------------------------------------------------------------------------------------
+#ifdef _WIN32
+
+void Input_SetXInputVibration(int Order, unsigned short LeftMotorSpeed, unsigned short RightMotorSpeed)
+{
+    struct Vibration { WORD Left; WORD Right; };
+    struct State { DWORD PacketNumber; BYTE Gamepad[12]; };
+    typedef DWORD (WINAPI *GetStateFunc)(DWORD, State*);
+    typedef DWORD (WINAPI *SetStateFunc)(DWORD, Vibration*);
+
+    static GetStateFunc GetState = nullptr;
+    static SetStateFunc SetState = nullptr;
+    static int IsLoaded = 0;
+    if (!IsLoaded)
+    {
+        IsLoaded = 1;
+        HMODULE Dll = LoadLibraryW(L"xinput1_4.dll");
+        if (Dll == nullptr) Dll = LoadLibraryW(L"xinput1_3.dll");
+        if (Dll == nullptr) Dll = LoadLibraryW(L"xinput9_1_0.dll");
+        if (Dll != nullptr)
+        {
+            GetState = reinterpret_cast<GetStateFunc>(GetProcAddress(Dll, "XInputGetState"));
+            SetState = reinterpret_cast<SetStateFunc>(GetProcAddress(Dll, "XInputSetState"));
+        }
+    }
+    if (GetState == nullptr || SetState == nullptr) return;
+
+    // 接続されている装置を番号順に数えて、Order 番目に送る
+    int Count = 0;
+    for (DWORD Index = 0; Index < 4; Index++)
+    {
+        State Current;
+        if (GetState(Index, &Current) != ERROR_SUCCESS) continue;
+        if (Count++ != Order) continue;
+        Vibration Value = { LeftMotorSpeed, RightMotorSpeed };
+        SetState(Index, &Value);
+        return;
+    }
+}
+
+#else
+
+void Input_SetXInputVibration(int, unsigned short, unsigned short)
+{
 }
 
 #endif

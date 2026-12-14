@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 // 日付・時刻データ（本家 DxLib の DATEDATA と同じ）
 typedef struct tagDATEDATA

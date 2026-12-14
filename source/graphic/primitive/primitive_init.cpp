@@ -1,4 +1,4 @@
-#include "primitive_internal.h"
+﻿#include "primitive_internal.h"
 #include "../graphic_internal.h"
 #include "../screen/screen_internal.h"
 #include "../draw_setting/draw_setting.h"
@@ -107,9 +107,9 @@ static const D3D12_INPUT_ELEMENT_DESC g_PrimitiveInputLayout[] = {
 ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
-	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count) return nullptr;
+	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count + Graphic_GetCustomBlendCount()) return nullptr;
 	if (DepthFormat < 0 || DepthFormat > 2) return nullptr;
-	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = ZKey == 0
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = (ZKey == 0 && Blend < RenderBlend_Count)
 		? g_PrimitivePsoCache[IsLine ? 1 : 0][Blend][Format][sampleIndex]
 		: g_PrimitiveZPsoCache[std::make_tuple(IsLine ? 1 : 0, Blend, (int)Format, sampleIndex, ZKey, DepthFormat)];
 	if (slot) return slot.Get();
@@ -154,5 +154,6 @@ ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenForma
 	}
 	return slot.Get();
 }
+
 
 

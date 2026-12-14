@@ -1,4 +1,4 @@
-#include "input.h"
+﻿#include "input.h"
 #include "input_internal.h"
 
 #include <climits>
@@ -59,9 +59,111 @@ static void ClearMouseHistory(void)
     g_WheelHZ = 0;
 }
 
+// ------------------------------------------------------------------------------------------------
+// タッチの履歴( 本家の AddTouchInputData )
+// ------------------------------------------------------------------------------------------------
+namespace
+{
+    const int TOUCH_LOG_NUM = 120;
+
+    // 古いものから順に持つ輪。満杯なら、一番古いものを捨てる
+    template <typename T>
+    struct TouchRing
+    {
+        T Data[TOUCH_LOG_NUM];
+        int Num;
+        int Start;
+    };
+
+    template <typename T>
+    void TouchRing_Clear(TouchRing<T>* Ring)
+    {
+        Ring->Num = 0;
+        Ring->Start = 0;
+    }
+
+    template <typename T>
+    void TouchRing_Add(TouchRing<T>* Ring, const T& Value)
+    {
+        if (Ring->Num == TOUCH_LOG_NUM)
+        {
+            Ring->Data[Ring->Start] = Value;
+            Ring->Start = (Ring->Start + 1) % TOUCH_LOG_NUM;
+            return;
+        }
+        Ring->Data[(Ring->Start + Ring->Num) % TOUCH_LOG_NUM] = Value;
+        Ring->Num++;
+    }
+
+    template <typename T>
+    int TouchRing_Get(TouchRing<T>* Ring, T* Out, int GetNum, int PeekFlag)
+    {
+        if (Ring->Num < GetNum) GetNum = Ring->Num;
+        if (GetNum <= 0 || Out == nullptr) return 0;
+        for (int i = 0; i < GetNum; i++) Out[i] = Ring->Data[(Ring->Start + i) % TOUCH_LOG_NUM];
+        if (!PeekFlag)
+        {
+            Ring->Num -= GetNum;
+            Ring->Start = (Ring->Start + GetNum) % TOUCH_LOG_NUM;
+        }
+        return GetNum;
+    }
+
+    // 無ければ、全て 0
+    template <typename T>
+    T TouchRing_GetOne(TouchRing<T>* Ring, int PeekFlag)
+    {
+        T value = {};
+        TouchRing_Get(Ring, &value, 1, PeekFlag);
+        return value;
+    }
+
+    TouchRing<TOUCHINPUTDATA> g_TouchLog;
+    TouchRing<TOUCHINPUTPOINT> g_TouchDownLog;
+    TouchRing<TOUCHINPUTPOINT> g_TouchUpLog;
+    TOUCHINPUTDATA g_TouchNow;
+
+    bool HasTouchID(const TOUCHINPUTDATA& Data, unsigned long ID)
+    {
+        for (int i = 0; i < Data.PointNum; i++)
+            if (Data.Point[i].ID == ID) return true;
+        return false;
+    }
+}
+
+void Input_AddTouchData(const TOUCHINPUTDATA& Data)
+{
+    // 本家と同じく、履歴が空のときは、すべての点を「触れ始めた」とし、「離した」は調べない
+    const bool hasLog = g_TouchLog.Num != 0;
+    for (int i = 0; i < Data.PointNum; i++)
+        if (!hasLog || !HasTouchID(g_TouchNow, Data.Point[i].ID)) TouchRing_Add(&g_TouchDownLog, Data.Point[i]);
+    if (hasLog)
+        for (int i = 0; i < g_TouchNow.PointNum; i++)
+            if (!HasTouchID(Data, g_TouchNow.Point[i].ID)) TouchRing_Add(&g_TouchUpLog, g_TouchNow.Point[i]);
+    TouchRing_Add(&g_TouchLog, Data);
+    g_TouchNow = Data;
+}
+
+int GetTouchInputLogNum(void) { return g_TouchLog.Num; }
+int ClearTouchInputLog(void) { TouchRing_Clear(&g_TouchLog); return 0; }
+TOUCHINPUTDATA GetTouchInputLogOne(int PeekFlag) { return TouchRing_GetOne(&g_TouchLog, PeekFlag); }
+int GetTouchInputLog(TOUCHINPUTDATA* TouchData, int GetNum, int PeekFlag) { return TouchRing_Get(&g_TouchLog, TouchData, GetNum, PeekFlag); }
+int GetTouchInputDownLogNum(void) { return g_TouchDownLog.Num; }
+int ClearTouchInputDownLog(void) { TouchRing_Clear(&g_TouchDownLog); return 0; }
+TOUCHINPUTPOINT GetTouchInputDownLogOne(int PeekFlag) { return TouchRing_GetOne(&g_TouchDownLog, PeekFlag); }
+int GetTouchInputDownLog(TOUCHINPUTPOINT* PointData, int GetNum, int PeekFlag) { return TouchRing_Get(&g_TouchDownLog, PointData, GetNum, PeekFlag); }
+int GetTouchInputUpLogNum(void) { return g_TouchUpLog.Num; }
+int ClearTouchInputUpLog(void) { TouchRing_Clear(&g_TouchUpLog); return 0; }
+TOUCHINPUTPOINT GetTouchInputUpLogOne(int PeekFlag) { return TouchRing_GetOne(&g_TouchUpLog, PeekFlag); }
+int GetTouchInputUpLog(TOUCHINPUTPOINT* PointData, int GetNum, int PeekFlag) { return TouchRing_Get(&g_TouchUpLog, PointData, GetNum, PeekFlag); }
+
 void Input_Reset(void)
 {
     ClearMouseHistory();
+    TouchRing_Clear(&g_TouchLog);
+    TouchRing_Clear(&g_TouchDownLog);
+    TouchRing_Clear(&g_TouchUpLog);
+    g_TouchNow = TOUCHINPUTDATA();
     g_MouseDispFlag = 1;
 }
 
@@ -359,5 +461,6 @@ int GetMouseInputLog2(int* Button, int* ClickX, int* ClickY, int* LogType, int L
     }
     return 0;
 }
+
 
 

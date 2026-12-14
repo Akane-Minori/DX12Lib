@@ -1,4 +1,4 @@
-#include <cstdarg>
+﻿#include <cstdarg>
 #include <cmath>
 #include <cstring>
 #include "filter.h"

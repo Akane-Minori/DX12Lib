@@ -1,4 +1,4 @@
-// text_font_substitute.cpp : 代替フォント( AddSubstitutionFontToHandle、SubSubstitutionFontToHandle )、文字の画像置き換え( AddFontImageToHandle、SubFontImageToHandle )、
+﻿// text_font_substitute.cpp : 代替フォント( AddSubstitutionFontToHandle、SubSubstitutionFontToHandle )、文字の画像置き換え( AddFontImageToHandle、SubFontImageToHandle )、
 //                             描画に使う文字の情報( 本家の GetFontCacheChar_Inline )
 
 #include "text_internal.h"

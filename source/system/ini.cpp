@@ -1,4 +1,4 @@
-#include "ini.h"
+﻿#include "ini.h"
 #include "charcode/charcode.h"
 #include "charcode/charcode_internal.h"
 

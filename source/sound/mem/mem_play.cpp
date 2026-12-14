@@ -1,4 +1,4 @@
-// Windows では、PlaySound は mmsystem.h のマクロで PlaySoundA（または PlaySoundW）に置き換わる。
+﻿// Windows では、PlaySound は mmsystem.h のマクロで PlaySoundA（または PlaySoundW）に置き換わる。
 // 呼ぶ側（利用者）が windows.h を読んでいると、PlaySound が PlaySoundA になるので、
 // 定義する側も同じ状態にそろえる（sound.h より前に読む）。
 #ifdef _WIN32

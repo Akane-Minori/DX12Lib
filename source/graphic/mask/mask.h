@@ -1,4 +1,6 @@
-#pragma once
+﻿#pragma once
+
+#include <stddef.h>
 
 // ------------------------------------------------------------------------------------------------
 // マスク
@@ -42,6 +44,15 @@ int MakeMask(int Width, int Height);
 int LoadMask(const char* FileName);
 // 画像ファイルを分割して、マスクデータを作る。成功で 0、失敗で -1( HandleArray は全て -1 )
 int LoadDivMask(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray);
+int LoadMaskWithStrLen(const char* FileName, size_t FileNameLength);
+int LoadDivMaskWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray);
+// メモリ上の画像ファイルイメージから、マスクデータを作る( LoadMask、LoadDivMask のメモリ版 )
+int CreateMaskFromMem(const void* FileImage, int FileImageSize);
+int CreateDivMaskFromMem(const void* FileImage, int FileImageSize, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray);
+// マスク画面の矩形を、マスクデータに写す( 矩形とマスクデータの大きさが違うと -1 )
+int GetMaskScreenData(int x1, int y1, int x2, int y2, int MaskHandle);
+// マスクを使う設定かを得る( GetUseMaskScreenFlag と同じ )
+int GetMaskUseFlag(void);
 // マスクデータを削除する
 int DeleteMask(int MaskHandle);
 // マスクデータを全て削除する
@@ -59,3 +70,4 @@ int DrawFillMask(int x1, int y1, int x2, int y2, int MaskHandle);
 int DrawMaskToDirectData(int x, int y, int Width, int Height, const void* MaskData, int TransMode);
 // メモリ上のデータを、マスク画面の指定の範囲に、タイル状に並べて埋める
 int DrawFillMaskToDirectData(int x1, int y1, int x2, int y2, int Width, int Height, const void* MaskData);
+

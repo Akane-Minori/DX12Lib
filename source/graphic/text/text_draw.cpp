@@ -1,4 +1,4 @@
-// text_draw.cpp : 文字列の描画( 通常、float 座標版、長さ指定、縁の色つきの書式指定、描画可能領域で折り返す DrawObtains 系 )
+﻿// text_draw.cpp : 文字列の描画( 通常、float 座標版、長さ指定、縁の色つきの書式指定、描画可能領域で折り返す DrawObtains 系 )
 
 // std::min / std::max を使うので、windows.h を読む前に、min / max のマクロを無効にしておく
 #ifdef _WIN32

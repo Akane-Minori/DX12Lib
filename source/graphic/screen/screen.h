@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <windows.h>
 
 // 描画先画面指定用定義
@@ -10,6 +10,8 @@
 
 int ClearDrawScreen(void);
 int ScreenFlip(void);
+// 裏画面の内容を表画面に反映する( 本家の Direct3D11 版は、ScreenFlip と同じ動き。ScreenFlip の戻り値を返す )
+int ScreenCopy(void);
 
 // ScreenFlip で、垂直同期を待つかを設定する( 既定 TRUE。初期化の後でも有効。常に 0 を返す )
 int SetWaitVSyncFlag(int Flag);
@@ -96,4 +98,5 @@ int SaveDrawValidGraphToBMP(int GrHandle, int x1, int y1, int x2, int y2, const 
 int SaveDrawValidGraphToBMPWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength);
 int SaveDrawValidGraphToDDS(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName);
 int SaveDrawValidGraphToDDSWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength);
+
 

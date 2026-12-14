@@ -1,4 +1,4 @@
-#include "graphic_internal.h"
+﻿#include "graphic_internal.h"
 #include "primitive/primitive_internal.h"
 #include "image/image_internal.h"
 #include "filter/filter_internal.h"
@@ -73,12 +73,70 @@ void Graphic_SetAlphaTestConstants(UINT RootIndex, int Key)
 // ------------------------------------------------------------------------------------------------
 // ブレンドの種類に対応する、出力先のブレンド設定( 本家の g_DefaultBlendDescArray と同じ。ALPHA のα側だけ今までのまま )
 // ------------------------------------------------------------------------------------------------
+// カスタムブレンド( SetDrawCustomBlendMode )の登録表
+struct CustomBlendInfo
+{
+	int Enable, SrcRGB, DestRGB, OpRGB, SrcA, DestA, OpA;
+};
+static const int MaxCustomBlendCount = 256;
+static CustomBlendInfo g_CustomBlends[MaxCustomBlendCount];
+static int g_CustomBlendCount = 0;
+
+// DX_BLEND_*( 0〜10 )を D3D12 の値に変える( 本家の DxBlendTypeToD3D11Table と同じ )
+static const D3D12_BLEND g_DxBlendToD3D12[] =
+{
+	D3D12_BLEND_ZERO, D3D12_BLEND_ONE, D3D12_BLEND_SRC_COLOR, D3D12_BLEND_INV_SRC_COLOR,
+	D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_DEST_COLOR, D3D12_BLEND_INV_DEST_COLOR,
+	D3D12_BLEND_DEST_ALPHA, D3D12_BLEND_INV_DEST_ALPHA, D3D12_BLEND_SRC_ALPHA_SAT
+};
+// DX_BLENDOP_*( 0〜4 )を D3D12 の値に変える( 本家の DxBlendOpToD3D11Table と同じ )
+static const D3D12_BLEND_OP g_DxBlendOpToD3D12[] =
+{
+	D3D12_BLEND_OP_ADD, D3D12_BLEND_OP_SUBTRACT, D3D12_BLEND_OP_REV_SUBTRACT, D3D12_BLEND_OP_MIN, D3D12_BLEND_OP_MAX
+};
+
+int Graphic_RegisterCustomBlend(int Enable, int SrcRGB, int DestRGB, int OpRGB, int SrcA, int DestA, int OpA)
+{
+	const int blendNum = (int)(sizeof(g_DxBlendToD3D12) / sizeof(g_DxBlendToD3D12[0]));
+	const int opNum = (int)(sizeof(g_DxBlendOpToD3D12) / sizeof(g_DxBlendOpToD3D12[0]));
+	if (SrcRGB < 0 || SrcRGB >= blendNum || DestRGB < 0 || DestRGB >= blendNum || SrcA < 0 || SrcA >= blendNum || DestA < 0 || DestA >= blendNum ||
+		OpRGB < 0 || OpRGB >= opNum || OpA < 0 || OpA >= opNum) return RenderBlend_Alpha;
+
+	const CustomBlendInfo key = { Enable ? 1 : 0, SrcRGB, DestRGB, OpRGB, SrcA, DestA, OpA };
+	for (int i = 0; i < g_CustomBlendCount; i++)
+	{
+		const CustomBlendInfo& c = g_CustomBlends[i];
+		if (c.Enable == key.Enable && c.SrcRGB == key.SrcRGB && c.DestRGB == key.DestRGB && c.OpRGB == key.OpRGB &&
+			c.SrcA == key.SrcA && c.DestA == key.DestA && c.OpA == key.OpA) return RenderBlend_Count + i;
+	}
+	if (g_CustomBlendCount >= MaxCustomBlendCount) return RenderBlend_Alpha;
+	g_CustomBlends[g_CustomBlendCount] = key;
+	return RenderBlend_Count + g_CustomBlendCount++;
+}
+
+int Graphic_GetCustomBlendCount() { return g_CustomBlendCount; }
+
 D3D12_RENDER_TARGET_BLEND_DESC Graphic_MakeBlendDesc(int Blend)
 {
 	D3D12_RENDER_TARGET_BLEND_DESC d = {};
 	d.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
 	d.BlendOp = D3D12_BLEND_OP_ADD;
 	d.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+	if (Blend >= RenderBlend_Count)
+	{
+		// カスタムブレンド：登録した設定のとおりにする( 本家の Graphics_D3D11_DeviceState_SetupBlendState の CUSTOM と同じ )
+		const int index = Blend - RenderBlend_Count;
+		if (index >= g_CustomBlendCount) return d;
+		const CustomBlendInfo& c = g_CustomBlends[index];
+		d.BlendEnable = c.Enable ? TRUE : FALSE;
+		d.SrcBlend = g_DxBlendToD3D12[c.SrcRGB];
+		d.DestBlend = g_DxBlendToD3D12[c.DestRGB];
+		d.BlendOp = g_DxBlendOpToD3D12[c.OpRGB];
+		d.SrcBlendAlpha = g_DxBlendToD3D12[c.SrcA];
+		d.DestBlendAlpha = g_DxBlendToD3D12[c.DestA];
+		d.BlendOpAlpha = g_DxBlendOpToD3D12[c.OpA];
+		return d;
+	}
 	switch (Blend)
 	{
 	case RenderBlend_Alpha:
@@ -548,4 +606,5 @@ void Graphic_FlushBatchNoMask()
 
 	g_BatchKind = BatchKind::None;
 }
+
 

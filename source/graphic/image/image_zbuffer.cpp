@@ -1,4 +1,4 @@
-#include "image.h"
+﻿#include "image.h"
 #include "../draw_setting/draw_setting.h"
 #include "../draw_setting/draw_setting_internal.h"
 

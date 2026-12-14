@@ -1,6 +1,7 @@
-#include "system.h"
+﻿#include "system.h"
 #include "system_internal.h"
 #include "graphic/graphic_internal.h"
+#include "graphic/image/image_internal.h"
 
 #include "../window/window_internal.h"
 #include <wrl/client.h>
@@ -94,6 +95,8 @@ int ProcessMessage(void)
         ProcessActKeyInput();               // アクティブな入力ハンドルの編集（本家と同じく、ここで呼ぶ）
         DeleteRequestHandleDelete(0);
         AsyncLoader_ProcessMainThreadRequests();
+
+        GraphicImage_PauseGraphUpdate();    // LoadPauseGraph の画像を出す( 本家の WM_ACTIVATE と WM_PAINT の DrawBackGraph )
 
         // 非アクティブの間は、ここで待つ（SetAlwaysRunFlag が FALSE のとき。本家と同じ）
         if (!Window_IsStopRequired()) return 0;
@@ -715,4 +718,5 @@ int GetRectSize(const RECT* Rect, int* Width, int* Height)
 
 	return 0;
 }
+
 

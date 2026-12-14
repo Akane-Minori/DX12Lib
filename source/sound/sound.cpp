@@ -1,4 +1,4 @@
-#include "sound.h"
+﻿#include "sound.h"
 
 // miniaudio の実装は、このファイルだけに持たせる
 // sound_internal.h が miniaudio.h を読むので、それより前に定義しておく

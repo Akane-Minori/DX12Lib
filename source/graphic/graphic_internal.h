@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <d3d12.h>
 #include <cstddef>
 #include <wrl/client.h>
@@ -71,6 +71,11 @@ enum RenderBlend
 };
 // ブレンドの種類に対応する、出力先のブレンド設定を作る( 本家の D3D11 の表と同じ。範囲外は RenderBlend_None )
 D3D12_RENDER_TARGET_BLEND_DESC Graphic_MakeBlendDesc(int Blend);
+// カスタムブレンド( SetDrawCustomBlendMode )を登録し、ブレンドの種類( RenderBlend_Count + 登録番号 )を返す。同じ設定は同じ番号。
+// 値が表の範囲外のとき、または登録が上限( 256 )のときは RenderBlend_Alpha を返す( 本家の DX_BLENDMODE_CUSTOM の既定値と同じ )
+int Graphic_RegisterCustomBlend(int Enable, int SrcRGB, int DestRGB, int OpRGB, int SrcA, int DestA, int OpA);
+// 登録済みのカスタムブレンドの数。ブレンドの種類は 0 〜 RenderBlend_Count + この数 - 1 が有効
+int Graphic_GetCustomBlendCount();
 extern int g_BatchBlend;
 // 溜めている描画のアルファテスト( 0：なし、それ以外：( モード << 8 ) | 値 )
 extern int g_BatchAlphaTest;
@@ -108,4 +113,5 @@ extern unsigned int g_GraphicFrameSerial;
 
 // スクリーン座標→NDC座標変換(現在の描画先のサイズを基準にする、共通処理)
 void Graphic_ScreenToNDC(float x, float y, float& ndcX, float& ndcY);
+
 

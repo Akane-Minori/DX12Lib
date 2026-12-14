@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <d3d12.h>
 #include <vector>
 #include <wrl/client.h>
@@ -105,6 +105,9 @@ extern std::vector<ImageInstanceData> g_ImageInstances;
 
 
 
+// メモリ上の画像ファイルイメージから、グラフィックハンドルを作る( LoadGraph と同じ扱い )。失敗は -1
+int GraphicImage_CreateFromMemory(const void* FileImage, int FileImageSize);
+
 // 画像アセット管理の初期化・終了(dx12lib.cppから呼ぶ)
 int  GraphicImage_Init();
 void GraphicImage_End();
@@ -147,9 +150,15 @@ extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pPolyVB;
 extern UINT g_PolyVBUsed;                        // 今フレームで使った個数
 extern std::vector<PolyVertex> g_PolyVertices;   // 今溜めている頂点( 三角形のリスト )
 extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchPolySrv; // 今のバッチの画像の SRV
-// ポリゴン描画用の描画設定(PSO)を取得する( 作り方は GraphicImage_GetPSO と同じ )
 // 画像なしの描画に使う白い画像が、今あるか( GetGraphNum で数から除く )
 bool GraphicPoly_HasWhiteImage();
+// LoadPauseGraph の画像を、ウィンドウに出す( 本家の DrawBackGraph )。出せたら 0、画像が無いか出せないなら -1
+int GraphicImage_DrawPauseGraph();
+// LoadPauseGraph の画像があって、アプリが非アクティブなら、ScreenFlip を取りやめる( TRUE )
+int GraphicImage_PauseGraphFlipCancel();
+// ProcessMessage から呼ぶ：非アクティブになったとき、また、非アクティブの間に再描画が必要になったとき( SetAlwaysRunFlag が FALSE で最小化されていない )に、画像を出す
+void GraphicImage_PauseGraphUpdate();
+// ポリゴン描画用の描画設定(PSO)を取得する( 作り方は GraphicImage_GetPSO と同じ )
 ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0);
 
 // 画像描画用のバッチに矩形を積む(image_draw.cppから呼ぶ)
@@ -180,4 +189,5 @@ struct GraphicCreateSetting
 	int DrawValidZBufferBitDepth;  // SetCreateDrawValidGraphZBufferBitDepth( 0：既定( 16 ) )
 };
 const GraphicCreateSetting* GraphicImage_GetCreateSetting();
+
 

@@ -1,4 +1,4 @@
-#include "window.h"
+﻿#include "window.h"
 #include "../system/system_internal.h"
 #include "../system/charcode/charcode.h"
 #include "window_internal.h"
@@ -315,6 +315,43 @@ int Window_IsStopRequired(void)
     return (!glfwGetWindowAttrib(g_pWindow, GLFW_FOCUSED) || glfwGetWindowAttrib(g_pWindow, GLFW_ICONIFIED)) ? TRUE : FALSE;
 }
 
+// 再描画が必要になった通知( 本家の WM_PAINT )
+static int g_PaintRequested = FALSE;
+
+static void OnWindowRefresh(GLFWwindow*)
+{
+    g_PaintRequested = TRUE;
+}
+
+int Window_TakePaintRequest(void)
+{
+    const int Result = g_PaintRequested;
+    g_PaintRequested = FALSE;
+    return Result;
+}
+
+int Window_GetAlwaysRunFlag(void)
+{
+    return g_AlwaysRunFlag;
+}
+
+int Window_IsMinimized(void)
+{
+    return (g_pWindow != nullptr && glfwGetWindowAttrib(g_pWindow, GLFW_ICONIFIED)) ? TRUE : FALSE;
+}
+
+int Window_GetActiveFlag(void)
+{
+    if (g_pWindow == nullptr) return TRUE;
+    // 本家の ActiveFlag は WM_ACTIVATEAPP で変わる：アプリ全体の状態。
+    // 同じアプリの別のウィンドウが前面にあるときも、アクティブ。メインウィンドウが最小化されているときは、非アクティブ
+    if (glfwGetWindowAttrib(g_pWindow, GLFW_ICONIFIED)) return FALSE;
+    DWORD ForegroundProcessId = 0;
+    const HWND Foreground = GetForegroundWindow();
+    if (Foreground != nullptr) GetWindowThreadProcessId(Foreground, &ForegroundProcessId);
+    return ForegroundProcessId == GetCurrentProcessId() ? TRUE : FALSE;
+}
+
 void Window_WaitEvents(void)
 {
     glfwWaitEventsTimeout(0.01);
@@ -424,6 +461,7 @@ int Window_Init()
 
     ApplyWindowStyle(false);
     glfwSetWindowSizeCallback(g_pWindow, OnWindowSize);
+    glfwSetWindowRefreshCallback(g_pWindow, OnWindowRefresh);
     glfwShowWindow(g_pWindow);
 
     Input_AttachWindow(g_pWindow);      // 入力（キー・マウス）を使えるようにする
@@ -459,6 +497,7 @@ int Window_ProcessEvents()
     }
 
     Input_ProcessJoypadChange();        // 接続が変わっていたら、ジョイパッドを調べ直す
+    Input_ProcessJoypadVibration();     // 振動の時間切れと、非アクティブでの停止
     return 0;
 }
 
@@ -761,4 +800,5 @@ int SetClipboardTextWithStrLen(const char* Text, size_t TextLength)
     if (Text == nullptr || TextLength > static_cast<size_t>(INT_MAX)) return -1;
     return StoreClipboardText(Text, static_cast<int>(TextLength));
 }
+
 

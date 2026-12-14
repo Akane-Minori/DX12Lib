@@ -1,4 +1,4 @@
-#ifndef _WIN32
+﻿#ifndef _WIN32
 
 #include "../sound.h"
 #include "../sound_internal.h"

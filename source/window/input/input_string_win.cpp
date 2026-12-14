@@ -1,4 +1,4 @@
-// 文字入力の Windows の受け口。GLFW の文字の通知は制御コードが届かないので、
+﻿// 文字入力の Windows の受け口。GLFW の文字の通知は制御コードが届かないので、
 // ウィンドウプロシージャを差し込んで、本家と同じく WM_CHAR と WM_KEYDOWN を受ける。
 // 日本語入力（IME）の状態は、本家と同じく Imm で WM_IME_* から読む。
 // メッセージは、そのまま GLFW に渡す（本家のように IME の表示を隠したり、確定文字を自分で積んだりはしない）。
@@ -9,6 +9,7 @@
 #include "input.h"
 #include "input_internal.h"
 #include "../../system/system.h"                // TRUE, FALSE
+#include "../window_internal.h"                 // Window_ClientToScreenPos
 
 #define GLFW_EXPOSE_NATIVE_WIN32
 #define GLFW_INCLUDE_NONE
@@ -388,8 +389,34 @@ static void OnIMEOpenStatus(HWND Window)
     ImmReleaseContext(Window, Imc);
 }
 
+// タッチ( WM_TOUCH )。離れた点は含めない( 本家と同じ )
+static bool OnTouch(HWND Window, WPARAM wParam, LPARAM lParam)
+{
+    const UINT num = LOWORD(wParam);
+    if (num == 0) return false;
+    std::vector<TOUCHINPUT> inputs(num);
+    if (!GetTouchInputInfo((HTOUCHINPUT)lParam, num, inputs.data(), sizeof(TOUCHINPUT))) return false;
+
+    TOUCHINPUTDATA data = {};
+    data.Time = (long long)inputs[0].dwTime * 1000;
+    for (UINT i = 0; i < num && data.PointNum < TOUCHINPUTPOINT_MAX; i++)
+    {
+        if (inputs[i].dwFlags & TOUCHEVENTF_UP) continue;
+        POINT pos = { inputs[i].x / 100, inputs[i].y / 100 };
+        ScreenToClient(Window, &pos);
+        TOUCHINPUTPOINT& point = data.Point[data.PointNum++];
+        point.ID = inputs[i].dwID;
+        Window_ClientToScreenPos((double)pos.x, (double)pos.y, &point.PositionX, &point.PositionY);
+    }
+    Input_AddTouchData(data);
+    CloseTouchInputHandle((HTOUCHINPUT)lParam);
+    return true;
+}
+
 static LRESULT CALLBACK CharReceiverProc(HWND Window, UINT Message, WPARAM wParam, LPARAM lParam)
 {
+    if (Message == WM_TOUCH && OnTouch(Window, wParam, lParam)) return 0;
+
     if (Message == WM_CHAR) OnChar(wParam);
     else if (Message == WM_KEYDOWN) OnKeyDown(wParam);
     else if (Message == WM_IME_STARTCOMPOSITION || Message == WM_IME_ENDCOMPOSITION || Message == WM_IME_COMPOSITION)
@@ -425,6 +452,9 @@ void Input_AttachCharReceiver(void* GlfwWindow)
     g_PrevWindowProc = (WNDPROC)SetWindowLongPtrW(g_ReceiverWindow, GWLP_WNDPROC, (LONG_PTR)CharReceiverProc);
     if (g_PrevWindowProc == nullptr) g_ReceiverWindow = nullptr;
 
+    // ウインドウをタッチ対応に登録する( 本家と同じ )
+    if (g_ReceiverWindow != nullptr) RegisterTouchWindow(g_ReceiverWindow, 0);
+
     // IME の状態を消す。IME を使わない設定なら入力コンテキストを外す（本家 InitializeInputCharBuf）
     IMEResetState();
     if (g_ReceiverWindow != nullptr && g_IMEOSSet == FALSE)
@@ -443,4 +473,5 @@ void Input_DetachCharReceiver(void)
     g_IMEContext = nullptr;      // ウィンドウと一緒に無効になる
     g_PrevWindowProc = nullptr;
 }
+
 

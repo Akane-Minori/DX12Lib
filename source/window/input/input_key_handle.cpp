@@ -1,4 +1,4 @@
-// 文字列の入力ハンドル（本家 DxInputString.cpp のキー入力データ）。
+﻿// 文字列の入力ハンドル（本家 DxInputString.cpp のキー入力データ）。
 // 文字列は、本家の wchar_t（Windows）と同じく UTF-16 の単位で持つ。
 // 引数と戻り値の文字列の形式は SetUseCharCodeFormat で、文字の位置もその形式で数える。
 // 入力の編集は input_key_handle_edit.cpp。描画は、まだ無い。

@@ -1,4 +1,4 @@
-#include "async_loader_internal.h"
+﻿#include "async_loader_internal.h"
 #include "handle.h"
 #include <chrono>
 #include <deque>

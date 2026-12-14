@@ -1,4 +1,4 @@
-#include <cmath>
+﻿#include <cmath>
 #include <string>
 #include <vector>
 #include "image.h"
@@ -9,6 +9,7 @@
 #include "../graphic_internal.h"
 #include "../screen/screen.h"
 #include "../screen/screen_internal.h"
+#include "../../window/window_internal.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -294,11 +295,13 @@ int GetUseBlendGraphCreateFlag(void)
 }
 
 // 画像ファイルを読み込んで、ハンドルを作る( Reverse なら、画像全体を左右反転する )
-static int LoadGraphCore(const char* FileName, bool Reverse)
+static int LoadGraphCore(const char* FileName, bool Reverse, const void* FileImage = nullptr, int FileImageSize = 0)
 {
 	// 1. stb_imageでRGBA8として読み込む（チャンネル数を強制的に4に指定）
 	int width, height, channels;
-	unsigned char* pixels = stbi_load(FileName, &width, &height, &channels, 4);
+	unsigned char* pixels = FileImage != nullptr
+		? stbi_load_from_memory((const unsigned char*)FileImage, FileImageSize, &width, &height, &channels, 4)
+		: stbi_load(FileName, &width, &height, &channels, 4);
 	if (!pixels) return -1;
 
 	if (Reverse)
@@ -705,6 +708,12 @@ static std::string ClipFileName(const char* FileName, size_t FileNameLength)
 	return std::string(FileName, length);
 }
 
+int GraphicImage_CreateFromMemory(const void* FileImage, int FileImageSize)
+{
+	if (FileImage == nullptr || FileImageSize <= 0) return -1;
+	return LoadGraphCore(nullptr, false, FileImage, FileImageSize);
+}
+
 int LoadGraph(const char* FileName)
 {
 	return LoadGraphCore(FileName, false);
@@ -877,4 +886,118 @@ int FillRectGraph(int GrHandle, int x, int y, int Width, int Height, int Red, in
 			Red * brightRed / 255, Green * brightGreen / 255, Blue * brightBlue / 255, Alpha) ? 0 : -1;
 	}
 	return FillTextureRect(GrHandle, x, y, Width, Height, Red, Green, Blue, Alpha);
+}
+
+
+// ------------------------------------------------------------------------------------------------
+// LoadPauseGraph：アプリが非アクティブのときに出す画像( 本家の WinData.PauseGraph と PauseGraphHandle )
+//   本家と同じく、画像のデータ( RGBA )を持ち続け、描くときにハンドルが無効なら作り直す。読み込んだ時点では、ハンドルは作らない
+// ------------------------------------------------------------------------------------------------
+static std::vector<unsigned char> g_PauseGraphRgba;   // 空なら、画像なし
+static int g_PauseGraphWidth = 0, g_PauseGraphHeight = 0;
+static int g_PauseGraphHandle = -1;
+static bool g_DrawBackGraphFlag = false;   // GraphicImage_DrawPauseGraph の実行中
+static bool g_PauseGraphPrevActive = true; // 前に調べたときのアクティブ状態
+
+int LoadPauseGraph(const char* FileName)
+{
+	// 本家と同じ：画像の指定がなければ何もしない( 解除はできない )。初期化前も何もしない
+	if (FileName == nullptr) return 0;
+	if (DxLib_InitializeFlag != TRUE) return 0;
+
+	int width = 0, height = 0, channels = 0;
+	unsigned char* pixels = stbi_load(FileName, &width, &height, &channels, 4);
+	if (pixels == nullptr) return -1;
+
+	// すでに画像がある場合は破棄
+	if (!g_PauseGraphRgba.empty() && g_PauseGraphHandle >= 0 && GraphicImage_Find(g_PauseGraphHandle) != nullptr)
+		DeleteGraph(g_PauseGraphHandle);
+	g_PauseGraphHandle = -1;
+
+	g_PauseGraphRgba.assign(pixels, pixels + (size_t)width * (size_t)height * 4);
+	g_PauseGraphWidth = width;
+	g_PauseGraphHeight = height;
+	stbi_image_free(pixels);
+	return 0;
+}
+
+int GraphicImage_DrawPauseGraph()
+{
+	if (g_PauseGraphRgba.empty()) return -1;
+
+	// ハンドルが無効になっていたら作り直す
+	if (g_PauseGraphHandle < 0 || GraphicImage_Find(g_PauseGraphHandle) == nullptr)
+	{
+		g_PauseGraphHandle = MakeGraph(g_PauseGraphWidth, g_PauseGraphHeight);
+		if (g_PauseGraphHandle < 0) return -1;
+		GraphicImage_UpdateRegion(g_PauseGraphHandle, 0, 0, g_PauseGraphWidth, g_PauseGraphHeight, g_PauseGraphRgba.data(), g_PauseGraphWidth * 4);
+	}
+
+	g_DrawBackGraphFlag = true;
+
+	// 描画の設定を保存する( 本家の Graphics_DrawSetting_GetScreenDrawSettingInfo )
+	const int oldScreen = GetDrawScreen();
+	int blendMode = 0, blendParam = 0, red = 255, green = 255, blue = 255, alphaTestMode = -1, alphaTestParam = 0;
+	GetDrawBlendMode(&blendMode, &blendParam);
+	GetDrawBright(&red, &green, &blue);
+	GetDrawAlphaTest(&alphaTestMode, &alphaTestParam);
+	const int drawMode = GetDrawMode();
+	const int waitVSync = GetWaitVSyncFlag();
+	RECT area = {};
+	const bool hasArea = DrawSetting_GetDrawArea(&area);
+
+	SetDrawScreen(DX_SCREEN_BACK);
+	SetDrawMode(DX_DRAWMODE_BILINEAR);
+	SetWaitVSyncFlag(FALSE);
+
+	int screenW = 0, screenH = 0;
+	GetDrawScreenSize(&screenW, &screenH);
+
+	// 裏画面を、一時的な画像に保存する
+	const int backUp = MakeGraph(screenW, screenH);
+	if (backUp >= 0) GetDrawScreenGraph(0, 0, screenW, screenH, backUp, TRUE);
+
+	// 画面一杯に描く
+	if (g_PauseGraphWidth == screenW && g_PauseGraphHeight == screenH) DrawGraph(0, 0, g_PauseGraphHandle, FALSE);
+	else DrawExtendGraph(0, 0, screenW, screenH, g_PauseGraphHandle, FALSE);
+
+	// 表画面にコピーして、裏画面を元に戻す
+	ScreenCopy();
+	if (backUp >= 0)
+	{
+		DrawGraph(0, 0, backUp, FALSE);
+		DeleteGraph(backUp);
+	}
+
+	// 描画の設定を戻す
+	SetDrawScreen(oldScreen);
+	if (hasArea) SetDrawArea(area.left, area.top, area.right, area.bottom);
+	SetDrawBlendMode(blendMode, blendParam);
+	SetDrawBright(red, green, blue);
+	SetDrawAlphaTest(alphaTestMode, alphaTestParam);
+	SetDrawMode(drawMode);
+	SetWaitVSyncFlag(waitVSync);
+
+	g_DrawBackGraphFlag = false;
+	return 0;
+}
+
+// 本家の ScreenFlip の取りやめ条件：アプリが非アクティブで、DrawBackGraph の実行中ではなく、画像がある( SetAlwaysRunFlag は見ない )
+int GraphicImage_PauseGraphFlipCancel()
+{
+	if (g_PauseGraphRgba.empty() || g_DrawBackGraphFlag) return FALSE;
+	return Window_GetActiveFlag() ? FALSE : TRUE;
+}
+
+void GraphicImage_PauseGraphUpdate()
+{
+	const bool active = Window_GetActiveFlag() != FALSE;
+	const bool paint = Window_TakePaintRequest() != FALSE;
+	const bool deactivated = g_PauseGraphPrevActive && !active;
+	g_PauseGraphPrevActive = active;
+	if (g_PauseGraphRgba.empty() || g_DrawBackGraphFlag) return;
+
+	// 本家：非アクティブになったとき( WM_ACTIVATE )は必ず出す。非アクティブの間の WM_PAINT は、SetAlwaysRunFlag が FALSE で、最小化されていないときだけ出す
+	if (deactivated || (!active && paint && !Window_GetAlwaysRunFlag() && !Window_IsMinimized()))
+		GraphicImage_DrawPauseGraph();
 }

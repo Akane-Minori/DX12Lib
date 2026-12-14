@@ -196,4 +196,6 @@ target_link_libraries(DX12LibTest100 PRIVATE DX12Library Threads::Threads)
 # 垂直同期とFPSの確認用( WaitVSync、GetWaitVSyncFlag、GetFPS )
 add_executable(DX12LibTest101 "source/main101.cpp")
 target_link_libraries(DX12LibTest101 PRIVATE DX12Library Threads::Threads)
+# main101.cpp は image_internal.h を include する( image_vs.h などの、シェーダーから作ったヘッダーが要る )
+target_include_directories(DX12LibTest101 PRIVATE "${SHADER_GEN_DIR}")
 

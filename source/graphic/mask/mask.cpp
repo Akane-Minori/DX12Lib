@@ -1,4 +1,4 @@
-// マスク( マスクデータとマスク画面のバッファ。描画への効果は mask_draw.cpp。読み込みは、非同期にも対応 )
+﻿// マスク( マスクデータとマスク画面のバッファ。描画への効果は mask_draw.cpp。読み込みは、非同期にも対応 )
 #include "mask.h"
 #include "mask_internal.h"
 #include "../graphic_internal.h"
@@ -508,16 +508,58 @@ int MakeMask(int Width, int Height)
 	return Mask_MakeMask_UseGParam(Width, Height, GetASyncLoadFlag());
 }
 
-// --- LoadMask
-static int Mask_LoadMask_Static(int MaskHandle, const char* FileName)
+// 長さの手前に \0 があれば、そこまでをファイル名にする
+static std::string Mask_ClipName(const char* FileName, size_t FileNameLength)
+{
+	size_t length = 0;
+	while (length < FileNameLength && FileName[length] != '\0') length++;
+	return std::string(FileName, length);
+}
+
+// --- LoadMask / CreateMaskFromMem
+// 画像の読み込み元( ファイルか、メモリ上のファイルイメージ )。非同期のときは、値でワーカーに渡す
+struct MaskImageSource
+{
+	std::string Path;
+	std::vector<unsigned char> Image;
+	bool FromMemory;
+};
+
+static MaskImageSource Mask_FileSource(const char* FileName)
+{
+	MaskImageSource source;
+	source.Path = FileName;
+	source.FromMemory = false;
+	return source;
+}
+
+static MaskImageSource Mask_MemorySource(const void* FileImage, int FileImageSize)
+{
+	MaskImageSource source;
+	const unsigned char* top = (const unsigned char*)FileImage;
+	source.Image.assign(top, top + FileImageSize);
+	source.FromMemory = true;
+	return source;
+}
+
+// RGBA8 で読み込む( 失敗は NULL。解放は stbi_image_free )
+static unsigned char* Mask_LoadPixels(const MaskImageSource& Source, int* Width, int* Height)
+{
+	int channels = 0;
+	if (Source.FromMemory)
+		return stbi_load_from_memory(Source.Image.data(), (int)Source.Image.size(), Width, Height, &channels, 4);
+	return stbi_load(Source.Path.c_str(), Width, Height, &channels, 4);
+}
+
+static int Mask_LoadMask_Static(int MaskHandle, const MaskImageSource& Source)
 {
 	if (g_Mask.InitializeFlag == FALSE) return -1;
 
 	MaskHandleData* mask = Mask_Find(MaskHandle);
 	if (mask == nullptr) return -1;
 
-	int width = 0, height = 0, channels = 0;
-	unsigned char* pixels = stbi_load(FileName, &width, &height, &channels, 4);
+	int width = 0, height = 0;
+	unsigned char* pixels = Mask_LoadPixels(Source, &width, &height);
 	if (pixels == nullptr) return -1;
 
 	const int result = Mask_CreateFromPixels(mask, width, height, pixels, width, 0, 0);
@@ -525,7 +567,7 @@ static int Mask_LoadMask_Static(int MaskHandle, const char* FileName)
 	return result;
 }
 
-static int Mask_LoadMask_UseGParam(const char* FileName, int ASyncLoadFlag)
+static int Mask_LoadMask_UseGParam(const MaskImageSource& Source, int ASyncLoadFlag)
 {
 	if (g_Mask.InitializeFlag == FALSE) return -1;
 
@@ -535,12 +577,10 @@ static int Mask_LoadMask_UseGParam(const char* FileName, int ASyncLoadFlag)
 
 	if (ASyncLoadFlag != FALSE)
 	{
-		// ワーカーに渡すので、文字列は複製する
-		const std::string path = FileName;
 		IncASyncLoadCount(maskHandle, -1);
-		const int jobId = AsyncLoader_AddJob([maskHandle, path]()
+		const int jobId = AsyncLoader_AddJob([maskHandle, Source]()
 		{
-			const int result = Mask_LoadMask_Static(maskHandle, path.c_str());
+			const int result = Mask_LoadMask_Static(maskHandle, Source);
 			Mask_FinishASync(maskHandle, result);
 			if (result < 0) HandleTable_Sub(Mask_GetTable(), maskHandle, FALSE, TRUE);
 		});
@@ -554,7 +594,7 @@ static int Mask_LoadMask_UseGParam(const char* FileName, int ASyncLoadFlag)
 		return maskHandle;
 	}
 
-	if (Mask_LoadMask_Static(maskHandle, FileName) < 0)
+	if (Mask_LoadMask_Static(maskHandle, Source) < 0)
 	{
 		HandleTable_Sub(table, maskHandle, ASyncLoadFlag, FALSE);
 		return -1;
@@ -565,17 +605,29 @@ static int Mask_LoadMask_UseGParam(const char* FileName, int ASyncLoadFlag)
 int LoadMask(const char* FileName)
 {
 	if (FileName == nullptr) return -1;
-	return Mask_LoadMask_UseGParam(FileName, GetASyncLoadFlag());
+	return Mask_LoadMask_UseGParam(Mask_FileSource(FileName), GetASyncLoadFlag());
+}
+
+int LoadMaskWithStrLen(const char* FileName, size_t FileNameLength)
+{
+	if (FileName == nullptr) return -1;
+	return LoadMask(Mask_ClipName(FileName, FileNameLength).c_str());
+}
+
+int CreateMaskFromMem(const void* FileImage, int FileImageSize)
+{
+	if (FileImage == nullptr || FileImageSize <= 0) return -1;
+	return Mask_LoadMask_UseGParam(Mask_MemorySource(FileImage, FileImageSize), GetASyncLoadFlag());
 }
 
 // --- LoadDivMask
 // HandleArray の AllNum 個のハンドルに、分割した画像を入れる。失敗なら -1( ハンドルは、呼んだ側が削除する )
-static int Mask_LoadDivMask_Static(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, const int* HandleArray)
+static int Mask_LoadDivMask_Static(const MaskImageSource& Source, int AllNum, int XNum, int YNum, int XSize, int YSize, const int* HandleArray)
 {
 	if (g_Mask.InitializeFlag == FALSE) return -1;
 
-	int width = 0, height = 0, channels = 0;
-	unsigned char* pixels = stbi_load(FileName, &width, &height, &channels, 4);
+	int width = 0, height = 0;
+	unsigned char* pixels = Mask_LoadPixels(Source, &width, &height);
 	if (pixels == nullptr) return -1;
 
 	// 分割した大きさが、元の画像からはみ出す場合は失敗( 本家と同じ判定 )
@@ -602,7 +654,7 @@ static int Mask_LoadDivMask_Static(const char* FileName, int AllNum, int XNum, i
 	return 0;
 }
 
-static int Mask_LoadDivMask_UseGParam(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize,
+static int Mask_LoadDivMask_UseGParam(const MaskImageSource& Source, int AllNum, int XNum, int YNum, int XSize, int YSize,
 	int* HandleArray, int ASyncLoadFlag)
 {
 	if (g_Mask.InitializeFlag == FALSE) return -1;
@@ -620,14 +672,13 @@ static int Mask_LoadDivMask_UseGParam(const char* FileName, int AllNum, int XNum
 
 	if (ASyncLoadFlag != FALSE)
 	{
-		// ワーカーに渡すので、文字列とハンドルの配列は複製する
-		const std::string path = FileName;
+		// ワーカーに渡すので、ハンドルの配列は複製する
 		const std::vector<int> handles(HandleArray, HandleArray + AllNum);
 		for (int i = 0; i < AllNum; i++) IncASyncLoadCount(handles[i], -1);
 
-		const int jobId = AsyncLoader_AddJob([path, handles, AllNum, XNum, YNum, XSize, YSize]()
+		const int jobId = AsyncLoader_AddJob([Source, handles, AllNum, XNum, YNum, XSize, YSize]()
 		{
-			const int result = Mask_LoadDivMask_Static(path.c_str(), AllNum, XNum, YNum, XSize, YSize, handles.data());
+			const int result = Mask_LoadDivMask_Static(Source, AllNum, XNum, YNum, XSize, YSize, handles.data());
 			for (int i = 0; i < AllNum; i++) Mask_FinishASync(handles[i], result);
 			// 失敗したら、全部削除する( ワーカーからなので、削除リクエストに積むだけ )
 			if (result < 0)
@@ -642,7 +693,7 @@ static int Mask_LoadDivMask_UseGParam(const char* FileName, int AllNum, int XNum
 		return 0;
 	}
 
-	if (Mask_LoadDivMask_Static(FileName, AllNum, XNum, YNum, XSize, YSize, HandleArray) < 0) goto ERR;
+	if (Mask_LoadDivMask_Static(Source, AllNum, XNum, YNum, XSize, YSize, HandleArray) < 0) goto ERR;
 	return 0;
 
 ERR:
@@ -657,7 +708,20 @@ ERR:
 int LoadDivMask(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray)
 {
 	if (FileName == nullptr || HandleArray == nullptr) return -1;
-	return Mask_LoadDivMask_UseGParam(FileName, AllNum, XNum, YNum, XSize, YSize, HandleArray, GetASyncLoadFlag());
+	return Mask_LoadDivMask_UseGParam(Mask_FileSource(FileName), AllNum, XNum, YNum, XSize, YSize, HandleArray, GetASyncLoadFlag());
+}
+
+int LoadDivMaskWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray)
+{
+	if (FileName == nullptr) return -1;
+	return LoadDivMask(Mask_ClipName(FileName, FileNameLength).c_str(), AllNum, XNum, YNum, XSize, YSize, HandleArray);
+}
+
+int CreateDivMaskFromMem(const void* FileImage, int FileImageSize, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray)
+{
+	if (FileImage == nullptr || FileImageSize <= 0 || HandleArray == nullptr) return -1;
+	return Mask_LoadDivMask_UseGParam(Mask_MemorySource(FileImage, FileImageSize), AllNum, XNum, YNum, XSize, YSize, HandleArray,
+		GetASyncLoadFlag());
 }
 
 // --- 削除と情報
@@ -789,3 +853,44 @@ int DrawFillMaskToDirectData(int x1, int y1, int x2, int y2, int Width, int Heig
 	return 0;
 }
 
+int GetMaskUseFlag(void)
+{
+	return g_Mask.MaskUseFlag;
+}
+
+// マスク画面の矩形を、マスクデータに写す。矩形を描画先で切り取った大きさが、マスクデータと同じでないと -1
+//   本家と同じく、1 行の送り幅は、書く側がマスク画面の幅、読む側がマスクデータの幅( 入れ替わっている )
+//   本家がバッファの外を読み書きする分だけは、行わない
+int GetMaskScreenData(int x1, int y1, int x2, int y2, int MaskHandle)
+{
+	if (g_Mask.InitializeFlag == FALSE) return -1;
+
+	MaskHandleData* mask = Mask_Check(MaskHandle);
+	if (mask == nullptr) return -1;
+	if (g_Mask.MaskBuffer == nullptr) return 0;
+
+	int screenX = 0, screenY = 0;
+	if (GetDrawScreenSize(&screenX, &screenY) != 0) return -1;
+
+	RECT rect = { x1, y1, x2, y2 };
+	const RECT screen = { 0, 0, screenX, screenY };
+	Mask_IntersectRect(&rect, screen);
+	if (rect.left >= rect.right || rect.top >= rect.bottom) return -1;
+	if (rect.right - rect.left != mask->MaskWidth || rect.bottom - rect.top != mask->MaskHeight) return -1;
+
+	// 画面の外にはみ出していた分は、マスクデータの中の位置がずれる
+	const size_t destTop = (size_t)(rect.top - y1) * (size_t)mask->SrcDataPitch + (size_t)(rect.left - x1);
+	const size_t srcTop = (size_t)rect.top * (size_t)g_Mask.MaskBufferPitch + (size_t)rect.left;
+	const size_t destSize = (size_t)mask->SrcDataPitch * (size_t)mask->MaskHeight;
+	const size_t srcSize = (size_t)g_Mask.MaskBufferPitch * (size_t)g_Mask.MaskBufferSizeY;
+	for (int y = 0; y < mask->MaskHeight; y++)
+	{
+		const size_t dest = destTop + (size_t)y * (size_t)g_Mask.MaskBufferPitch;
+		const size_t src = srcTop + (size_t)y * (size_t)mask->SrcDataPitch;
+		for (int x = 0; x < mask->MaskWidth; x++)
+		{
+			if (dest + x < destSize && src + x < srcSize) mask->SrcData[dest + x] = g_Mask.MaskBuffer[src + x];
+		}
+	}
+	return 0;
+}

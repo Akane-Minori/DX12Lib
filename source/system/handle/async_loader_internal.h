@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "async_load_internal.h"
 #include <atomic>
 #include <functional>

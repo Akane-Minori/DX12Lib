@@ -1,4 +1,4 @@
-// text_font_create.cpp : フォントの作成( Windows の部分、キャッシュ、文字1つの絵 )
+﻿// text_font_create.cpp : フォントの作成( Windows の部分、キャッシュ、文字1つの絵 )
 
 // std::min / std::max を使うので、windows.h を読む前に、min / max のマクロを無効にしておく
 #ifdef _WIN32

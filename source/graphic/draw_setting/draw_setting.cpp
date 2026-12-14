@@ -1,4 +1,4 @@
-#include "draw_setting.h"
+﻿#include "draw_setting.h"
 #include "draw_setting_internal.h" // シグネチャの整合性チェックのため
 #include "../graphic_internal.h"
 #include "../screen/screen.h"
@@ -8,6 +8,9 @@
 
 static int g_BlendMode = DX_BLENDMODE_NOBLEND;
 static int g_BlendParam = 0;
+// カスタムブレンドの設定( SetDrawCustomBlendMode が設定する )
+static int g_CustomBlendEnable = 0, g_CustomBlendRGBSrc = 0, g_CustomBlendRGBDest = 0, g_CustomBlendRGBOp = 0;
+static int g_CustomBlendASrc = 0, g_CustomBlendADest = 0, g_CustomBlendAOp = 0;
 static int g_AlphaTestMode = -1;   // SetDrawAlphaTest の TestMode( -1：テストしない )
 static int g_AlphaTestParam = 0;   // SetDrawAlphaTest の TestParam( 0〜255 )
 
@@ -51,6 +54,34 @@ int SetDrawBlendMode(int BlendMode, int BlendParam)
 	// 本家と同じ：モードの範囲は確かめない。BlendParam は 0〜255 に丸める
 	g_BlendMode = BlendMode;
 	g_BlendParam = ClampInt(BlendParam, 0, 255);
+	return 0;
+}
+
+int SetDrawCustomBlendMode(int BlendEnable, int SrcBlendRGB, int DestBlendRGB, int BlendOpRGB, int SrcBlendA, int DestBlendA, int BlendOpA, int BlendParam)
+{
+	// 本家と同じ：モードの範囲は確かめずに保存する( 範囲外の値は、描くときに既定値になる )
+	g_BlendMode = DX_BLENDMODE_CUSTOM;
+	g_CustomBlendEnable = BlendEnable;
+	g_CustomBlendRGBSrc = SrcBlendRGB;
+	g_CustomBlendRGBDest = DestBlendRGB;
+	g_CustomBlendRGBOp = BlendOpRGB;
+	g_CustomBlendASrc = SrcBlendA;
+	g_CustomBlendADest = DestBlendA;
+	g_CustomBlendAOp = BlendOpA;
+	g_BlendParam = ClampInt(BlendParam, 0, 255);
+	return 0;
+}
+
+int GetDrawCustomBlendMode(int* BlendEnable, int* SrcBlendRGB, int* DestBlendRGB, int* BlendOpRGB, int* SrcBlendA, int* DestBlendA, int* BlendOpA, int* BlendParam)
+{
+	if (BlendEnable) *BlendEnable = g_CustomBlendEnable;
+	if (SrcBlendRGB) *SrcBlendRGB = g_CustomBlendRGBSrc;
+	if (DestBlendRGB) *DestBlendRGB = g_CustomBlendRGBDest;
+	if (BlendOpRGB) *BlendOpRGB = g_CustomBlendRGBOp;
+	if (SrcBlendA) *SrcBlendA = g_CustomBlendASrc;
+	if (DestBlendA) *DestBlendA = g_CustomBlendADest;
+	if (BlendOpA) *BlendOpA = g_CustomBlendAOp;
+	if (BlendParam) *BlendParam = g_BlendParam;
 	return 0;
 }
 
@@ -354,6 +385,8 @@ int DrawSetting_GetRenderBlend(bool SrcHasAlpha)
 	case DX_BLENDMODE_SUB:       return RenderBlend_Sub;
 	case DX_BLENDMODE_MUL:       return RenderBlend_Mul;
 	case DX_BLENDMODE_DESTCOLOR: return RenderBlend_DestColor;
+	case DX_BLENDMODE_CUSTOM:    return Graphic_RegisterCustomBlend(g_CustomBlendEnable, g_CustomBlendRGBSrc, g_CustomBlendRGBDest, g_CustomBlendRGBOp,
+		g_CustomBlendASrc, g_CustomBlendADest, g_CustomBlendAOp);
 	case DX_BLENDMODE_NOBLEND:   return SrcHasAlpha ? RenderBlend_Alpha : RenderBlend_None;
 	}
 	return RenderBlend_None;
@@ -470,6 +503,7 @@ bool DrawSetting_GetBlendGraph(BlendGraphSetting* Setting)
 
 void DrawSetting_GetBlendGraphRaw(BlendGraphSetting* Setting) { *Setting = g_BlendGraph; }
 void DrawSetting_SetBlendGraphRaw(const BlendGraphSetting& Setting) { g_BlendGraph = Setting; }
+
 
 
 

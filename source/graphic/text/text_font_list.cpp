@@ -1,4 +1,4 @@
-// text_font_list.cpp : システムにあるフォントの一覧と、フォントが存在するかの確認( 本家の EnumFontName 系、CheckFontName 系 )
+﻿// text_font_list.cpp : システムにあるフォントの一覧と、フォントが存在するかの確認( 本家の EnumFontName 系、CheckFontName 系 )
 
 // windows.h を読む前に、min / max のマクロを無効にしておく
 #ifndef WIN32_LEAN_AND_MEAN

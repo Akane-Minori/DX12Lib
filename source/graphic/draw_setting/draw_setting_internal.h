@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <windows.h>
 
 // 現在のブレンドモードを取得する(内部専用、primitive.cpp/image_draw.cppから呼ぶ)

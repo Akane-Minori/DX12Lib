@@ -1,4 +1,4 @@
-#include "log.h"
+﻿#include "log.h"
 #include "system/clock.h"
 #include "system/charcode/charcode.h"
 #include <fstream>

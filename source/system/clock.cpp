@@ -1,4 +1,4 @@
-#include "clock.h"
+﻿#include "clock.h"
 #include "system_internal.h"
 #include <chrono>
 #include <ctime>

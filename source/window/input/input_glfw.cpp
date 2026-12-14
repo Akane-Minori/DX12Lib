@@ -1,4 +1,4 @@
-// 入力の GLFW 側の実装（バックエンド、コールバック、WaitKey）。
+﻿// 入力の GLFW 側の実装（バックエンド、コールバック、WaitKey）。
 // ロジックは input.cpp と input_joypad.cpp にある。ここは GLFW を呼ぶだけ。
 #include "../window_internal.h"
 #include "input.h"
@@ -10,6 +10,7 @@
 #include <GLFW/glfw3.h>
 
 #include <chrono>
+#include <cstring>
 #include <thread>
 
 static GLFWwindow* g_InputWindow = nullptr;
@@ -120,6 +121,24 @@ static int BackendIsMouseInClient(void)
 // ------------------------------------------------------------------------------------------------
 static_assert(GLFW_JOYSTICK_LAST + 1 == INPUT_JOYPAD_ID_NUM, "joystick id num");
 
+// GLFW は XInput の番号を返さないので、XInput のパッドの中で何番目かを渡す
+static void BackendJoypadSetVibration(int Id, unsigned short Left, unsigned short Right)
+{
+    int Order = 0;
+    for (int i = 0; i < Id; i++)
+    {
+        if (glfwJoystickPresent(i) == GLFW_FALSE) continue;
+        const char* Guid = glfwGetJoystickGUID(i);
+        if (Guid != nullptr && std::strncmp(Guid, "78696e707574", 12) == 0) Order++;
+    }
+    Input_SetXInputVibration(Order, Left, Right);
+}
+
+static int BackendJoypadIsActive(void)
+{
+    return (g_InputWindow != nullptr && glfwGetWindowAttrib(g_InputWindow, GLFW_FOCUSED) != 0) ? 1 : 0;
+}
+
 static int BackendJoypadIsPresent(int Id)
 {
     return glfwJoystickPresent(Id) == GLFW_TRUE ? 1 : 0;
@@ -226,7 +245,7 @@ void Input_AttachWindow(void* GlfwWindow)
     // ジョイパッド
     glfwSetJoystickCallback(OnJoystick);
 
-    InputJoypadBackend Joypad;
+    InputJoypadBackend Joypad = {};
     Joypad.IsPresent  = BackendJoypadIsPresent;
     Joypad.GetGUID    = BackendJoypadGetGUID;
     Joypad.GetAxes    = BackendJoypadGetAxes;
@@ -234,6 +253,9 @@ void Input_AttachWindow(void* GlfwWindow)
     Joypad.GetHats    = BackendJoypadGetHats;
     Joypad.GetTimeMs  = BackendJoypadGetTimeMs;
     Joypad.GetAxisKinds = BackendJoypadGetAxisKinds;
+    Joypad.SetVibration = BackendJoypadSetVibration;
+    Joypad.IsActive     = BackendJoypadIsActive;
+    Joypad.GetAlwaysRun = Window_GetAlwaysRunFlag;
     Input_SetJoypadBackend(&Joypad);
 
     // 文字入力
@@ -272,6 +294,7 @@ int WaitKey(void)
     }
     return BackCode;
 }
+
 
 
 
