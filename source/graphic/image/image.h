@@ -39,6 +39,20 @@ int LoadDivBmpToGraphWithStrLen(const char* FileName, size_t FileNameLength, int
 int LoadReverseDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag = 0, int XStride = 0, int YStride = 0);
 int LoadReverseDivGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag = 0, int XStride = 0, int YStride = 0);
 
+// 画像ファイルから、既存のグラフィックハンドルへ画像を読み直す( 大きさが違えば -1、成功は 0。分割版は、配列の各ハンドルに読み直す )
+int ReloadGraph(const char* FileName, int GrHandle, int ReverseFlag = 0);
+int ReloadGraphWithStrLen(const char* FileName, size_t FileNameLength, int GrHandle, int ReverseFlag = 0);
+int ReloadReverseGraph(const char* FileName, int GrHandle);
+int ReloadReverseGraphWithStrLen(const char* FileName, size_t FileNameLength, int GrHandle);
+int ReloadDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, const int* HandleArray, int ReverseFlag = 0);
+int ReloadDivGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int XSize, int YSize, const int* HandleArray, int ReverseFlag = 0);
+int ReloadDivGraphF(const char* FileName, int AllNum, int XNum, int YNum, float XSize, float YSize, const int* HandleArray, int ReverseFlag = 0);
+int ReloadDivGraphFWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, float XSize, float YSize, const int* HandleArray, int ReverseFlag = 0);
+int ReloadReverseDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, const int* HandleArray);
+int ReloadReverseDivGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int XSize, int YSize, const int* HandleArray);
+int ReloadReverseDivGraphF(const char* FileName, int AllNum, int XNum, int YNum, float XSize, float YSize, const int* HandleArray);
+int ReloadReverseDivGraphFWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, float XSize, float YSize, const int* HandleArray);
+
 // 画像ファイルを読みこんで画面に描画する( 描画したあと、画像は削除される )
 int LoadGraphScreen(int x, int y, const char* GraphName, int TransFlag);
 
@@ -227,6 +241,3 @@ int GetCreateDrawValidGraphChannelNum(void);
 // グラフィックハンドルの画像を、指定の色( 0〜255 )で塗りつぶす
 int FillGraph(int GrHandle, int Red, int Green, int Blue, int Alpha = 255);
 int FillRectGraph(int GrHandle, int x, int y, int Width, int Height, int Red, int Green, int Blue, int Alpha = 255);
-
-
-

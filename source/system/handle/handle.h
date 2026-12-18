@@ -1,9 +1,12 @@
 ﻿#pragma once
 
 // ハンドルの種類（本家と同じ値）
-#define DX_HANDLETYPE_GRAPH 1 // グラフィックハンドル
-#define DX_HANDLETYPE_GMASK 7 // マスクハンドル
-#define DX_HANDLETYPE_FONT 8 // フォントハンドル
+// グラフィックハンドル
+#define DX_HANDLETYPE_GRAPH 1
+// マスクハンドル
+#define DX_HANDLETYPE_GMASK 7
+// フォントハンドル
+#define DX_HANDLETYPE_FONT 8
 
 
 // ハンドルが削除されたときに－１が設定される変数を登録する
@@ -45,3 +48,4 @@ int SetASyncLoadThreadNum(int ThreadNum);
 
 // 行っている非同期読み込みの数を取得する
 int GetASyncLoadNum(void);
+

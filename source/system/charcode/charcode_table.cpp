@@ -14,7 +14,6 @@
 
 // ------------------------------------------------------------------------------------------------
 // 文字コード形式の表
-// 本家の Windows 版と同じく、MultiByteToWideChar で作る( Windows 以外では、空のまま )
 // ------------------------------------------------------------------------------------------------
 enum
 {
@@ -38,6 +37,7 @@ static CharCodeTable g_CharCodeTable[TABLE_NUM];
 
 static int GetTableIndex(int CharCodeFormat)
 {
+	// 本家の Windows 版と同じく、MultiByteToWideChar で作る( Windows 以外では、空のまま )
 	switch (CharCodeFormat)
 	{
 	case DX_CHARCODEFORMAT_SHIFTJIS:		return TABLE_CP932;
@@ -60,9 +60,12 @@ bool IsCharCodeTableFormat(int CharCodeFormat)
 // 表の作り方
 enum
 {
-	MODE_SHIFTJIS,	// 2 バイトは先頭バイトを CheckShiftJis2Byte で絞る。戻り値が 0 でなければ登録
-	MODE_DOUBLE,	// 2 バイトは下位バイトが 0 のものを飛ばす。戻り値が 2 のときだけ登録( GB2312、UHC、BIG5 )
-	MODE_SINGLE		// 1 バイトだけ。戻り値が 0 でなければ登録( Windows-1252、ISO-8859-15 )
+	// 2 バイトは先頭バイトを CheckShiftJis2Byte で絞る。戻り値が 0 でなければ登録
+	MODE_SHIFTJIS,
+	// 2 バイトは下位バイトが 0 のものを飛ばす。戻り値が 2 のときだけ登録( GB2312、UHC、BIG5 )
+	MODE_DOUBLE,
+	// 1 バイトだけ。戻り値が 0 でなければ登録( Windows-1252、ISO-8859-15 )
+	MODE_SINGLE
 };
 
 // 0 〜 ( CodeNum - 1 ) のコードを、1 つずつ MultiByteToWideChar に渡して表を作る
@@ -165,3 +168,4 @@ unsigned short GetCharCodeTableFromUTF16(int CharCodeFormat, unsigned int UTF16C
 	const CharCodeTable* table = GetTable(CharCodeFormat);
 	return (table == nullptr || UTF16Code > 0xffff) ? 0 : table->FromUTF16[UTF16Code];
 }
+

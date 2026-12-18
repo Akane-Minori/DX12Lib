@@ -1,6 +1,7 @@
 cbuffer ScreenConstants : register(b0)
 {
-	float2 ScreenSize; // 現在の描画先サイズ(px)、NDC変換に使う
+	// 現在の描画先サイズ(px)、NDC変換に使う
+	float2 ScreenSize;
 };
 
 // 2D描画のZ値( SetDrawZ )。1 回の描画( バッチ )では、同じ値
@@ -12,14 +13,22 @@ cbuffer DrawZConstants : register(b2)
 struct VSInput
 {
 	uint vertexId : SV_VertexID;
-	float4 instData0 : TEXCOORD0; // Position.xy, Size.xy
-	float4 instData1 : TEXCOORD1; // Center.xy, ExRateX, Angle
-	float4 instData2 : TEXCOORD2; // FlipX, FlipY, GlobalAlpha, ExRateY( FlipX が 2 なら自由変形。そのときの中身は VSMain の説明を参照 )
-	float4 instData3 : TEXCOORD3; // UvRect( 左, 上, 幅, 高さ。テクスチャ全体を 0〜1 とした割合 )
-	float4 instData4 : TEXCOORD4; // Bright.rgb( 0〜1 ), DrawMode( 0:NEAREST 1:BILINEAR 2:ANISOTROPIC )
-	float4 instData5 : TEXCOORD5; // ブレンド画像：種類( 0:なし 1:通常 2:ワイプ 3:α ), パラメータ0, パラメータ1, 予備
-	float4 instData6 : TEXCOORD6; // ブレンド画像：左上の画面座標(px), 大きさ(px)
-	float4 instData7 : TEXCOORD7; // ブレンド画像：テクスチャ内の矩形( 左, 上, 幅, 高さ。0〜1 )
+	// Position.xy, Size.xy
+	float4 instData0 : TEXCOORD0;
+	// Center.xy, ExRateX, Angle
+	float4 instData1 : TEXCOORD1;
+	// FlipX, FlipY, GlobalAlpha, ExRateY( FlipX が 2 なら自由変形。そのときの中身は VSMain の説明を参照 )
+	float4 instData2 : TEXCOORD2;
+	// UvRect( 左, 上, 幅, 高さ。テクスチャ全体を 0〜1 とした割合 )
+	float4 instData3 : TEXCOORD3;
+	// Bright.rgb( 0〜1 ), DrawMode( 0:NEAREST 1:BILINEAR 2:ANISOTROPIC )
+	float4 instData4 : TEXCOORD4;
+	// ブレンド画像：種類( 0:なし 1:通常 2:ワイプ 3:α ), パラメータ0, パラメータ1, 予備
+	float4 instData5 : TEXCOORD5;
+	// ブレンド画像：左上の画面座標(px), 大きさ(px)
+	float4 instData6 : TEXCOORD6;
+	// ブレンド画像：テクスチャ内の矩形( 左, 上, 幅, 高さ。0〜1 )
+	float4 instData7 : TEXCOORD7;
 };
 
 struct PSInput
@@ -44,7 +53,8 @@ PSInput VSMain(VSInput input)
 	float4 uvRect = input.instData3;
 
 	float2 screenPos;
-	float2 uvInRect; // 反転したあとの 0〜1( この後、テクスチャ内の矩形 UvRect に変換する )
+	// 反転したあとの 0〜1( この後、テクスチャ内の矩形 UvRect に変換する )
+	float2 uvInRect;
 
 	if (flipX > 1.5f)
 	{
@@ -108,10 +118,14 @@ PSInput VSMain(VSInput input)
 }
 
 Texture2D g_Texture : register(t0);
-Texture2D g_BlendTexture : register(t1); // ブレンド画像( SetBlendGraph )
-SamplerState g_SamplerPoint : register(s0);  // DX_DRAWMODE_NEAREST
-SamplerState g_SamplerLinear : register(s1); // DX_DRAWMODE_BILINEAR
-SamplerState g_SamplerAniso : register(s2);  // DX_DRAWMODE_ANISOTROPIC
+// ブレンド画像( SetBlendGraph )
+Texture2D g_BlendTexture : register(t1);
+// DX_DRAWMODE_NEAREST
+SamplerState g_SamplerPoint : register(s0);
+// DX_DRAWMODE_BILINEAR
+SamplerState g_SamplerLinear : register(s1);
+// DX_DRAWMODE_ANISOTROPIC
+SamplerState g_SamplerAniso : register(s2);
 
 // アルファテスト：モードが 0 ならテストしない。そうでなければ、α( 0〜255 に丸める )を基準値と比べて、通らなければ捨てる
 // モード：1 NEVER、2 LESS、3 EQUAL、4 LESSEQUAL、5 GREATER、6 NOTEQUAL、7 GREATEREQUAL、8 ALWAYS( DX_CMP_* と同じ )
@@ -121,31 +135,39 @@ cbuffer AlphaTestConstants : register(b1)
 	uint g_AlphaTestRef;
 };
 
+// g_AlphaTestMode：下位 8 ビットがアルファテストのモード、8 ビット目( 0x100 )が「画像の RGB を無視する」( SetIgnoreDrawGraphColor )
 void AlphaTest(float a)
 {
-	if (g_AlphaTestMode == 0) return;
+	const uint mode = g_AlphaTestMode & 0xFFu;
+	if (mode == 0) return;
 	const int v = (int)(saturate(a) * 255.0f + 0.5f);
 	const int r = (int)g_AlphaTestRef;
 	bool passed = true;
-	if (g_AlphaTestMode == 1) passed = false;
-	else if (g_AlphaTestMode == 2) passed = v < r;
-	else if (g_AlphaTestMode == 3) passed = v == r;
-	else if (g_AlphaTestMode == 4) passed = v <= r;
-	else if (g_AlphaTestMode == 5) passed = v > r;
-	else if (g_AlphaTestMode == 6) passed = v != r;
-	else if (g_AlphaTestMode == 7) passed = v >= r;
+	if (mode == 1) passed = false;
+	else if (mode == 2) passed = v < r;
+	else if (mode == 3) passed = v == r;
+	else if (mode == 4) passed = v <= r;
+	else if (mode == 5) passed = v > r;
+	else if (mode == 6) passed = v != r;
+	else if (mode == 7) passed = v >= r;
 	if (!passed) discard;
 }
 
 float4 PSMain(PSInput input) : SV_TARGET
 {
-	// 3つとも読んで、描画モードで選ぶ( 分岐の中で Sample を使わないため )
-	float4 colorPoint = g_Texture.Sample(g_SamplerPoint, input.uv);
-	float4 colorLinear = g_Texture.Sample(g_SamplerLinear, input.uv);
-	float4 colorAniso = g_Texture.Sample(g_SamplerAniso, input.uv);
-	float4 texColor = input.drawMode < 0.5f ? colorPoint : (input.drawMode < 1.5f ? colorLinear : colorAniso);
+	// 描画モードのサンプラーで、1回だけ読む( 分岐の中で読めるように、UV の変化量は、分岐の前に求めて渡す )
+	const float2 uvDx = ddx(input.uv);
+	const float2 uvDy = ddy(input.uv);
+	float4 texColor;
+	// 最近点は、ミップマップが 1 段だけなので、変化量を渡さずに読んでも同じ結果になる
+	[branch] if (input.drawMode < 0.5f) texColor = g_Texture.SampleLevel(g_SamplerPoint, input.uv, 0);
+	else if (input.drawMode < 1.5f) texColor = g_Texture.SampleGrad(g_SamplerLinear, input.uv, uvDx, uvDy);
+	else texColor = g_Texture.SampleGrad(g_SamplerAniso, input.uv, uvDx, uvDy);
+	// 画像の RGB を無視する( SetIgnoreDrawGraphColor )
+	if ((g_AlphaTestMode & 0x100u) != 0u) texColor.rgb = float3(1.0f, 1.0f, 1.0f);
 
-	if (input.blendInfo.w > 0.5f) texColor.a = 1.0f; // テクスチャのαを無視する( TransFlag 偽 )
+	// テクスチャのαを無視する( TransFlag 偽 )
+	if (input.blendInfo.w > 0.5f) texColor.a = 1.0f;
 	texColor.rgb *= input.bright;
 	texColor.a *= input.alpha;
 
@@ -178,5 +200,25 @@ float4 PSMain(PSInput input) : SV_TARGET
 	return texColor;
 }
 
+// 軽い版：最近点で、ブレンド画像、アルファテスト、RGB の無視がなく、Zバッファを使わない、アルファブレンドの描画に使う
+// ( 入力は PSInput の先頭と同じ並び )
+struct PSSimpleInput
+{
+	float4 pos : SV_POSITION;
+	float2 uv : TEXCOORD0;
+	float alpha : TEXCOORD1;
+	float3 bright : TEXCOORD2;
+	nointerpolation float drawMode : TEXCOORD3;
+	nointerpolation float4 blendInfo : TEXCOORD4;
+};
 
-
+float4 PSSimple(PSSimpleInput input) : SV_TARGET
+{
+	float4 texColor = g_Texture.SampleLevel(g_SamplerPoint, input.uv, 0);
+	if (input.blendInfo.w > 0.5f) texColor.a = 1.0f;
+	texColor.rgb *= input.bright;
+	texColor.a *= input.alpha;
+	// α が 0 の画素は、アルファブレンドでは描画先が変わらないので、捨てる
+	if (texColor.a <= 0.0f) discard;
+	return texColor;
+}

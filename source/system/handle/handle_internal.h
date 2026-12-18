@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <chrono>
 #include <mutex>
 #include <stddef.h>
@@ -6,10 +6,6 @@
 
 // ------------------------------------------------------------------------------------------------
 // ハンドル値の構造（32bit の int）
-//   bit31      : エラー用（正常なハンドルは常に 0）
-//   bit26〜30  : ハンドルの種類（最大 32 種）
-//   bit18〜25  : 照合ID（8bit）。使い回された添字の古いハンドルを弾くために使う
-//   bit0〜17   : 配列の添字（最大 262144 個）
 // ------------------------------------------------------------------------------------------------
 enum
 {
@@ -28,6 +24,10 @@ const unsigned int HANDLEVALUE_ERROR_MASK = 0x80000000u;
 // ハンドル値から種類を取り出す
 inline int HandleValue_GetType(int Handle)
 {
+	// bit31      : エラー用（正常なハンドルは常に 0）
+	// bit26〜30  : ハンドルの種類（最大 32 種）
+	// bit18〜25  : 照合ID（8bit）。使い回された添字の古いハンドルを弾くために使う
+	// bit0〜17   : 配列の添字（最大 262144 個）
     return (int)(((unsigned int)Handle & HANDLEVALUE_TYPE_MASK) >> HANDLEVALUE_TYPE_ADDRESS);
 }
 
@@ -57,63 +57,94 @@ inline int HandleValue_Make(int Type, int Index, int CheckID)
 
 // ------------------------------------------------------------------------------------------------
 // 各ハンドルの共通ヘッダ
+// ------------------------------------------------------------------------------------------------
 // 種類ごとのデータ構造体は、先頭のメンバとして必ずこれを置く（ゼロクリアして確保されるため、
 // この構造体には、コンストラクタを持つ型を入れない）
-// ------------------------------------------------------------------------------------------------
 struct HandleInfo
 {
-    int Handle;                                     // 自分のハンドル値
-    int ID;                                         // 照合ID
-    size_t AllocSize;                               // 確保しているメモリのサイズ
-    int* DeleteFlag;                                // 削除時に -1 を書き込む先（未設定なら NULL）
+    // 自分のハンドル値
+    int Handle;
+    // 照合ID
+    int ID;
+    // 確保しているメモリのサイズ
+    size_t AllocSize;
+    // 削除時に -1 を書き込む先（未設定なら NULL）
+    int* DeleteFlag;
 
     // 非同期読み込み（ステップ5で使う）
-    int ASyncLoadCount;                             // 非同期読み込み処理の対象になっている数
-    int ASyncLoadResult;                            // 非同期読み込みの結果
-    int ASyncDataNumber;                            // 非同期読み込みのジョブ番号（-1 は未割り当て）
-    int ASyncLoadFinishDeleteRequestFlag;           // 非同期読み込みが完了したら削除するか
-    void (*ASyncLoadFinishCallback)(int Handle, void* Data);    // 完了時に呼ぶ関数
-    void* ASyncLoadFinishCallbackData;              // その引数
+    // 非同期読み込み処理の対象になっている数
+    int ASyncLoadCount;
+    // 非同期読み込みの結果
+    int ASyncLoadResult;
+    // 非同期読み込みのジョブ番号（-1 は未割り当て）
+    int ASyncDataNumber;
+    // 非同期読み込みが完了したら削除するか
+    int ASyncLoadFinishDeleteRequestFlag;
+    // 完了時に呼ぶ関数
+    void (*ASyncLoadFinishCallback)(int Handle, void* Data);
+    // その引数
+    void* ASyncLoadFinishCallbackData;
 
     // 削除リクエストリスト（種類ごとの HandleTable が先頭と末尾を持つ）
-    int DeleteRequestFlag;                          // 削除リクエストに登録されているか
-    HandleInfo* DeleteRequestNewer;                 // より新しく登録されたもの
-    HandleInfo* DeleteRequestOlder;                 // より古く登録されたもの
+    // 削除リクエストに登録されているか
+    int DeleteRequestFlag;
+    // より新しく登録されたもの
+    HandleInfo* DeleteRequestNewer;
+    // より古く登録されたもの
+    HandleInfo* DeleteRequestOlder;
 };
 
 // ハンドルの種類ごとの関数（本家と同じ形）
-typedef int (*HandleInitializeFunction)(HandleInfo* Info);      // 作成直後に呼ぶ
-typedef int (*HandleTerminateFunction)(HandleInfo* Info);       // 削除直前に呼ぶ。1 を返すと削除をキャンセルする
-typedef int (*HandleDumpFunction)(HandleInfo* Info);            // ダンプ用
-typedef int (*HandleDeleteCancelCheckFunction)(HandleInfo* Info);   // 全削除のとき、残したければ 0 以外を返す
+// 作成直後に呼ぶ
+typedef int (*HandleInitializeFunction)(HandleInfo* Info);
+// 削除直前に呼ぶ。1 を返すと削除をキャンセルする
+typedef int (*HandleTerminateFunction)(HandleInfo* Info);
+// ダンプ用
+typedef int (*HandleDumpFunction)(HandleInfo* Info);
+// 全削除のとき、残したければ 0 以外を返す
+typedef int (*HandleDeleteCancelCheckFunction)(HandleInfo* Info);
 
 // ------------------------------------------------------------------------------------------------
 // ハンドルの種類ごとの管理テーブル（本家の HANDLEMANAGE）
+// ------------------------------------------------------------------------------------------------
 // メンバは直接触らず、下の関数を通して使う
 //
 // ・ロックは再帰ロック（本家の CRITICAL_SECTION と同じ）
 // ・全ハンドルのリストは持たない（本家でも Network でしか使っていない）
 // ・ハンドルのデータは std::calloc で確保する（確保に失敗したら -1 を返す）
-// ------------------------------------------------------------------------------------------------
 struct HandleTable
 {
-    int InitializeFlag = 0;                         // 初期化済みか
-    HandleInfo** Handle = nullptr;                  // ハンドルのデータの配列（長さ MaxNum、空きは NULL）
-    int HandleTypeMask = 0;                         // 種類のマスク（種類 << 26）
-    size_t OneSize = 0;                             // 1ハンドルあたりのサイズ
-    int MaxNum = 0;                                 // 最大数
-    int Num = 0;                                    // 現在数
-    int AreaMin = 0;                                // 使用中の添字の最小
-    int AreaMax = 0;                                // 使用中の添字の最大
-    int NextID = 0;                                 // 次に割り当てる照合ID（破棄後も保持する）
-    std::recursive_mutex CriticalSection;           // この種類のロック
+    // 初期化済みか
+    int InitializeFlag = 0;
+    // ハンドルのデータの配列（長さ MaxNum、空きは NULL）
+    HandleInfo** Handle = nullptr;
+    // 種類のマスク（種類 << 26）
+    int HandleTypeMask = 0;
+    // 1ハンドルあたりのサイズ
+    size_t OneSize = 0;
+    // 最大数
+    int MaxNum = 0;
+    // 現在数
+    int Num = 0;
+    // 使用中の添字の最小
+    int AreaMin = 0;
+    // 使用中の添字の最大
+    int AreaMax = 0;
+    // 次に割り当てる照合ID（破棄後も保持する）
+    int NextID = 0;
+    // この種類のロック
+    std::recursive_mutex CriticalSection;
     HandleInitializeFunction InitializeFunction = nullptr;
     HandleTerminateFunction TerminateFunction = nullptr;
     HandleDumpFunction DumpInfoFunction = nullptr;
-    char Name[64] = {};                             // 種類の名前（ログ用）
-    int DeleteRequestHandleNum = 0;                 // 削除リクエスト中の数
-    HandleInfo* DeleteRequestNewest = nullptr;      // 削除リクエストのうち、最も新しいもの
-    HandleInfo* DeleteRequestOldest = nullptr;      // 削除リクエストのうち、最も古いもの
+    // 種類の名前（ログ用）
+    char Name[64] = {};
+    // 削除リクエスト中の数
+    int DeleteRequestHandleNum = 0;
+    // 削除リクエストのうち、最も新しいもの
+    HandleInfo* DeleteRequestNewest = nullptr;
+    // 削除リクエストのうち、最も古いもの
+    HandleInfo* DeleteRequestOldest = nullptr;
 };
 
 // 初期化する。成功で 0。初期化済み、引数が不正、メモリ確保に失敗した場合は -1
@@ -139,6 +170,10 @@ int HandleTable_Sub(HandleTable* Table, int Handle, int ASyncLoadFlag, int ASync
 // ハンドルの情報を取得する。未初期化・無効なハンドルなら NULL
 //   （本家の GetHandleInfo / HANDLECHK_ASYNC と同じ。非同期読み込みの完了は待たない）
 HandleInfo* HandleTable_Find(HandleTable* Table, int Handle);
+
+// HandleTable_Find のロックなし版。判定は同じ（本家の HANDLECHK_ASYNC はロックを取らない）
+//   メインスレッドから呼ぶ前提。描画など、毎フレーム大量に呼ぶ経路で使う
+HandleInfo* HandleTable_FindNoLock(HandleTable* Table, int Handle);
 
 // ハンドルのデータのサイズを変更する。成功で 0、失敗で -1
 //   増えた部分は初期化されない。非同期読み込み中でないことが前提
@@ -221,3 +256,5 @@ int GetASyncLoadFinishDeleteFlag(int Handle);
 // 非同期読み込みが完了するまで待つ。メインスレッド専用（そうでなければ -1）。無効なら -1。成功で 0
 //   待つ間はロックを手放し、ワーカーからの依頼を処理する。待っている間にハンドルが無効になったら -1
 int WaitASyncLoad(int Handle);
+
+

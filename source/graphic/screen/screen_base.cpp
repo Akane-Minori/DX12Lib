@@ -1,7 +1,8 @@
-﻿#include <cmath>
+#include <cmath>
 #include <memory>
 #include "screen.h"
 #include "screen_internal.h"
+#include "../mask/mask_internal.h"
 #include "../graphic_internal.h"
 #include "../../system/system_internal.h"
 #include "../image/image_internal.h"
@@ -11,9 +12,10 @@ int g_DrawScreen = DX_SCREEN_BACK;
 int g_UseSetDrawScreenSettingReset = TRUE;
 int g_TargetZBuffer = DX_SCREEN_BACK;
 int g_MainZBufferBitDepth = 0;
-static int g_BoundDepthFormat = 0; // 今束ねているZバッファの形式番号
+// 今束ねているZバッファの形式番号
+static int g_BoundDepthFormat = 0;
 
-// 実際に描画先として設定されている画面( ClearDrawScreen で更新。SetDrawScreen だけでは変わらない )
+// 実際に描画先として設定されている画面( SetDrawScreen と ClearDrawScreen で更新 )
 static int g_BoundTargetHandle = DX_SCREEN_BACK;
 // マスク用：実際の描画先の RTV の差し替え( Screen_SetTargetOverride )
 static bool g_HasTargetOverride = false;
@@ -28,21 +30,43 @@ D3D12_RESOURCE_STATES g_BackBufferState = D3D12_RESOURCE_STATE_PRESENT;
 const UINT MaxScreenCount = 32;
 Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> g_pHeapScreenRTV;
 UINT g_ScreenRtvDescriptorSize = 0;
-bool g_ScreenRtvUsed[MaxScreenCount] = {}; // RTVスロットの使用状況(DeleteGraphで返却され、再利用される)
+// RTVスロットの使用状況(DeleteGraphで返却され、再利用される)
+bool g_ScreenRtvUsed[MaxScreenCount] = {};
 
 
 // ------------------------------------------------------------------------------------------------
 // GPUの処理がすべて終わるまで待つ(コマンドリストを実行したあとに呼ぶ)
 // ------------------------------------------------------------------------------------------------
-static void WaitForGpu()
+// GPU が実行中の、前のフレームのフェンスの値( 0 なら、実行中のフレームはない )
+static UINT64 g_PendingFenceValue = 0;
+
+// フェンスが、その値になるまで待つ
+static void WaitFenceValue(UINT64 fenceValue)
 {
-	const UINT64 fenceValue = ++g_FenceValue;
-	g_pQueue->Signal(g_pFence.Get(), fenceValue);
 	if (g_pFence->GetCompletedValue() < fenceValue)
 	{
 		g_pFence->SetEventOnCompletion(fenceValue, g_FenceEvent);
 		WaitForSingleObject(g_FenceEvent, INFINITE);
 	}
+}
+
+static void WaitForGpu()
+{
+	const UINT64 fenceValue = ++g_FenceValue;
+	g_pQueue->Signal(g_pFence.Get(), fenceValue);
+	WaitFenceValue(fenceValue);
+	// すべて完了したので、実行中のフレームもない
+	g_PendingFenceValue = 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// GPU が実行中のフレームがあれば、その完了を待つ( 画像の削除、スワップチェーンの作り直し、終了の前に呼ぶ )
+// ------------------------------------------------------------------------------------------------
+void Screen_WaitPendingFrame()
+{
+	if (g_PendingFenceValue == 0) return;
+	WaitFenceValue(g_PendingFenceValue);
+	g_PendingFenceValue = 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -77,16 +101,17 @@ void Screen_ApplyScissor()
 
 // ------------------------------------------------------------------------------------------------
 // Zバッファ( 深度バッファ )
-//   持ち主ごとに 1 枚。裏画面は 1 枚( 裏画面の大きさ )、MakeScreen の画面は、専用のZバッファを持つ画面ごと( 大きさもサンプル数も画面と同じ )
-//   使う設定になったとき、または ClearDrawScreenZBuffer で、初めて作る。形式は、裏画面が SetZBufferBitDepth( 既定 16 )、画面が作成設定( 既定 16 )
-//   描画先が使うZバッファは、本家と同じ規則で決める( ResolveDepthOwner )
 // ------------------------------------------------------------------------------------------------
-static Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> g_pHeapDSV; // 0 番：裏画面、1 + ScreenRtvIndex 番：MakeScreen の画面
+// 0 番：裏画面、1 + ScreenRtvIndex 番：MakeScreen の画面
+static Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> g_pHeapDSV;
 static Microsoft::WRL::ComPtr<ID3D12Resource> g_pBackDepth;
 static UINT g_DsvDescriptorSize = 0;
 
 static bool EnsureDsvHeap()
 {
+	// 持ち主ごとに 1 枚。裏画面は 1 枚( 裏画面の大きさ )、MakeScreen の画面は、専用のZバッファを持つ画面ごと( 大きさもサンプル数も画面と同じ )
+	// 使う設定になったとき、または ClearDrawScreenZBuffer で、初めて作る。形式は、裏画面が SetZBufferBitDepth( 既定 16 )、画面が作成設定( 既定 16 )
+	// 描画先が使うZバッファは、本家と同じ規則で決める( ResolveDepthOwner )
 	if (g_pHeapDSV) return true;
 	D3D12_DESCRIPTOR_HEAP_DESC desc = {};
 	desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
@@ -110,7 +135,8 @@ int Screen_ZFormatIndex(int BitDepth)
 	{
 	case 24: return 1;
 	case 32: return 2;
-	default: return 0; // 16、0、ほかの値
+	// 16、0、ほかの値
+	default: return 0;
 	}
 }
 
@@ -192,7 +218,8 @@ bool Screen_GetDepthDSV(int Screen, bool Create, D3D12_CPU_DESCRIPTOR_HANDLE* pD
 	{
 		GraphicHandleData* pScreen = GraphicImage_Find(Screen);
 		if (pScreen == nullptr || !pScreen->IsScreen || !pScreen->Texture) return false;
-		if (!pScreen->ZBufferFlag) return false; // 専用のZバッファを持たない画面
+		// 専用のZバッファを持たない画面
+		if (!pScreen->ZBufferFlag) return false;
 		formatIndex = pScreen->ZBufferFormat;
 		pDepth = std::addressof(pScreen->DepthTexture);
 		slot = 1 + pScreen->ScreenRtvIndex;
@@ -247,7 +274,8 @@ int Screen_ClearDepth(int Screen, bool Create)
 {
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv = {};
 	const int owner = ResolveDepthOwner(Screen);
-	if (owner == -1) return 0; // 使うZバッファが無い( 本家も、何もクリアしない )
+	// 使うZバッファが無い( 本家も、何もクリアしない )
+	if (owner == -1) return 0;
 	if (!Screen_GetDepthDSV(owner, Create, &dsv)) return Create ? -1 : 0;
 
 	DrawSettingZBuffer zSetting;
@@ -257,10 +285,13 @@ int Screen_ClearDepth(int Screen, bool Create)
 }
 
 // ------------------------------------------------------------------------------------------------
-// 指定した描画先をクリアする(SetDrawScreenで指定している画面が対象)
+// いまの描画先を、実際の描画先として設定する
 // ------------------------------------------------------------------------------------------------
-int ClearDrawScreen(void)
+int Screen_BindDrawTarget(D3D12_CPU_DESCRIPTOR_HANDLE* pRtv)
 {
+	// いまの描画先( SetDrawScreen で指定した画面 )を、実際の描画先として設定する( クリアはしない )
+	//   SetDrawScreen と ClearDrawScreen から呼ぶ。本家の SetDrawScreen は、すぐに描画先が切り替わる。
+	//   pRtv が nullptr でなければ、描画先の RTV を返す。無効な描画先なら -1
 	// 描画先が変わる前に、溜まっている描画を出し切る( 描画設定は、描画先の形式で選ぶため )
 	// ( コマンドリストが閉じているときは、まだ何も出せないので、そのまま )
 	if (g_CmdListOpen) FlushCurrentBatch();
@@ -310,15 +341,18 @@ int ClearDrawScreen(void)
 	{
 		// MakeScreenで作成した画面が描画先の場合
 		if (!GraphicImage_GetScreenTarget(drawScreen, &pTargetResource, &targetRtvHandle, &targetWidth, &targetHeight))
-			return -1; // 無効な描画先ハンドル
+			// 無効な描画先ハンドル
+			return -1;
 
-		GraphicImage_TransitionScreenToRenderTarget(drawScreen); // 既にRENDER_TARGETなら何もしない
+		// 既にRENDER_TARGETなら何もしない
+		GraphicImage_TransitionScreenToRenderTarget(drawScreen);
 		GraphicHandleData* pScreen = GraphicImage_Find(drawScreen);
 		targetFormat = pScreen->Format;
 		if (pScreen->MsTexture)
 		{
 			targetSamples = pScreen->Samples;
-			pScreen->MsDirty = true; // これから描くので、変換( Resolve )が必要になる
+			// これから描くので、変換( Resolve )が必要になる
+			pScreen->MsDirty = true;
 		}
 	}
 
@@ -335,10 +369,31 @@ int ClearDrawScreen(void)
 	g_pCmdList->RSSetViewports(1, &viewport);
 	g_pCmdList->RSSetScissorRects(1, &scissorRect);
 
-	// 背景色( SetBackgroundColor )でクリアする。アルファは今は使わず、常に不透明
-	int backgroundRed = 0, backgroundGreen = 0, backgroundBlue = 0;
-	DrawSetting_GetBackgroundColor(&backgroundRed, &backgroundGreen, &backgroundBlue, nullptr);
-	const float clearColor[4] = { backgroundRed / 255.0f, backgroundGreen / 255.0f, backgroundBlue / 255.0f, 1.0f };
+	if (pRtv != nullptr) *pRtv = targetRtvHandle;
+	return 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 指定した描画先をクリアする(SetDrawScreenで指定している画面が対象)
+// ------------------------------------------------------------------------------------------------
+int ClearDrawScreen(void)
+{
+	const int drawScreen = GetDrawScreen();
+	D3D12_CPU_DESCRIPTOR_HANDLE targetRtvHandle = {};
+	// 無効な描画先ハンドル
+	if (Screen_BindDrawTarget(&targetRtvHandle) != 0) return -1;
+
+	// 背景色( SetBackgroundColor )でクリアする
+	// αは、αのある MakeScreen の画面だけ、背景色のα( 既定 0 )を使う( 本家と同じ )。裏画面と、αのない画面は、不透明
+	int backgroundRed = 0, backgroundGreen = 0, backgroundBlue = 0, backgroundAlpha = 0;
+	DrawSetting_GetBackgroundColor(&backgroundRed, &backgroundGreen, &backgroundBlue, &backgroundAlpha);
+	float clearAlpha = 1.0f;
+	if (drawScreen != DX_SCREEN_BACK)
+	{
+		const GraphicHandleData* pScreen = GraphicImage_Find(drawScreen);
+		if (pScreen != nullptr && pScreen->ScreenHasAlpha) clearAlpha = backgroundAlpha / 255.0f;
+	}
+	const float clearColor[4] = { backgroundRed / 255.0f, backgroundGreen / 255.0f, backgroundBlue / 255.0f, clearAlpha };
 	g_pCmdList->ClearRenderTargetView(targetRtvHandle, clearColor, 0, nullptr);
 
 	// 深度バッファもクリアする( 本家と同じ。Zバッファを使う設定なら、まだ無くても作る。使わない設定なら、作ってあるときだけ )
@@ -369,17 +424,88 @@ int GetWaitVSyncFlag(void)
 }
 
 // ------------------------------------------------------------------------------------------------
-// 裏画面を表画面に反映する。
+// 裏画面を表画面に反映する( ScreenFlip と ScreenCopy )。
 // ------------------------------------------------------------------------------------------------
-int ScreenCopy(void)
+static void TransitionResource(ID3D12Resource* pResource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
+
+// ScreenCopy 用：表画面に写した裏画面( SrcIndex )の内容を、いまの裏画面へ写して、そのまま描き続けられる状態にする
+//   ( Present で裏画面の番号が入れ替わるので、写さないと、別の古い内容の画面になってしまう )
+static void KeepBackBuffer(UINT SrcIndex)
 {
-	return ScreenFlip();
+	const UINT dstIndex = g_pSwapChain->GetCurrentBackBufferIndex();
+	g_FrameIndex = dstIndex;
+	g_pCmdAllocator[g_FrameIndex]->Reset();
+	g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
+	g_CmdListOpen = true;
+
+	ID3D12Resource* pDst = g_pColorBuffer[dstIndex].Get();
+	if (dstIndex != SrcIndex)
+	{
+		ID3D12Resource* pSrc = g_pColorBuffer[SrcIndex].Get();
+		TransitionResource(pSrc, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		TransitionResource(pDst, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+		g_pCmdList->CopyResource(pDst, pSrc);
+		TransitionResource(pSrc, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT);
+		TransitionResource(pDst, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
+	}
+	else
+	{
+		TransitionResource(pDst, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+	}
+	g_BackBufferState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+
+	// 描画先を、記録中のコマンドリストに設定し直す( このあと、クリアしなくても描ける )
+	Screen_RestoreBoundTarget();
 }
 
-int ScreenFlip(void)
+// ScreenFlip を取りやめるとき：溜まっている描画を実行して、完了を待つ( 表画面には出さない。裏画面の内容は、そのまま残る )
+static void ExecutePendingWithoutPresent()
 {
-	// LoadPauseGraph の画像があって、アプリが非アクティブなら、フリップしない( 本家と同じ：何もせずに戻る。描画は溜まったまま )
-	if (GraphicImage_PauseGraphFlipCancel()) return 0;
+	FlushCurrentBatch();
+	// 開いているコマンドリストがなければ、溜まっているものはない
+	if (!g_CmdListOpen) return;
+
+	g_pCmdList->Close();
+	ID3D12CommandList* lists[] = { g_pCmdList.Get() };
+	g_pQueue->ExecuteCommandLists(1, lists);
+	g_CmdListOpen = false;
+
+	const UINT64 fenceValue = ++g_FenceValue;
+	g_pQueue->Signal(g_pFence.Get(), fenceValue);
+	WaitFenceValue(fenceValue);
+	g_PendingFenceValue = 0;
+	// GPU が読み終えたので、頂点バッファの書き込み位置を先頭に戻す
+	Graphic_ResetFrameBuffers();
+}
+
+// SetGraphMode で画面の大きさが変わったとき：描画を終わらせてから、裏画面と、裏画面のZバッファを、新しい大きさで作り直す
+void Graphic_ResizeBackBuffer()
+{
+	if (!g_pSwapChain) return;
+	// 溜まっている描画を実行して、GPU の完了を待つ( 古い裏画面を使うものを、残さない )
+	ExecutePendingWithoutPresent();
+	WaitForGpu();
+	Graphic_ResetFrameBuffers();
+
+	g_pBackDepth.Reset();
+	for (UINT i = 0; i < FrameCount; ++i) g_pColorBuffer[i].Reset();
+	Graphic_CreateColorBuffers();
+	// 裏画面を写す処理が持っている SRV も、新しい裏画面に向ける
+	GraphicPresent_RefreshColorSrv();
+	g_BackBufferState = D3D12_RESOURCE_STATE_PRESENT;
+	g_FrameIndex = g_pSwapChain->GetCurrentBackBufferIndex();
+}
+
+// KeepBack が TRUE なら、ScreenCopy( 裏画面は、そのまま )。FALSE なら、ScreenFlip
+static int ScreenFlipCore(bool KeepBack)
+{
+	// LoadPauseGraph の画像があって、アプリが非アクティブなら、フリップしない( 本家と同じ：表画面には出さない )
+	// 本家は描画をすぐ実行するので溜まらないが、D3D12 は実行しないとコマンドが溜まり続けるので、ここで実行しておく
+	if (GraphicImage_PauseGraphFlipCancel())
+	{
+		ExecutePendingWithoutPresent();
+		return 0;
+	}
 
 	FlushCurrentBatch();
 
@@ -406,28 +532,59 @@ int ScreenFlip(void)
 	g_pQueue->ExecuteCommandLists(1, lists);
 	g_CmdListOpen = false;
 
-	g_pSwapChain->Present(g_WaitVSyncFlag ? 1 : 0, 0);
+	GraphicPresent_Present(g_WaitVSyncFlag ? 1 : 0);
 
-	WaitForGpu();					// 毎フレーム、GPUの完了を待つ( 頂点バッファを、次のフレームで書き直すため )
+	// GPU の完了を待つ。ただし、今のフレームではなく、1つ前のフレームの完了だけ待つ( CPU が次のフレームを作っている間に、GPU が今のフレームを実行する )
+	// 次のフレームが、今のフレームと同じ頂点バッファ・裏画面・コマンドアロケータを使わないときだけ、そうする。
+	// 使うとき( 転送先ウインドウがある、マスクを使った、裏画面の番号が変わらない )は、今のフレームの完了を待つ
+	const UINT64 fenceValue = ++g_FenceValue;
+	g_pQueue->Signal(g_pFence.Get(), fenceValue);
+	const bool overlap = !GraphicPresent_UsesTarget() && !GraphicMaskDraw_IsUsedInFrame()
+		&& g_pSwapChain->GetCurrentBackBufferIndex() != srcIndex;
+	if (overlap)
+	{
+		// 1つ前のフレームが終わっていれば、その頂点バッファの領域を、次の次のフレームで使い直せる
+		if (g_PendingFenceValue != 0) WaitFenceValue(g_PendingFenceValue);
+		g_PendingFenceValue = fenceValue;
+		Graphic_AdvanceFrame();
+	}
+	else
+	{
+		WaitFenceValue(fenceValue);
+		g_PendingFenceValue = 0;
+		// GPUが読み終えたので、頂点バッファの書き込み位置を先頭に戻す
+		Graphic_ResetFrameBuffers();
+	}
 
-	Graphic_ResetFrameBuffers();	// GPUが読み終えたので、頂点バッファの書き込み位置を先頭に戻す
+	// GetFPS 用
+	Clock_RecordScreenFlipTime();
 
-	Clock_RecordScreenFlipTime();	// GetFPS 用
+	if (KeepBack) KeepBackBuffer(srcIndex);
 
 	return 0;
+}
+
+int ScreenFlip(void)
+{
+	return ScreenFlipCore(false);
+}
+
+int ScreenCopy(void)
+{
+	return ScreenFlipCore(true);
 }
 
 
 // ------------------------------------------------------------------------------------------------
 // 現在の描画先の1ピクセルを読み戻す( GetPixel 用 )
-//   溜まっている描画を出し、1ピクセルを読み戻し用バッファへコピーして、GPUの完了を待つ。
-//   描画の途中(コマンドリストが開いていた場合)は、実行のあとにリストを開き直して、描画先を設定し直す。
 // ------------------------------------------------------------------------------------------------
 // 読み戻し用のバッファ(1ピクセル分。テクスチャのコピー先は、1行を256バイトに揃える決まり)
 static Microsoft::WRL::ComPtr<ID3D12Resource> g_pPixelReadback;
 
 static void TransitionResource(ID3D12Resource* pResource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
 {
+	// 溜まっている描画を出し、1ピクセルを読み戻し用バッファへコピーして、GPUの完了を待つ。
+	// 描画の途中(コマンドリストが開いていた場合)は、実行のあとにリストを開き直して、描画先を設定し直す。
 	if (before == after) return;
 	D3D12_RESOURCE_BARRIER barrier = {};
 	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -447,7 +604,8 @@ struct DrawTargetInfo
 	int Width;
 	int Height;
 	ScreenFormat Format;
-	bool RebindRtv; // 実行のあとにリストを開き直すとき、描画先( RTV )を設定し直すか
+	// 実行のあとにリストを開き直すとき、描画先( RTV )を設定し直すか
+	bool RebindRtv;
 };
 
 // 今の描画先の情報を取得する。描画先が無効なら false( 裏画面の場合は、g_FrameIndex も更新する )
@@ -493,16 +651,17 @@ static void ExecuteAndWaitGpu()
 	g_pQueue->ExecuteCommandLists(1, lists);
 	g_CmdListOpen = false;
 	WaitForGpu();
-	Graphic_ResetFrameBuffers();		// GPUが読み終えたので、頂点バッファの書き込み位置を先頭に戻す
+	// GPUが読み終えたので、頂点バッファの書き込み位置を先頭に戻す
+	Graphic_ResetFrameBuffers();
 }
 
 // ------------------------------------------------------------------------------------------------
 // マルチサンプルの画面を、通常のテクスチャへ変換( Resolve )する
-//   変換が必要なのは、描画のあと( MsDirty )か、今まさに描いている画面のとき。
-//   コマンドリストに記録するだけで、GPUの完了は待たない。
 // ------------------------------------------------------------------------------------------------
 void Screen_ResolveIfNeeded(int GrHandle)
 {
+	// 変換が必要なのは、描画のあと( MsDirty )か、今まさに描いている画面のとき。
+	// コマンドリストに記録するだけで、GPUの完了は待たない。
 	if (GrHandle == (int)DX_SCREEN_BACK) return;
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->MsTexture || !pHandle->Texture) return;
@@ -575,11 +734,11 @@ void Screen_EndCommands(bool WasOpen)
 
 // ------------------------------------------------------------------------------------------------
 // 実際の描画先を、記録中のコマンドリストに設定し直す
-//   ( 別の画面に描いたあと、普段の描画に戻すために呼ぶ。描画先が設定されていなければ、何もしない )
 // ------------------------------------------------------------------------------------------------
 // 実際の描画先の RTV を取得する( 画像として使われたあとなら、描画先の状態へ戻す )。取得できなければ false
 static bool GetBoundTargetRtv(D3D12_CPU_DESCRIPTOR_HANDLE* pRtv)
 {
+	// ( 別の画面に描いたあと、普段の描画に戻すために呼ぶ。描画先が設定されていなければ、何もしない )
 	if (g_HasTargetOverride)
 	{
 		*pRtv = g_TargetOverrideRtv;
@@ -588,7 +747,8 @@ static bool GetBoundTargetRtv(D3D12_CPU_DESCRIPTOR_HANDLE* pRtv)
 
 	if (g_BoundTargetHandle == DX_SCREEN_BACK)
 	{
-		if (g_BackBufferState != D3D12_RESOURCE_STATE_RENDER_TARGET) return false; // まだ描画先になっていない
+		// まだ描画先になっていない
+		if (g_BackBufferState != D3D12_RESOURCE_STATE_RENDER_TARGET) return false;
 		*pRtv = g_pHeapRTV->GetCPUDescriptorHandleForHeapStart();
 		pRtv->ptr += g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) * g_FrameIndex;
 		return true;
@@ -596,7 +756,8 @@ static bool GetBoundTargetRtv(D3D12_CPU_DESCRIPTOR_HANDLE* pRtv)
 
 	GraphicHandleData* pHandle = GraphicImage_Find(g_BoundTargetHandle);
 	if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->Texture) return false;
-	GraphicImage_TransitionScreenToRenderTarget(g_BoundTargetHandle); // 画像として使われたあとなら、描画先の状態へ戻す
+	// 画像として使われたあとなら、描画先の状態へ戻す
+	GraphicImage_TransitionScreenToRenderTarget(g_BoundTargetHandle);
 	*pRtv = pHandle->ScreenRtvHandle;
 	return true;
 }
@@ -614,7 +775,8 @@ bool Screen_GetBoundTargetInfo(ScreenBoundTargetInfo* pInfo)
 
 	if (g_BoundTargetHandle == DX_SCREEN_BACK)
 	{
-		if (g_BackBufferState != D3D12_RESOURCE_STATE_RENDER_TARGET) return false; // まだ描画先になっていない
+		// まだ描画先になっていない
+		if (g_BackBufferState != D3D12_RESOURCE_STATE_RENDER_TARGET) return false;
 		pInfo->pResource = g_pColorBuffer[g_FrameIndex].Get();
 		pInfo->Rtv = g_pHeapRTV->GetCPUDescriptorHandleForHeapStart();
 		pInfo->Rtv.ptr += g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) * g_FrameIndex;
@@ -623,8 +785,10 @@ bool Screen_GetBoundTargetInfo(ScreenBoundTargetInfo* pInfo)
 	{
 		GraphicHandleData* pHandle = GraphicImage_Find(g_BoundTargetHandle);
 		if (pHandle == nullptr || !pHandle->IsScreen || !pHandle->Texture) return false;
-		if (pHandle->MsTexture) return false; // マルチサンプルの画面は、まだ対応しない
-		GraphicImage_TransitionScreenToRenderTarget(g_BoundTargetHandle); // 画像として使われたあとなら、描画先の状態へ戻す
+		// マルチサンプルの画面は、まだ対応しない
+		if (pHandle->MsTexture) return false;
+		// 画像として使われたあとなら、描画先の状態へ戻す
+		GraphicImage_TransitionScreenToRenderTarget(g_BoundTargetHandle);
 		pInfo->pResource = pHandle->Texture.Get();
 		pInfo->Rtv = pHandle->ScreenRtvHandle;
 	}
@@ -733,7 +897,8 @@ static float HalfToFloat(unsigned short h)
 	const unsigned int mantissa = h & 0x3ffu;
 	float value;
 	if (exponent == 0) value = std::ldexp((float)mantissa, -24);
-	else if (exponent == 31) value = mantissa ? 0.0f : 1.0e30f; // NaN は 0、無限大は大きな値( 下で 255 に丸める )
+	// NaN は 0、無限大は大きな値( 下で 255 に丸める )
+	else if (exponent == 31) value = mantissa ? 0.0f : 1.0e30f;
 	else value = std::ldexp((float)(mantissa | 0x400u), (int)exponent - 25);
 	return sign ? -value : value;
 }
@@ -867,10 +1032,10 @@ bool Screen_ReadPixel(int x, int y, unsigned char rgba[4])
 
 // ------------------------------------------------------------------------------------------------
 // 画面の矩形を読み戻す( 画面の保存用 )。Screen は DX_SCREEN_BACK か MakeScreen の画面
-//   rgba には、左上から右へ、1画素 4 バイト( R,G,B,A )で入る
 // ------------------------------------------------------------------------------------------------
 bool Screen_ReadRect(int Screen, int x1, int y1, int x2, int y2, std::vector<unsigned char>& rgba)
 {
+	// rgba には、左上から右へ、1画素 4 バイト( R,G,B,A )で入る
 	DrawTargetInfo drawInfo;
 	if (!GetDrawTargetInfo(&drawInfo)) return false;
 
@@ -999,16 +1164,19 @@ bool Screen_FillRect(int GrHandle, int x, int y, int Width, int Height, int Red,
 
 // ------------------------------------------------------------------------------------------------
 // 画面から画像へのコピー( GetDrawScreenGraph、BltDrawValidGraph の共通処理 )
-//   コピーはコマンドリストに記録するだけで、GPUの完了は待たない( 記録中でなかった場合だけ、実行して待つ )。
-//   画面の状態は、コピーのあとに元へ戻す。
 // ------------------------------------------------------------------------------------------------
 static int CopyScreenToGraph(const DrawTargetInfo& Src, int SrcHandle, int x1, int y1, int x2, int y2, int DestX, int DestY, int DestGrHandle)
 {
+	// コピーはコマンドリストに記録するだけで、GPUの完了は待たない( 記録中でなかった場合だけ、実行して待つ )。
+	// 画面の状態は、コピーのあとに元へ戻す。
 	GraphicHandleData* pDest = GraphicImage_Find(DestGrHandle);
 	if (pDest == nullptr || !pDest->Texture) return -1;
-	if (pDest->TexWidth != 0) return -1;                    // 派生ハンドルへのコピーは未対応
-	if (pDest->Texture.Get() == Src.pResource) return -1;   // 同じ画面どうしのコピーはできない
-	if (Src.Format != pDest->Format) return -1;             // 形式が違うコピーは未対応( MakeGraph は RGBA8 )
+	// 派生ハンドルへのコピーは未対応
+	if (pDest->TexWidth != 0) return -1;
+	// 同じ画面どうしのコピーはできない
+	if (pDest->Texture.Get() == Src.pResource) return -1;
+	// 形式が違うコピーは未対応( MakeGraph は RGBA8 )
+	if (Src.Format != pDest->Format) return -1;
 
 	// 領域が不正なら、エラー( 本家と同じ )
 	if (x1 < 0 || x1 >= x2 || y1 < 0 || y1 >= y2 || x2 > Src.Width || y2 > Src.Height) return -1;
@@ -1100,6 +1268,10 @@ int BltDrawValidGraph(int TargetDrawValidGrHandle, int x1, int y1, int x2, int y
 
 	return CopyScreenToGraph(info, TargetDrawValidGrHandle, x1, y1, x2, y2, DestX, DestY, DestGrHandle);
 }
+
+
+
+
 
 
 

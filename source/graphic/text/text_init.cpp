@@ -38,23 +38,30 @@ unsigned int g_GraphicFrameSerial = 1;
 
 // ------------------------------------------------------------------------------------------------
 // 既定のフォントの設定( 本家の FSYS.DefaultFont* )
-//   ChangeFont や SetFontSize で変わり、既定のフォントハンドルは、その設定で作られる。
-//   初期化前に呼んでも、値は覚えておき、初期化のときに使う。
 // ------------------------------------------------------------------------------------------------
+// ChangeFont や SetFontSize で変わり、既定のフォントハンドルは、その設定で作られる。
+// 初期化前に呼んでも、値は覚えておき、初期化のときに使う。
 static char g_DefaultFontName[FONT_NAME_BUFFER_SIZE] = "";
 static int g_DefaultFontType = DEFAULT_FONT_TYPE;
 static int g_DefaultFontSize = DEFAULT_FONT_SIZE;
 static int g_DefaultFontThick = DEFAULT_FONT_THICKNESS;
-static int g_DefaultFontCharSet = DX_CHARSET_UTF8;  // 文字列は UTF-8 なので、既定の文字セットは UTF-8
+// 文字列は UTF-8 なので、既定の文字セットは UTF-8
+static int g_DefaultFontCharSet = DX_CHARSET_UTF8;
 static int g_DefaultFontEdgeSize = DEFAULT_FONT_EDGESIZE;
 static int g_DefaultFontItalic = 0;
-static bool g_DefaultFontCharSetChanged = true;     // 文字セットが変わったか( 変わったら、既定のフォントを作り直す )
+// 文字セットが変わったか( 変わったら、既定のフォントを作り直す )
+static bool g_DefaultFontCharSetChanged = true;
 
-int g_DefaultFontHandle = -1;                // 既定のフォントのハンドル( 削除されたら -1 になる )
-int g_UserDefaultFontHandle = 0;             // ChangeFontFromHandle で指定された、既定のフォントとして使うハンドル( 0：指定なし。本家の FSYS.UserDefaultFontHandle )
-int g_UsePremulAlphaFlag = 0;                // SetFontCacheUsePremulAlphaFlag の設定
-int g_FontNotTextureFlag = 0;                // SetFontCacheToTextureFlag の逆( 本家の FSYS.NotTextureFlag )
-int g_FontTextureCacheBitDepth16Flag = 0;    // SetFontCacheTextureColorBitDepth( 16 のとき 1。本家の FSYS.TextureCacheColorBitDepth16Flag )
+// 既定のフォントのハンドル( 削除されたら -1 になる )
+int g_DefaultFontHandle = -1;
+// ChangeFontFromHandle で指定された、既定のフォントとして使うハンドル( 0：指定なし。本家の FSYS.UserDefaultFontHandle )
+int g_UserDefaultFontHandle = 0;
+// SetFontCacheUsePremulAlphaFlag の設定
+int g_UsePremulAlphaFlag = 0;
+// SetFontCacheToTextureFlag の逆( 本家の FSYS.NotTextureFlag )
+int g_FontNotTextureFlag = 0;
+// SetFontCacheTextureColorBitDepth( 16 のとき 1。本家の FSYS.TextureCacheColorBitDepth16Flag )
+int g_FontTextureCacheBitDepth16Flag = 0;
 
 // 既定のフォントの字間・行間( SetFontSpace、SetFontLineSpace )。既定のフォントを作り直したときも、この値を使う
 int g_DefaultFontSpace = 0;
@@ -62,10 +69,14 @@ int g_DefaultFontLineSpaceValid = 0;
 int g_DefaultFontLineSpace = 0;
 
 // フォント全体の設定( 本家の FSYS )
-int g_CacheCharNum = 0;                      // SetFontCacheCharNum( 本家でも、メモリのキャッシュにしか使わない )
-int g_DisableAdjustFontSize = 0;             // 1：フォントのサイズの補正をしない( SetFontUseAdjustSizeFlag の逆 )
-int g_OnlyDrawType = 0;                      // 0：通常、1：本体のみ、2：縁のみ
-int g_IgnoreLFFlag = 0;                      // 1：描画と幅の計算で、\n を無視する
+// SetFontCacheCharNum( 本家でも、メモリのキャッシュにしか使わない )
+int g_CacheCharNum = 0;
+// 1：フォントのサイズの補正をしない( SetFontUseAdjustSizeFlag の逆 )
+int g_DisableAdjustFontSize = 0;
+// 0：通常、1：本体のみ、2：縁のみ
+int g_OnlyDrawType = 0;
+// 1：描画と幅の計算で、\n を無視する
+int g_IgnoreLFFlag = 0;
 
 HandleTable* GraphicText_GetTable()
 {
@@ -74,7 +85,8 @@ HandleTable* GraphicText_GetTable()
 
 static int FontHandle_Initialize(HandleInfo* Info)
 {
-	(void)Info; // calloc で 0 になっている。他に初期化するものは無い
+	// calloc で 0 になっている。他に初期化するものは無い
+	(void)Info;
 	return 0;
 }
 
@@ -182,8 +194,10 @@ static int CreateFontHandle(const char* FontName, int Size, int Thick, int FontT
 	data->LineSpace = 0;
 	data->LostFlag = nullptr;
 	data->UseCharCodeFormat = -1;
-	data->DisableAdjustSize = g_DisableAdjustFontSize;   // 作ったときの設定を覚える( 本家の GParam->DisableAdjustFontSize )
-	data->TextureCacheFlag = g_FontNotTextureFlag ? 0 : 1;   // 本家は、ハードウェアが使えない、などでも 0 になる。ここは、いつも使える
+	// 作ったときの設定を覚える( 本家の GParam->DisableAdjustFontSize )
+	data->DisableAdjustSize = g_DisableAdjustFontSize;
+	// 本家は、ハードウェアが使えない、などでも 0 になる。ここは、いつも使える
+	data->TextureCacheFlag = g_FontNotTextureFlag ? 0 : 1;
 	CopyFontName(data->FontName, FontName);
 
 	// 環境依存の情報( 高さ、最大幅、カーニングなど )を決める。失敗したら、ハンドルを削除する
@@ -201,10 +215,10 @@ static int CreateFontHandle(const char* FontName, int Size, int Thick, int FontT
 
 // ------------------------------------------------------------------------------------------------
 // 既定のフォントハンドルを、設定に合わせる( 本家の RefreshDefaultFont )
-//   設定が変わっていなければ、そのまま。変わっていれば、作り直す
 // ------------------------------------------------------------------------------------------------
 int RefreshDefaultFont()
 {
+	// 設定が変わっていなければ、そのまま。変わっていれば、作り直す
 	HandleTable* table = GraphicText_GetTable();
 	if (table == nullptr || table->InitializeFlag == 0) return -1;
 
@@ -344,7 +358,8 @@ int SetFontSize(int FontSize)
 {
 	if (FontSize == -1) FontSize = DEFAULT_FONT_SIZE;
 	g_DefaultFontSize = FontSize;
-	RefreshDefaultFont(); // 初期化前なら、何もしない( 値は覚えておく )
+	// 初期化前なら、何もしない( 値は覚えておく )
+	RefreshDefaultFont();
 	return 0;
 }
 
@@ -388,12 +403,12 @@ int SetFontCacheUsePremulAlphaFlag(int Flag)
 
 // ------------------------------------------------------------------------------------------------
 // フォントのキャッシュの、テクスチャの設定( 本家の SetFontCacheToTextureFlag など )
-//   このライブラリの文字のキャッシュは、いつもテクスチャなので、設定は、覚えて返すだけ( 描画は変わらない )
-//   本家の Chache は、Cache の綴りまちがい( 別名として、同じ動きの関数がある )
 // ------------------------------------------------------------------------------------------------
 // 作成するフォントのキャッシュを、テクスチャにするかを設定する( 0 以外：する )
 int SetFontCacheToTextureFlag(int Flag)
 {
+	// このライブラリの文字のキャッシュは、いつもテクスチャなので、設定は、覚えて返すだけ( 描画は変わらない )
+	// 本家の Chache は、Cache の綴りまちがい( 別名として、同じ動きの関数がある )
 	g_FontNotTextureFlag = Flag ? 0 : 1;
 	return 0;
 }
@@ -466,7 +481,8 @@ int InitFontToHandle(void)
 	HandleTable* table = GraphicText_GetTable();
 	if (table == nullptr || table->InitializeFlag == 0) return -1;
 
-	HandleTable_SubAll(table, nullptr); // 既定のフォントも削除される( g_DefaultFontHandle は -1 になる )
+	// 既定のフォントも削除される( g_DefaultFontHandle は -1 になる )
+	HandleTable_SubAll(table, nullptr);
 	g_DefaultFontHandle = -1;
 	g_DefaultFontCharSetChanged = true;
 	return RefreshDefaultFont();
@@ -532,7 +548,8 @@ int SetDefaultFontState(const char* FontName, int Size, int Thick, int FontType,
 	g_DefaultFontEdgeSize = EdgeSize;
 	g_DefaultFontItalic = Italic;
 
-	RefreshDefaultFont(); // 初期化前なら、何もしない( 値は覚えておく )
+	// 初期化前なら、何もしない( 値は覚えておく )
+	RefreshDefaultFont();
 	return 0;
 }
 
@@ -578,3 +595,4 @@ int SetDefaultFontStateWithStrLen(const char* FontName, size_t FontNameLength, i
 	std::free(name);
 	return result;
 }
+

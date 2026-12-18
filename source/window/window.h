@@ -1,20 +1,28 @@
-#pragma once
+﻿#pragma once
 
 #include "input/input.h"
-#include "../system/types.h"     // RECT
-#include <stddef.h>                 // size_t
+// RECT
+#include "../system/types.h"
+// size_t
+#include <stddef.h>
 
 
 
 // フルスクリーン解像度モード
-#define DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW (0) // 仮想フルスクリーン( ボーダーレスウィンドウをデスクトップいっぱいに拡大 )
-#define DX_FSRESOLUTIONMODE_DESKTOP           (1) // モニターの画面モードをデスクトップと同じにして、拡大して表示
-#define DX_FSRESOLUTIONMODE_NATIVE            (2) // モニターの解像度を、画面の解像度に合わせる
-#define DX_FSRESOLUTIONMODE_MAXIMUM           (3) // モニターの解像度を最大にして、拡大して表示
+// 仮想フルスクリーン( ボーダーレスウィンドウをデスクトップいっぱいに拡大 )
+#define DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW (0)
+// モニターの画面モードをデスクトップと同じにして、拡大して表示
+#define DX_FSRESOLUTIONMODE_DESKTOP           (1)
+// モニターの解像度を、画面の解像度に合わせる
+#define DX_FSRESOLUTIONMODE_NATIVE            (2)
+// モニターの解像度を最大にして、拡大して表示
+#define DX_FSRESOLUTIONMODE_MAXIMUM           (3)
 
 // フルスクリーン拡大モード
-#define DX_FSSCALINGMODE_BILINEAR (0) // バイリニア( 滲む )
-#define DX_FSSCALINGMODE_NEAREST  (1) // 最近点( くっきり )
+// バイリニア( 滲む )
+#define DX_FSSCALINGMODE_BILINEAR (0)
+// 最近点( くっきり )
+#define DX_FSSCALINGMODE_NEAREST  (1)
 
 // メインウインドウのタイトルを変更する( 文字列の形式は SetUseCharCodeFormat。255 単位( UTF-16 )を超える分は切り捨て。DX12Lib_Init の前でも有効 )
 int SetMainWindowText(const char* WindowText);
@@ -34,14 +42,20 @@ int SetAlwaysRunFlag(int Flag);
 struct HWND__;
 typedef struct HWND__* HWND;
 HWND GetMainWindowHandle(void);
+// メインウインドウのデスクトップ上の左上端座標を取得する( 枠も含める。要らない項目は NULL。常に 0 を返す )
+int GetWindowPosition(int* x, int* y);
 
 // ディスプレイモードの情報
 typedef struct tagDISPLAYMODEDATA
 {
-    int Width;              // 水平解像度
-    int Height;             // 垂直解像度
-    int ColorBitDepth;      // 色ビット深度
-    int RefreshRate;        // リフレッシュレート
+    // 水平解像度
+    int Width;
+    // 垂直解像度
+    int Height;
+    // 色ビット深度
+    int ColorBitDepth;
+    // リフレッシュレート
+    int RefreshRate;
 } DISPLAYMODEDATA, *LPDISPLAYMODEDATA;
 
 // ディスプレイの数を取得する
@@ -87,5 +101,6 @@ int GetClipboardText(char* DestBuffer, int DestBufferBytes = -1);
 int SetClipboardText(const char* Text);
 // 長さ指定版（TextLength は、文字コードの単位の数）
 int SetClipboardTextWithStrLen(const char* Text, size_t TextLength);
+
 
 

@@ -4,26 +4,36 @@
 //   Mode 100〜135：ブレンド( 100 + DX_GRAPH_BLEND_* )
 //   Mode 200     ：そのままコピー( 結果を、ブレンドして描画先へ貼るときに使う )
 
-Texture2D g_Src : register(t0);   // 元画像
-Texture2D g_Blend : register(t1); // ブレンド画像、UV 画像、グラデーションマップ
+// 元画像
+Texture2D g_Src : register(t0);
+// ブレンド画像、UV 画像、グラデーションマップ
+Texture2D g_Blend : register(t1);
 SamplerState g_Point : register(s0);
 SamplerState g_Linear : register(s1);
 
 cbuffer FilterConstants : register(b0)
 {
 	int Mode;
-	int PassNo;       // 複数回に分けて描くものの、何回目か( ガウス：0 横、1 縦 )
-	float Ratio;    // ブレンドの割合( 0〜1 )
-	int Flags;      // bit0：ブレンド画像の拡大縮小にバイリニアを使う  bit1：乗算済みアルファ画像用  bit2：明るさクリップで、該当する画素を透明にする( 捨てない )
-	int4 SrcRect;   // 元画像の使う範囲( テクスチャ内の座標 左、上、右、下 )
-	int4 BlendRect; // ブレンド画像の使う範囲( 同上 )
-	int4 TexSizes;  // t0 の大きさ( x, y )、t1 の大きさ( z, w )
-	int4 Extra;     // 出力する範囲の左上( x, y )と大きさ( z, w )
+	// 複数回に分けて描くものの、何回目か( ガウス：0 横、1 縦 )
+	int PassNo;
+	// ブレンドの割合( 0〜1 )
+	float Ratio;
+	// bit0：ブレンド画像の拡大縮小にバイリニアを使う  bit1：乗算済みアルファ画像用  bit2：明るさクリップで、該当する画素を透明にする( 捨てない )
+	int Flags;
+	// 元画像の使う範囲( テクスチャ内の座標 左、上、右、下 )
+	int4 SrcRect;
+	// ブレンド画像の使う範囲( 同上 )
+	int4 BlendRect;
+	// t0 の大きさ( x, y )、t1 の大きさ( z, w )
+	int4 TexSizes;
+	// 出力する範囲の左上( x, y )と大きさ( z, w )
+	int4 Extra;
 	float4 P0;
 	float4 P1;
 	float4 P2;
 	float4 P3;
-	float4 W[4];    // ガウスの重み( 16個 )
+	// ガウスの重み( 16個 )
+	float4 W[4];
 };
 
 struct VSOut
@@ -79,7 +89,8 @@ float3 RgbToHsl(float3 c)
 		else if (mx == c.g) h = (c.b - c.r) / d + 2.0f;
 		else                h = (c.r - c.g) / d + 4.0f;
 	}
-	return float3(h, s, l); // h は 0〜6
+	// h は 0〜6
+	return float3(h, s, l);
 }
 
 float3 HueToRgb(float h)
@@ -131,7 +142,8 @@ float4 ScaleFilter(int2 p, bool lanczos)
 {
 	float2 destSize = P0.xy;
 	float2 scale = float2(SrcSize()) / destSize;
-	float2 center = (float2(p) + 0.5f) * scale - 0.5f; // 元画像での、中心( ピクセル座標 )
+	// 元画像での、中心( ピクセル座標 )
+	float2 center = (float2(p) + 0.5f) * scale - 0.5f;
 	// 縮小のときは、重みの範囲を広げる
 	float2 support = lanczos ? max(scale, 1.0f) * 3.0f : max(scale, 1.0f) * 2.0f;
 	float2 invScale = 1.0f / max(scale, 1.0f);
@@ -160,7 +172,8 @@ float4 SampleBlend(int2 p)
 {
 	float2 bsize = float2(BlendRect.zw - BlendRect.xy);
 	float2 ssize = float2(SrcSize());
-	float2 pos = (float2(p) + 0.5f) * (bsize / ssize); // ブレンド画像の範囲内の座標
+	// ブレンド画像の範囲内の座標
+	float2 pos = (float2(p) + 0.5f) * (bsize / ssize);
 	float2 uv = (float2(BlendRect.xy) + clamp(pos, float2(0.5f, 0.5f), bsize - 0.5f)) / float2(TexSizes.zw);
 	int2 q = clamp((int2)floor(pos), int2(0, 0), (int2)bsize - 1);
 	float4 linearColor = g_Blend.SampleLevel(g_Linear, uv, 0);
@@ -172,31 +185,46 @@ float4 SampleBlend(int2 p)
 float3 BlendFunc(int type, float3 s, float3 b)
 {
 	// type は、乗算済みアルファ用を通常用に直したあとの番号( DX_GRAPH_BLEND_* )
-	if (type == 2) return s * b;                                  // 乗算
-	if (type == 3) return max(s - b, 0.0f);                       // 減算
-	if (type == 4) return min(s + b, 1.0f);                       // 加算
-	if (type == 5) return 1.0f - (1.0f - s) * (1.0f - b);         // スクリーン
-	if (type == 6)                                                // オーバーレイ
+	// 乗算
+	if (type == 2) return s * b;
+	// 減算
+	if (type == 3) return max(s - b, 0.0f);
+	// 加算
+	if (type == 4) return min(s + b, 1.0f);
+	// スクリーン
+	if (type == 5) return 1.0f - (1.0f - s) * (1.0f - b);
+	// オーバーレイ
+	if (type == 6)
 		return lerp(2.0f * s * b, 1.0f - 2.0f * (1.0f - s) * (1.0f - b), step(0.5f, s));
-	if (type == 7)                                                // 覆い焼き( 本家：ブレンドが 0.999 以下のときだけ割る )
+	// 覆い焼き( 本家：ブレンドが 0.999 以下のときだけ割る )
+	if (type == 7)
 		return lerp(float3(1, 1, 1), saturate(s / max(1.0f - b, 1e-6f)), step(b, 0.999f));
-	if (type == 8)                                                // 焼き込み( 本家：ブレンドが 0.0001 より大きいときだけ計算。ほかはブレンドの値 )
+	// 焼き込み( 本家：ブレンドが 0.0001 より大きいときだけ計算。ほかはブレンドの値 )
+	if (type == 8)
 		return lerp(saturate(b), saturate(1.0f - (1.0f - s) / max(b, 1e-6f)), step(0.0001f + 1e-9f, b));
-	if (type == 9)  return min(s, b);                             // 比較(暗)
-	if (type == 10) return max(s, b);                             // 比較(明)
-	if (type == 11)                                               // ソフトライト( 本家：pow )
+	// 比較(暗)
+	if (type == 9)  return min(s, b);
+	// 比較(明)
+	if (type == 10) return max(s, b);
+	// ソフトライト( 本家：pow )
+	if (type == 11)
 		return lerp(pow(s, (1.0f - b) * 2.0f), pow(s, 0.5f / max(b, 1e-6f)), step(0.5f, b));
-	if (type == 12)                                               // ハードライト
+	// ハードライト
+	if (type == 12)
 		return lerp(2.0f * s * b, 1.0f - 2.0f * (1.0f - s) * (1.0f - b), step(0.5f, b));
-	if (type == 13) return s + b - 2.0f * s * b;                  // 除外
-	return b;                                                     // 通常
+	// 除外
+	if (type == 13) return s + b - 2.0f * s * b;
+	// 通常
+	return b;
 }
 
 float4 DoBlend(int2 p)
 {
 	int type = Mode - 100;
-	if (type >= 17 && type <= 33) type -= 17; // 乗算済みアルファ用( 17〜33 ) → 通常用( 0〜16 )と同じ式
-	if (type == 35) type = 34;                // PMA_MASK
+	// 乗算済みアルファ用( 17〜33 ) → 通常用( 0〜16 )と同じ式
+	if (type >= 17 && type <= 33) type -= 17;
+	// PMA_MASK
+	if (type == 35) type = 34;
 
 	float4 sRaw = LoadSrc(p);
 	float4 bRaw = SampleBlend(p);
@@ -206,7 +234,8 @@ float4 DoBlend(int2 p)
 	float sa = sRaw.a;
 	float ba = bRaw.a;
 
-	if (type == 1) // RGBA の要素を選択して合成( P0 = 選択番号 R, G, B, A )。乗算済みアルファ画像は、色を戻してから選び、最後にαを掛ける
+	// RGBA の要素を選択して合成( P0 = 選択番号 R, G, B, A )。乗算済みアルファ画像は、色を戻してから選び、最後にαを掛ける
+	if (type == 1)
 	{
 		float4 sc = float4(s, sa);
 		float4 bc = float4(b, ba);
@@ -220,23 +249,27 @@ float4 DoBlend(int2 p)
 		float4 r = float4(v[sel.x], v[sel.y], v[sel.z], v[sel.w]);
 		return pma ? float4(r.rgb * r.a, r.a) : r;
 	}
-	if (type == 14) // αチャンネル付き画像の通常合成( ブレンド画像のαで、元画像の上に重ねる )
+	// αチャンネル付き画像の通常合成( ブレンド画像のαで、元画像の上に重ねる )
+	if (type == 14)
 	{
 		float ab = ba * Ratio;
 		float oa = ab + sa * (1.0f - ab);
 		float3 rgb = oa > 0.0f ? (b * ab + s * sa * (1.0f - ab)) / oa : s;
 		return Pack(rgb, oa);
 	}
-	if (type == 15) // αチャンネル付き画像の加算合成( 本家：( 元α x 元色 + ブレンドα x ブレンド色 ) / 合成α )
+	// αチャンネル付き画像の加算合成( 本家：( 元α x 元色 + ブレンドα x ブレンド色 ) / 合成α )
+	if (type == 15)
 	{
 		float ab = ba * Ratio;
 		float ta = sa * (1.0f - ab) + ab;
 		float3 rgb = ta > 0.0f ? (sa * s + ab * b) / ta : s;
 		return Pack(rgb, ta);
 	}
-	if (type == 16) // アルファチャンネルのみの乗算
+	// アルファチャンネルのみの乗算
+	if (type == 16)
 		return Pack(s, lerp(sa, sa * ba, Ratio));
-	if (type == 34) // マスク( 元画像のαを優先 )
+	// マスク( 元画像のαを優先 )
+	if (type == 34)
 	{
 		float ab = ba * Ratio;
 		return Pack(lerp(s, b, ab), sa);
@@ -260,19 +293,22 @@ float GammaEntry(float j, float gamma)
 float4 DoFilter(int2 p)
 {
 	int type = Mode;
-	if (type >= 22 && type <= 30) type -= 19; // 乗算済みアルファ用 → 通常用と同じ式( 色の取り出しと戻しは、StraightRgb、Pack が行う )
+	// 乗算済みアルファ用 → 通常用と同じ式( 色の取り出しと戻しは、StraightRgb、Pack が行う )
+	if (type >= 22 && type <= 30) type -= 19;
 
 	float4 raw = LoadSrc(p);
 	float3 rgb = StraightRgb(raw);
 	float a = raw.a;
 
-	if (type == 0) // モノトーン( P0 = Cb, Cr )
+	// モノトーン( P0 = Cb, Cr )
+	if (type == 0)
 	{
 		float y = dot(raw.rgb, kLuma);
 		float3 c = float3(y + 1.40200f * P0.y, y + (0.34414f * P0.x - 0.71414f * P0.y), y + 1.77200f * P0.x);
 		return float4(saturate(c), a);
 	}
-	if (type == 1) // ガウス( P0.x = 重みの数( 4、8、16 )。PassNo 0：横、1：縦 )
+	// ガウス( P0.x = 重みの数( 4、8、16 )。PassNo 0：横、1：縦 )
+	if (type == 1)
 	{
 		// 本家：中央を重み[0] で読み、k = 1〜( 重みの数 - 1 ) について、中央から 2k - 0.5 ピクセル離れた位置を、
 		// バイリニアで1回読む( 隣り合う2ピクセル、中央から 2k - 1 と 2k の位置を半々に混ぜる )。左右に同じ重み[k] を掛ける
@@ -288,7 +324,8 @@ float4 DoFilter(int2 p)
 		}
 		return sum;
 	}
-	if (type == 2) // 縮小( P0.x = 縮小する割合 )
+	// 縮小( P0.x = 縮小する割合 )
+	if (type == 2)
 	{
 		int d = (int)P0.x;
 		float4 sum = 0.0f;
@@ -297,7 +334,8 @@ float4 DoFilter(int2 p)
 				sum += LoadSrc(p * d + int2(x, y));
 		return sum / (float)(d * d);
 	}
-	if (type == 3) // 明るさクリップ( P0 = 基準、1:より大きい 0:より小さい、塗りつぶすか。P1 = 塗りつぶしの色 )
+	// 明るさクリップ( P0 = 基準、1:より大きい 0:より小さい、塗りつぶすか。P1 = 塗りつぶしの色 )
+	if (type == 3)
 	{
 		float y = dot(rgb, kLuma);
 		bool hit = P0.y > 0.5f ? (y > P0.x) : (y < P0.x);
@@ -308,13 +346,15 @@ float4 DoFilter(int2 p)
 		discard;
 		return raw;
 	}
-	if (type == 4) // 指定の明るさ領域を拡大( P0.x = 下限、P0.y = 上限 )
+	// 指定の明るさ領域を拡大( P0.x = 下限、P0.y = 上限 )
+	if (type == 4)
 	{
 		float3 hsl = RgbToHsl(rgb);
 		hsl.z = saturate((hsl.z - P0.x) / max(P0.y - P0.x, 1e-5f));
 		return Pack(HslToRgb(hsl), a);
 	}
-	if (type == 5) // 色相・彩度・明度( P0 = 色相の種類、色相( 0〜6 )、彩度、明度 )
+	// 色相・彩度・明度( P0 = 色相の種類、色相( 0〜6 )、彩度、明度 )
+	if (type == 5)
 	{
 		float3 c = rgb;
 		c = P0.w > 0.0f ? c + (1.0f - c) * P0.w : c * (1.0f + P0.w);
@@ -323,9 +363,11 @@ float4 DoFilter(int2 p)
 		float s = saturate(hsl.y * (1.0f + (P0.z > 0.0f ? P0.z * 5.0f : P0.z)));
 		return Pack(HslToRgb(float3(h, s, hsl.z)), a);
 	}
-	if (type == 6) // 階調の反転
+	// 階調の反転
+	if (type == 6)
 		return Pack(1.0f - rgb, a);
-	if (type == 7) // レベル補正( P0 = 下限、上限、ガンマ、補正後の下限。P1.x = 補正後の上限 )
+	// レベル補正( P0 = 下限、上限、ガンマ、補正後の下限。P1.x = 補正後の上限 )
+	if (type == 7)
 	{
 		// 本家：( 値 - 下限 ) / ( 上限 - 下限 ) を 0〜1 に収め、ガンマは 256 段階の表( 8bit に切り捨て )を線形補間で引く
 		float len = P0.y - P0.x;
@@ -338,13 +380,16 @@ float4 DoFilter(int2 p)
 			ratio[ch] = lerp(GammaEntry(j0[ch], P0.z), GammaEntry(j0[ch] + 1.0f, P0.z), fr[ch]);
 		return Pack(lerp(P0.www, P1.xxx, ratio), a);
 	}
-	if (type == 8) // 2階調化( P0.x = しきい値。P1 = 暗い側の色、P2 = 明るい側の色 )
+	// 2階調化( P0.x = しきい値。P1 = 暗い側の色、P2 = 明るい側の色 )
+	if (type == 8)
 	{
 		float y = dot(rgb, kLuma);
-		float4 c = y > P0.x ? P2 : P1;  // 本家：しきい値より大きいときだけ明るい側の色
+		// 本家：しきい値より大きいときだけ明るい側の色
+		float4 c = y > P0.x ? P2 : P1;
 		return Pack(c.rgb, c.a);
 	}
-	if (type == 9) // グラデーションマップ( t1 = マップ画像。P0.x = 反転するか )
+	// グラデーションマップ( t1 = マップ画像。P0.x = 反転するか )
+	if (type == 9)
 	{
 		// 本家：マップの1行目を、明るさ( 0〜1 )で、横方向に線形補間して読む。結果のαには、元のαを掛ける
 		float y = dot(rgb, kLuma);
@@ -354,13 +399,15 @@ float4 DoFilter(int2 p)
 		float4 c = g_Blend.SampleLevel(g_Linear, uv, 0);
 		return Pack(StraightRgb(c), c.a * a);
 	}
-	if (type == 10) // 色の置換( P0 = 置き換える色( 0〜255 )、P1 = 置き換え後の色 )
+	// 色の置換( P0 = 置き換える色( 0〜255 )、P1 = 置き換え後の色 )
+	if (type == 10)
 	{
 		float4 c8 = round(float4(rgb, a) * 255.0f);
 		if (all(c8 == P0)) return Pack(P1.rgb / 255.0f, P1.a / 255.0f);
 		return raw;
 	}
-	if (type == 11) // バイラテラルブラー( 7x7、距離の標準偏差 3、色の標準偏差 0.1 )
+	// バイラテラルブラー( 7x7、距離の標準偏差 3、色の標準偏差 0.1 )
+	if (type == 11)
 	{
 		float4 sum = 0.0f;
 		float total = 0.0f;
@@ -376,11 +423,14 @@ float4 DoFilter(int2 p)
 		sum /= total;
 		return Pack(sum.rgb, sum.a);
 	}
-	if (type == 12) // 通常のαチャンネル付き画像 → 乗算済みアルファ画像
+	// 通常のαチャンネル付き画像 → 乗算済みアルファ画像
+	if (type == 12)
 		return float4(raw.rgb * raw.a, raw.a);
-	if (type == 13) // 乗算済みアルファ画像 → 通常のαチャンネル付き画像
+	// 乗算済みアルファ画像 → 通常のαチャンネル付き画像
+	if (type == 13)
 		return float4(Unpremul(raw), raw.a);
-	if (type >= 14 && type <= 17) // YUV → RGB( 14、16：YUV が1枚。15、17：Y と UV が別の画像。16、17：右側半分がα用 )
+	// YUV → RGB( 14、16：YUV が1枚。15、17：Y と UV が別の画像。16、17：右側半分がα用 )
+	if (type >= 14 && type <= 17)
 	{
 		// 本家：Y は 16〜235 用の係数( 1.164、1.596、0.391、0.813、2.018 )。
 		// α用は、右半分の画素も同じ式で変換して R を取り出す
@@ -407,14 +457,17 @@ float4 DoFilter(int2 p)
 		{
 			y = LoadSrc(p).r;
 			float2 msize = float2(BlendRect.zw - BlendRect.xy);
-			float2 rel = (float2(p) + 0.5f) / float2(sz);              // Y 画像全体での位置( 0〜1 )
+			// Y 画像全体での位置( 0〜1 )
+			float2 rel = (float2(p) + 0.5f) / float2(sz);
 			float2 pos = float2(BlendRect.xy) + rel * msize;
-			float2 vu = g_Blend.SampleLevel(g_Linear, pos / float2(TexSizes.zw), 0).rg; // UV 画像：U = R、V = G
+			// UV 画像：U = R、V = G
+			float2 vu = g_Blend.SampleLevel(g_Linear, pos / float2(TexSizes.zw), 0).rg;
 			u = vu.x; v = vu.y;
 			if (rra)
 			{
 				ay = LoadSrc(int2(p.x + halfW, p.y)).r;
-				float2 apos = pos + float2(msize.x * 0.5f, 0.0f);       // UV 画像の右半分
+				// UV 画像の右半分
+				float2 apos = pos + float2(msize.x * 0.5f, 0.0f);
 				av = g_Blend.SampleLevel(g_Linear, apos / float2(TexSizes.zw), 0).g;
 			}
 		}
@@ -425,9 +478,11 @@ float4 DoFilter(int2 p)
 		float alpha = rra ? 1.164f * (ay - 0.0625f) + 1.596f * (av - 0.5f) : 1.0f;
 		return float4(saturate(c), saturate(alpha));
 	}
-	if (type == 18 || type == 19) // バイキュービック、Lanczos-3 の拡大縮小( P0.xy = 出力の大きさ )
+	// バイキュービック、Lanczos-3 の拡大縮小( P0.xy = 出力の大きさ )
+	if (type == 18 || type == 19)
 		return ScaleFilter(p, type == 19);
-	if (type == 21) // float 型の色のスケーリング( P0 = 掛ける値、P1 = 先に引く値 )
+	// float 型の色のスケーリング( P0 = 掛ける値、P1 = 先に引く値 )
+	if (type == 21)
 		return (raw - P1) * P0;
 
 	return raw;
@@ -440,4 +495,5 @@ float4 PSMain(VSOut input) : SV_TARGET
 	if (Mode >= 100) return DoBlend(p);
 	return DoFilter(p);
 }
+
 

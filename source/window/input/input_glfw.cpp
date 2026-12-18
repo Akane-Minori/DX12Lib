@@ -79,7 +79,8 @@ static int BackendGetMouseButtons(void)
 {
     if (g_InputWindow == nullptr) return 0;
     int Result = 0;
-    for (int i = 0; i < 8; i++)     // GLFW のボタン 0〜7 → MOUSE_INPUT_1〜8（ビット 1<<i）
+    // GLFW のボタン 0〜7 → MOUSE_INPUT_1〜8（ビット 1<<i）
+    for (int i = 0; i < 8; i++)
     {
         if (glfwGetMouseButton(g_InputWindow, i) == GLFW_PRESS) Result |= (1 << i);
     }
@@ -90,7 +91,8 @@ static void BackendGetCursorPos(int* X, int* Y)
 {
     double Px = 0.0, Py = 0.0;
     if (g_InputWindow != nullptr) glfwGetCursorPos(g_InputWindow, &Px, &Py);
-    Window_ClientToScreenPos(Px, Py, X, Y);   // ゲーム画面の座標にする
+    // ゲーム画面の座標にする
+    Window_ClientToScreenPos(Px, Py, X, Y);
 }
 
 static void BackendSetCursorPos(int X, int Y)
@@ -216,7 +218,8 @@ static void OnScroll(GLFWwindow* /*Window*/, double XOffset, double YOffset)
 {
     // GLFW は、1回の呼び出しで、片方の軸だけが 0 でない（0 の軸は何もしない）
     Input_OnScroll(YOffset);
-    Input_OnHScroll(-XOffset);      // GLFW の Windows 版は、横の向きを反転して渡す
+    // GLFW の Windows 版は、横の向きを反転して渡す
+    Input_OnHScroll(-XOffset);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -294,6 +297,7 @@ int WaitKey(void)
     }
     return BackCode;
 }
+
 
 
 

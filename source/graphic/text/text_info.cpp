@@ -82,11 +82,12 @@ void DecodeUtf8(const char* String, int Length, std::vector<unsigned int>* Codes
 }
 
 // ------------------------------------------------------------------------------------------------
-// 文字コード形式の文字列を扱う( 本家は、フォントの形式の文字列を wchar_t にしてから処理する。
-//   ここでは、1文字ずつ、Unicode のコードにする。ConvString が、本家と同じ変換をする )
+// 文字コード形式の文字列を扱う
 // ------------------------------------------------------------------------------------------------
 int CharCodeUnitBytes(int CharCodeFormat)
 {
+	// 文字コード形式の文字列を扱う( 本家は、フォントの形式の文字列を wchar_t にしてから処理する。
+	//   ここでは、1文字ずつ、Unicode のコードにする。ConvString が、本家と同じ変換をする )
 	if (CharCodeFormat == DX_CHARCODEFORMAT_UTF16LE || CharCodeFormat == DX_CHARCODEFORMAT_UTF16BE) return 2;
 	if (CharCodeFormat == DX_CHARCODEFORMAT_UTF32LE || CharCodeFormat == DX_CHARCODEFORMAT_UTF32BE) return 4;
 	return 1;
@@ -153,10 +154,10 @@ void DecodeCharCode(int CharCodeFormat, const char* String, int Length, std::vec
 
 // ------------------------------------------------------------------------------------------------
 // カーニング( First、Second の昇順の表から探す。無ければ 0 )
-//   本家の表は 16bit の文字( wFirst、wSecond )なので、0xFFFF を超える文字には効かない
 // ------------------------------------------------------------------------------------------------
 int FindKerning(const FontHandleData* Font, unsigned int First, unsigned int Second)
 {
+	// 本家の表は 16bit の文字( wFirst、wSecond )なので、0xFFFF を超える文字には効かない
 	unsigned int low = 0;
 	unsigned int high = Font->KerningPairNum;
 	while (low < high)
@@ -175,13 +176,14 @@ int FindKerning(const FontHandleData* Font, unsigned int First, unsigned int Sec
 }
 
 // ------------------------------------------------------------------------------------------------
-// 文字列の幅( 本家の FontCacheStringDrawToHandleST の、DrawFlag = FALSE の枝 )
-//   '\n' で位置を 0 に戻す。文字の送りは ( AddX + Space )。文字が得られなければ Space だけ。
-//   次の文字とのカーニングを足し、位置の最大値を、整数にして返す。縦書きでも、返す値は同じ
+// 文字列の幅( 描かずに計算する )
 // ------------------------------------------------------------------------------------------------
 //   拡大率つき( ExRateX、ExRateY )：文字の送り、字間、カーニングに、( 縦書き ? ExRateY : ExRateX )を掛ける( 本家の ExRate )
 static int StringWidthCore(FontHandleData* Font, const char* String, int Length, int VerticalFlag, double ExRateX, double ExRateY)
 {
+	// 文字列の幅( 本家の FontCacheStringDrawToHandleST の、DrawFlag = FALSE の枝 )
+	//   '\n' で位置を 0 に戻す。文字の送りは ( AddX + Space )。文字が得られなければ Space だけ。
+	//   次の文字とのカーニングを足し、位置の最大値を、整数にして返す。縦書きでも、返す値は同じ
 	const double exRate = VerticalFlag ? ExRateY : ExRateX;
 
 	// 文字列が無い、または空なら 0
@@ -207,7 +209,8 @@ static int StringWidthCore(FontHandleData* Font, const char* String, int Length,
 
 		// 使うフォント( 元のフォントに無い文字は、代替フォント。字間とカーニングも、使うフォントのもの。本家の UseManageData )
 		FontHandleData* use = Font;
-		bool isImage = false;   // 画像に置き換えた文字には、カーニングは無い
+		// 画像に置き換えた文字には、カーニングは無い
+		bool isImage = false;
 		if (codes[i] == '\n')
 		{
 			pos = 0.0;
@@ -245,10 +248,10 @@ int TextGlyph_StringWidth(FontHandleData* Font, const char* String, int Length, 
 
 // ------------------------------------------------------------------------------------------------
 // 文字列の幅( 本家の GetDrawStringWidthToHandle_WCHAR_T )
-//   FontHandle が無効なら -1。StrLen が負か、文字列より長ければ、ヌル文字まで
 // ------------------------------------------------------------------------------------------------
 static int StringWidthToHandle(const char* String, int StrLen, int FontHandle, int VerticalFlag, double ExRateX = 1.0, double ExRateY = 1.0)
 {
+	// FontHandle が無効なら -1。StrLen が負か、文字列より長ければ、ヌル文字まで
 	FontHandleData* font = GraphicText_Find(FontHandle);
 	if (font == nullptr) return -1;
 	return StringWidthCore(font, String, StrLen, VerticalFlag, ExRateX, ExRateY);
@@ -265,14 +268,15 @@ int GetDrawStringWidthToHandle(const char* String, int StrLen, int FontHandle, i
 }
 
 // ------------------------------------------------------------------------------------------------
-// 文字列の幅・高さ・行数( 本家の GetDrawStringSizeToHandle_WCHAR_T。描画と同じ計算を、描かずに行う )
-//   幅 = 行ごとの幅の最大値( 文字の送り + 字間 + カーニング )。高さ = 改行の数 × 行送り + ( 文字の高さ - サイズ補正 )
-//   行数 = 改行の数 + 1。縦書きは、幅と高さが入れ替わる。\n を無視する設定のときは、\n を数えない
-//   文字列が空( 長さ 0 を含む )なら、幅・高さ・行数は 0。フォントが無効なら -1
-//   戻り値は、幅( 本家は、描画位置の最大値を返す )
+// 文字列の幅・高さ・行数
 // ------------------------------------------------------------------------------------------------
 static int StringSizeToHandle(int* SizeX, int* SizeY, int* LineCount, const char* String, int StrLen, int FontHandle, int VerticalFlag, double ExRateX = 1.0, double ExRateY = 1.0)
 {
+	// 文字列の幅・高さ・行数( 本家の GetDrawStringSizeToHandle_WCHAR_T。描画と同じ計算を、描かずに行う )
+	//   幅 = 行ごとの幅の最大値( 文字の送り + 字間 + カーニング )。高さ = 改行の数 × 行送り + ( 文字の高さ - サイズ補正 )
+	//   行数 = 改行の数 + 1。縦書きは、幅と高さが入れ替わる。\n を無視する設定のときは、\n を数えない
+	//   文字列が空( 長さ 0 を含む )なら、幅・高さ・行数は 0。フォントが無効なら -1
+	//   戻り値は、幅( 本家は、描画位置の最大値を返す )
 	FontHandleData* font = GraphicText_Find(FontHandle);
 	if (font == nullptr) return -1;
 
@@ -306,8 +310,10 @@ static int StringSizeToHandle(int* SizeX, int* SizeY, int* LineCount, const char
 	for (int i = 0; i < count; i++)
 	{
 		if (codes[i] == '\n' && g_IgnoreLFFlag) continue;
-		FontHandleData* use = font;   // 使うフォント( 元のフォントに無い文字は、代替フォント )
-		bool isImage = false;         // 画像に置き換えた文字には、カーニングは無い
+		// 使うフォント( 元のフォントに無い文字は、代替フォント )
+		FontHandleData* use = font;
+		// 画像に置き換えた文字には、カーニングは無い
+		bool isImage = false;
 		if (codes[i] == '\n')
 		{
 			pos = 0.0;
@@ -389,14 +395,15 @@ int GetDrawFormatStringSize(int* SizeX, int* SizeY, int* LineCount, const char* 
 }
 
 // ------------------------------------------------------------------------------------------------
-// 二つの文字のペアのカーニング量( 本家の GetDrawStringKerningPairInfoToHandle_WCHAR_T )
-//   PairChar の先頭の2文字を使う( 3文字目以降は見ない )。KernAmount は、2文字目を基本の位置からずらす量
-//   PairChar が NULL、フォントが無効、2文字目が無い：-1( 2文字目が無いときは、KernAmount は 0 )
-//   フォントにカーニング情報が無い、またはペアが見つからない：0( KernAmount は 0 )
-//   PairCharLength は、文字列をバイト数で切る( 長さの手前に \0 があれば、そこまで )
+// 二つの文字のペアのカーニング量
 // ------------------------------------------------------------------------------------------------
 static int KerningPairInfoToHandle(const char* PairChar, size_t PairCharLength, int* KernAmount, int FontHandle)
 {
+	// 二つの文字のペアのカーニング量( 本家の GetDrawStringKerningPairInfoToHandle_WCHAR_T )
+	//   PairChar の先頭の2文字を使う( 3文字目以降は見ない )。KernAmount は、2文字目を基本の位置からずらす量
+	//   PairChar が NULL、フォントが無効、2文字目が無い：-1( 2文字目が無いときは、KernAmount は 0 )
+	//   フォントにカーニング情報が無い、またはペアが見つからない：0( KernAmount は 0 )
+	//   PairCharLength は、文字列をバイト数で切る( 長さの手前に \0 があれば、そこまで )
 	if (PairChar == nullptr) return -1;
 	FontHandleData* font = GraphicText_Find(FontHandle);
 	if (font == nullptr) return -1;
@@ -436,16 +443,17 @@ int GetDrawStringKerningPairInfoWithStrLen(const char* PairChar, size_t PairChar
 }
 
 // ------------------------------------------------------------------------------------------------
-// 文字列の1文字ごとの情報( 本家の GetDrawStringCharInfoToHandle_WCHAR_T。簡易情報 )
-//   描画位置( DrawX, DrawY ) = 文字列の左上を( 0, 0 )としたときの、その文字の送り位置と行の位置
-//     送り位置は、カーニングも含む。行の位置は、改行ごとに行送りずつ増える。文字の高さの補正( FontAddHeight / 2 )も入る
-//   描画サイズ( SizeX, SizeY ) = ( 文字の送り + 字間, 行送り )。改行は ( 0, 行送り )
-//   縦書きは、本家と同じく X と Y を入れ替えて入れる( 送り方向が Y )
-//   戻り値は、文字数( 改行も1文字。\n を無視する設定のときは、数えない )。バッファが足りない文字は、数えるだけで入れない
-//   フォントが無効なら -1。文字列が NULL か空なら 0
+// 文字列の1文字ごとの情報( 簡易情報 )
 // ------------------------------------------------------------------------------------------------
 static int EncodeUtf8(unsigned int Code, char* Out)
 {
+	// 文字列の1文字ごとの情報( 本家の GetDrawStringCharInfoToHandle_WCHAR_T。簡易情報 )
+	//   描画位置( DrawX, DrawY ) = 文字列の左上を( 0, 0 )としたときの、その文字の送り位置と行の位置
+	//     送り位置は、カーニングも含む。行の位置は、改行ごとに行送りずつ増える。文字の高さの補正( FontAddHeight / 2 )も入る
+	//   描画サイズ( SizeX, SizeY ) = ( 文字の送り + 字間, 行送り )。改行は ( 0, 行送り )
+	//   縦書きは、本家と同じく X と Y を入れ替えて入れる( 送り方向が Y )
+	//   戻り値は、文字数( 改行も1文字。\n を無視する設定のときは、数えない )。バッファが足りない文字は、数えるだけで入れない
+	//   フォントが無効なら -1。文字列が NULL か空なら 0
 	if (Code < 0x80) { Out[0] = (char)Code; return 1; }
 	if (Code < 0x800) { Out[0] = (char)(0xC0 | (Code >> 6)); Out[1] = (char)(0x80 | (Code & 0x3F)); return 2; }
 	if (Code < 0x10000)
@@ -533,7 +541,8 @@ static int CharInfoToHandle(DRAWCHARINFO* InfoBuffer, size_t InfoBufferSize, con
 		{
 			pos += (hasGlyph ? glyph.AddX + use->Space : use->Space) * exRate;
 		}
-		if (use->KerningPairNum > 0 && !(hasGlyph && glyph.IsImage) && i < count - 1) pos += FindKerning(use, code, codes[i + 1]) * exRate;   // 画像に置き換えた文字には、カーニングは無い
+		// 画像に置き換えた文字には、カーニングは無い
+		if (use->KerningPairNum > 0 && !(hasGlyph && glyph.IsImage) && i < count - 1) pos += FindKerning(use, code, codes[i + 1]) * exRate;
 	}
 
 	// 文字を新しくキャッシュに入れたなら、テクスチャへ反映する
@@ -615,13 +624,13 @@ int GetDrawNStringWidthToHandle(const char* String, size_t StringLength, int Fon
 
 // ------------------------------------------------------------------------------------------------
 // 拡大率つきの取得( 本家の GetDrawExtend... 系 18個 )
-//   幅・サイズ・文字情報を、描画( DrawExtend 系 )と同じ拡大率で計算する。計算は、拡大率なしの取得と同じものを使う
-//   幅は ExRateX だけ( 本家は、ExRateY に 1.0 を渡すので、縦書きでは、拡大率が効かない )
-//   書式付きは、本家と同じく、横書き
 // ------------------------------------------------------------------------------------------------
 // 幅
 int GetDrawExtendStringWidth(double ExRateX, const char* String, int StrLen, int VerticalFlag)
 {
+	// 幅・サイズ・文字情報を、描画( DrawExtend 系 )と同じ拡大率で計算する。計算は、拡大率なしの取得と同じものを使う
+	// 幅は ExRateX だけ( 本家は、ExRateY に 1.0 を渡すので、縦書きでは、拡大率が効かない )
+	// 書式付きは、本家と同じく、横書き
 	return StringWidthToHandle(String, StrLen, DX_DEFAULT_FONT_HANDLE, VerticalFlag, ExRateX, 1.0);
 }
 
@@ -744,23 +753,31 @@ int GetDrawExtendFormatStringCharInfoToHandle(DRAWCHARINFO* InfoBuffer, size_t I
 
 // ------------------------------------------------------------------------------------------------
 // 2 バイト文字か調べる( 本家の MultiByteCharCheck )
-//   CharSet( DX_CHARSET_* )の文字コード形式で、先頭の 1 文字のバイト数が 2 以上なら TRUE。CharSet が範囲外なら -1
-//   UTF-8 の 3 バイト文字や 4 バイト文字も TRUE( 本家は、バイト数が 1 より大きいかだけを見る )
 // ------------------------------------------------------------------------------------------------
 static const int g_CharSetToCodeFormat[DX_CHARSET_NUM] =
 {
-	DX_CHARCODEFORMAT_SHIFTJIS,         // DX_CHARSET_DEFAULT
-	DX_CHARCODEFORMAT_SHIFTJIS,         // DX_CHARSET_SHFTJIS
-	DX_CHARCODEFORMAT_UHC,              // DX_CHARSET_HANGEUL
-	DX_CHARCODEFORMAT_BIG5,             // DX_CHARSET_BIG5
-	DX_CHARCODEFORMAT_GB2312,           // DX_CHARSET_GB2312
-	DX_CHARCODEFORMAT_WINDOWS_1252,     // DX_CHARSET_WINDOWS_1252
-	DX_CHARCODEFORMAT_ISO_IEC_8859_15,  // DX_CHARSET_ISO_IEC_8859_15
-	DX_CHARCODEFORMAT_UTF8,             // DX_CHARSET_UTF8
+	// DX_CHARSET_DEFAULT
+	DX_CHARCODEFORMAT_SHIFTJIS,
+	// DX_CHARSET_SHFTJIS
+	DX_CHARCODEFORMAT_SHIFTJIS,
+	// DX_CHARSET_HANGEUL
+	DX_CHARCODEFORMAT_UHC,
+	// DX_CHARSET_BIG5
+	DX_CHARCODEFORMAT_BIG5,
+	// DX_CHARSET_GB2312
+	DX_CHARCODEFORMAT_GB2312,
+	// DX_CHARSET_WINDOWS_1252
+	DX_CHARCODEFORMAT_WINDOWS_1252,
+	// DX_CHARSET_ISO_IEC_8859_15
+	DX_CHARCODEFORMAT_ISO_IEC_8859_15,
+	// DX_CHARSET_UTF8
+	DX_CHARCODEFORMAT_UTF8,
 };
 
 int MultiByteCharCheck(const char* Buf, int CharSet)
 {
+	// CharSet( DX_CHARSET_* )の文字コード形式で、先頭の 1 文字のバイト数が 2 以上なら TRUE。CharSet が範囲外なら -1
+	// UTF-8 の 3 バイト文字や 4 バイト文字も TRUE( 本家は、バイト数が 1 より大きいかだけを見る )
 	if (CharSet < 0 || CharSet >= DX_CHARSET_NUM) return -1;
 	const int bytes = GetCharBytes(g_CharSetToCodeFormat[CharSet], Buf);
 	return bytes > 1 ? TRUE : FALSE;
@@ -768,10 +785,10 @@ int MultiByteCharCheck(const char* Buf, int CharSet)
 
 // ------------------------------------------------------------------------------------------------
 // フォントの取得・設定( 本家の NS_SetFontSpaceToHandle など )
-//   FontHandle が DX_DEFAULT_FONT_HANDLE のときは、既定のフォント( 設定が変わっていれば、作り直す )
 // ------------------------------------------------------------------------------------------------
 int SetFontSpaceToHandle(int Pixel, int FontHandle)
 {
+	// FontHandle が DX_DEFAULT_FONT_HANDLE のときは、既定のフォント( 設定が変わっていれば、作り直す )
 	FontHandleData* font = GraphicText_Find(FontHandle);
 	if (font == nullptr) return -1;
 	font->Space = Pixel;
@@ -960,14 +977,14 @@ int SetFontLostFlag(int FontHandle, int* LostFlag)
 
 // ------------------------------------------------------------------------------------------------
 // 1文字の描画情報( 本家の GetFontCharInfo_WCHAR_T )
-//   文字をキャッシュに入れて( 無ければ作る )、その文字の情報を返す
-//   DrawX、DrawY = 描画位置のずれ、NextCharX = 次の文字までの送り幅、SizeX、SizeY = 絵の大きさ
-//   DrawY は、サイズ補正の分( FontAddHeight / 2 )を引く( 本家と同じ )
-//   Char は、フォントの文字コード形式の文字。先頭の1文字だけ見る( IVS( 異体字 )は未対応 )。CharLength は、文字列をバイト数で切る
-//   フォントが無効、文字が無い( NULL、空 )、文字の絵を作れない：-1
 // ------------------------------------------------------------------------------------------------
 static int FontCharInfo(int FontHandle, const char* Char, size_t CharLength, int* DrawX, int* DrawY, int* NextCharX, int* SizeX, int* SizeY)
 {
+	// 文字をキャッシュに入れて( 無ければ作る )、その文字の情報を返す
+	// DrawX、DrawY = 描画位置のずれ、NextCharX = 次の文字までの送り幅、SizeX、SizeY = 絵の大きさ
+	// DrawY は、サイズ補正の分( FontAddHeight / 2 )を引く( 本家と同じ )
+	// Char は、フォントの文字コード形式の文字。先頭の1文字だけ見る( IVS( 異体字 )は未対応 )。CharLength は、文字列をバイト数で切る
+	// フォントが無効、文字が無い( NULL、空 )、文字の絵を作れない：-1
 	FontHandleData* font = GraphicText_Find(FontHandle);
 	if (font == nullptr) return -1;
 	if (Char == nullptr) return -1;
@@ -1006,4 +1023,5 @@ int GetFontCharInfoWithStrLen(int FontHandle, const char* Char, size_t CharLengt
 {
 	return FontCharInfo(FontHandle, Char, CharLength, DrawX, DrawY, NextCharX, SizeX, SizeY);
 }
+
 

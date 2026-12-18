@@ -6,7 +6,8 @@
 #include "filter_ps.h"
 
 Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pFilterRootSignature;
-static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_FilterPsoCache[2][ScreenFormat_Count]; // [アルファか][形式]
+// [アルファか][形式]
+static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_FilterPsoCache[2][ScreenFormat_Count];
 
 // 作業用の画面( スロットごとに1枚。大きさの余裕を持たせて、作り直しを減らす )
 static const int WorkSlotCount = 3;
@@ -151,3 +152,4 @@ int GraphicFilter_GetWorkScreen(int Slot, int Width, int Height, ScreenFormat Fo
 	g_WorkFormat[Slot] = Format;
 	return handle;
 }
+

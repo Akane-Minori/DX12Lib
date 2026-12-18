@@ -7,9 +7,6 @@
 
 // ------------------------------------------------------------------------------------------------
 // ３Ｄサウンド
-//   本家の、XAudio を使わない（既定の）方式の計算を写している。
-//   ・音量は「距離の比 × 角度の比」、パンは「リスナーの横方向の成分（上限 0.8）」
-//   ・速度とリバーブは、値を覚えるだけで、音は変わらない
 // ------------------------------------------------------------------------------------------------
 
 static const float PI_F = 3.14159265358979323846f;
@@ -17,6 +14,9 @@ static const float PI_F = 3.14159265358979323846f;
 // ---- ベクトルの計算（VECTOR の x, y, z だけを使う）----
 static VECTOR V3(float x, float y, float z)
 {
+	// 本家の、XAudio を使わない（既定の）方式の計算を写している。
+	// ・音量は「距離の比 × 角度の比」、パンは「リスナーの横方向の成分（上限 0.8）」
+	// ・速度とリバーブは、値を覚えるだけで、音は変わらない
     VECTOR v;
     v.x = x;
     v.y = y;
@@ -31,10 +31,12 @@ static float V3Size(VECTOR a) { return std::sqrt(V3Dot(a, a)); }
 static VECTOR V3Normalize(VECTOR a)
 {
     const float size = V3Size(a);
-    if (size == 0.0f) return a;     // 長さ 0 は、そのまま（0 で割らない）
+    // 長さ 0 は、そのまま（0 で割らない）
+    if (size == 0.0f) return a;
     return V3Scale(a, 1.0f / size);
 }
-static int V3Near(VECTOR a, VECTOR b)   // 3成分とも、差が 0.001 未満（本家の「変わっていない」の判定）
+// 3成分とも、差が 0.001 未満（本家の「変わっていない」の判定）
+static int V3Near(VECTOR a, VECTOR b)
 {
     return std::fabs(a.x - b.x) < 0.001f && std::fabs(a.y - b.y) < 0.001f && std::fabs(a.z - b.z) < 0.001f;
 }
@@ -54,9 +56,12 @@ struct SoundListener
 };
 
 static SoundListener g_Listener;
-static float g_3DSoundOneMetre = 1.0f;          // 3D 空間の 1 メートルに相当する距離
-static int g_3DSoundOneMetreEnable = 0;         // Set3DSoundOneMetre で設定されたか
-static int g_Create3DSoundFlag = 0;             // SetCreate3DSoundFlag の値
+// 3D 空間の 1 メートルに相当する距離
+static float g_3DSoundOneMetre = 1.0f;
+// Set3DSoundOneMetre で設定されたか
+static int g_3DSoundOneMetreEnable = 0;
+// SetCreate3DSoundFlag の値
+static int g_Create3DSoundFlag = 0;
 
 // 3D サウンドのハンドルの一覧（リスナーが動いたとき、全部を更新するため）
 static std::vector<int> g_3DSoundList;
@@ -72,7 +77,8 @@ int Sound3D_Init()
 
     g_Listener.Position = V3(0.0f, 0.0f, 0.0f);
     g_Listener.FrontDirection = V3(0.0f, 0.0f, 1.0f);
-    g_Listener.UpDirection = V3(0.0f, 0.0f, 0.0f);      // 本家は、既定では設定しない
+    // 本家は、既定では設定しない
+    g_Listener.UpDirection = V3(0.0f, 0.0f, 0.0f);
     g_Listener.SideDirection = V3(1.0f, 0.0f, 0.0f);
     g_Listener.Velocity = V3(0.0f, 0.0f, 0.0f);
     g_Listener.InnerAngle = PI_F * 5.0f / 6.0f;
@@ -136,7 +142,8 @@ static void Sound3D_RefreshBuffer(SoundHandleData* Data, int Index)
     // 角度による音量：リスナーの前方との角度の 2 倍で、内側と外側の間を補間する
     listenerToEmitter = V3Scale(listenerToEmitter, 1.0f / distance);
     float cosine = V3Dot(g_Listener.FrontDirection, listenerToEmitter);
-    if (cosine > 1.0f) cosine = 1.0f;       // 誤差で 1 を超えると acos が NaN になるので、収める（本家は収めない）
+    // 誤差で 1 を超えると acos が NaN になるので、収める（本家は収めない）
+    if (cosine > 1.0f) cosine = 1.0f;
     if (cosine < -1.0f) cosine = -1.0f;
     const float angle = std::acos(cosine) * 2.0f;
 
@@ -422,11 +429,11 @@ int SetNextPlay3DVelocitySoundMem(VECTOR Velocity, int SoundHandle)
 
 // ------------------------------------------------------------------------------------------------
 // リバーブ
-//   本家の既定の方式（XAudio を使わない）では、バッファへの反映が空なので、値を覚えるだけ。
-//   プリセットの取得は、XAudio を使わないと常に -1（プリセットの表は、XAudio 側にある）。
 // ------------------------------------------------------------------------------------------------
 int Set3DReverbParamSoundMem(const SOUND3D_REVERB_PARAM* Param, int SoundHandle)
 {
+	// 本家の既定の方式（XAudio を使わない）では、バッファへの反映が空なので、値を覚えるだけ。
+	// プリセットの取得は、XAudio を使わないと常に -1（プリセットの表は、XAudio 側にある）。
     SoundHandleData* data = Sound3D_Check(SoundHandle);
     if (data == nullptr) return -1;
 
@@ -452,7 +459,8 @@ int Get3DPresetReverbParamSoundMem(SOUND3D_REVERB_PARAM* ParamBuffer, int Preset
     if (Sound_IsInitialized() == 0) return -1;
     if (PresetNo < 0 || PresetNo >= DX_REVERB_PRESET_NUM) return -1;
 
-    return -1;  // XAudio を使わない方式では、取得できない（本家と同じ）
+    // XAudio を使わない方式では、取得できない（本家と同じ）
+    return -1;
 }
 
 // 全ての 3D サウンドに設定する。PlaySoundOnly が 0 以外なら、再生中のものだけ
@@ -517,3 +525,4 @@ int Get3DReverbParamSoundMem(SOUND3D_REVERB_PARAM* ParamBuffer, int SoundHandle)
     if (ParamBuffer != nullptr) *ParamBuffer = data->ReverbParam;
     return 0;
 }
+

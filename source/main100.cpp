@@ -8,7 +8,6 @@
 #include "graphic/draw_setting/draw_setting_internal.h"
 #include "graphic/graphic_internal.h"
 #include "graphic/screen/screen_internal.h"
-#include "graphic/mask/mask.h"
 #include "graphic/mask/mask_internal.h"
 #include "system/handle/handle_internal.h"
 #include "system/handle/async_loader_internal.h"

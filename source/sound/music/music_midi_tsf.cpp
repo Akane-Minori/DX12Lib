@@ -14,26 +14,26 @@
 
 // ------------------------------------------------------------------------------------------------
 // ＭＩＤＩ演奏の環境依存処理（Windows 以外）
-//   本家は、Windows 以外では MIDI を何もしない。ここでは TinySoundFont で鳴らす（この実装独自の動き）。
-//   ・音色データ（SoundFont）は、カレントフォルダの soundfont.sf2。無ければ、演奏は -1
-//   ・MIDI ファイルは tml で読み、時刻どおりにシンセへ渡す。出力は miniaudio のエンジンに繋ぐ
-//   ・MCI と同じく、読み込みでは何もしない。MIDI として読めるかは、演奏のときにわかる
-//     （読めなければ -1 で、PlayMusic は音声ファイルとして再生する）
 // ------------------------------------------------------------------------------------------------
 
 static const char* SOUNDFONT_FILE_NAME = "soundfont.sf2";
 static const int TSF_OUTPUT_RATE = 44100;
 static const int TSF_OUTPUT_CHANNELS = 2;
-static const int TSF_RENDER_BLOCK = 64;     // 一度にシンセへ渡す、メッセージの区切り（サンプル数）
+// 一度にシンセへ渡す、メッセージの区切り（サンプル数）
+static const int TSF_RENDER_BLOCK = 64;
 
 // miniaudio の音源（データソース）。miniaudio が別スレッドから読み続けるので、関数の外に置く
 struct MidiSource
 {
-    ma_data_source_base base;       // 必ず先頭
+    // 必ず先頭
+    ma_data_source_base base;
     tml_message* first;
-    tml_message* next;              // 次に処理するメッセージ
-    double msec;                    // ここまで進んだ時間（ミリ秒）
-    unsigned int length;            // 曲の長さ（ミリ秒）
+    // 次に処理するメッセージ
+    tml_message* next;
+    // ここまで進んだ時間（ミリ秒）
+    double msec;
+    // 曲の長さ（ミリ秒）
+    unsigned int length;
     int loop;
     int finished;
 };
@@ -42,12 +42,19 @@ static tsf* g_Synth = nullptr;
 static tml_message* g_Tml = nullptr;
 static MidiSource g_Source;
 static ma_sound g_Sound;
-static int g_Active = 0;            // 鳴らしているか（g_Source と g_Sound を作ってあるか）
-static float g_VolumeRatio = 1.0f;  // 音量（0〜255 を倍率にしたもの）
+// 鳴らしているか（g_Source と g_Sound を作ってあるか）
+static int g_Active = 0;
+// 音量（0〜255 を倍率にしたもの）
+static float g_VolumeRatio = 1.0f;
 
 // メッセージをシンセに渡す
 static void Midi_Handle(const tml_message* m)
 {
+	// 本家は、Windows 以外では MIDI を何もしない。ここでは TinySoundFont で鳴らす（この実装独自の動き）。
+	// ・音色データ（SoundFont）は、カレントフォルダの soundfont.sf2。無ければ、演奏は -1
+	// ・MIDI ファイルは tml で読み、時刻どおりにシンセへ渡す。出力は miniaudio のエンジンに繋ぐ
+	// ・MCI と同じく、読み込みでは何もしない。MIDI として読めるかは、演奏のときにわかる
+	//   （読めなければ -1 で、PlayMusic は音声ファイルとして再生する）
     switch (m->type)
     {
     case TML_PROGRAM_CHANGE:
@@ -72,7 +79,8 @@ static void Midi_Handle(const tml_message* m)
 static void Midi_Rewind(MidiSource* s)
 {
     tsf_reset(g_Synth);
-    tsf_channel_set_presetnumber(g_Synth, 9, 0, 1);     // チャンネル 10 はドラム
+    // チャンネル 10 はドラム
+    tsf_channel_set_presetnumber(g_Synth, 9, 0, 1);
     s->next = s->first;
     s->msec = 0.0;
 }
@@ -130,11 +138,14 @@ static ma_result Midi_OnGetCursor(ma_data_source* pDataSource, ma_uint64* pCurso
 static ma_data_source_vtable g_MidiVtable =
 {
     Midi_OnRead,
-    nullptr,                // onSeek
+    // onSeek
+    nullptr,
     Midi_OnGetDataFormat,
     Midi_OnGetCursor,
-    nullptr,                // onGetLength
-    nullptr,                // onSetLooping
+    // onGetLength
+    nullptr,
+    // onSetLooping
+    nullptr,
     0
 };
 
@@ -296,4 +307,6 @@ int MusicPF_GetPosition()
     return (int)g_Source.msec;
 }
 
-#endif // !_WIN32
+// !_WIN32
+#endif
+

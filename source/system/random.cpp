@@ -1,7 +1,9 @@
 ﻿#include "random.h"
-#include "log/log.h"                  // LogFileAdd_Internal
+// LogFileAdd_Internal
+#include "log/log.h"
 #include <string.h>
-#include <new>                        // std::nothrow
+// std::nothrow
+#include <new>
 
 #define N 624
 #define M 397
@@ -163,7 +165,8 @@ uintptr_t CreateRandHandle(int Seed)
 
 int DeleteRandHandle(uintptr_t RandHandle)
 {
-    delete reinterpret_cast<MERSENNE_TWISTER_DATA*>(RandHandle);   // 0 なら何もしない
+    // 0 なら何もしない
+    delete reinterpret_cast<MERSENNE_TWISTER_DATA*>(RandHandle);
     return 0;
 }
 
@@ -187,3 +190,4 @@ unsigned int GetMersenneTwisterRandHandle(uintptr_t RandHandle)
 {
     return randMTData(reinterpret_cast<MERSENNE_TWISTER_DATA*>(RandHandle));
 }
+

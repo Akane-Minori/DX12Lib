@@ -1,4 +1,4 @@
-﻿// マスクの描画への効果( 本家の MASK_BEGIN / MASK_END に当たる処理 )
+// マスクの描画への効果( 本家の MASK_BEGIN / MASK_END に当たる処理 )
 //   溜まっている描画を出すとき( FlushCurrentBatch )に、次の順で処理する
 //     1. 描画先の描画エリアを、作業用テクスチャへコピーする
 //     2. 作業用テクスチャに描く( 深度は、元のまま )
@@ -23,8 +23,10 @@ using Microsoft::WRL::ComPtr;
 struct MaskConstants
 {
 	int Reverse;
-	int Channel;  // マスク用のグラフィックの、使うチャンネル
-	int UseGraph; // 1：マスク用のグラフィックを使う
+	// マスク用のグラフィックの、使うチャンネル
+	int Channel;
+	// 1：マスク用のグラフィックを使う
+	int UseGraph;
 	int Pad;
 };
 
@@ -37,8 +39,10 @@ static ComPtr<ID3D12Resource> g_MaskTex;
 static int g_TexWidth = 0;
 static int g_TexHeight = 0;
 
-static ComPtr<ID3D12DescriptorHeap> g_HeapRtv; // 作業用テクスチャの RTV( 1 個 )
-static ComPtr<ID3D12DescriptorHeap> g_HeapSrv; // シェーダーから見える。[0]：作業用テクスチャ、[1]：マスク画像
+// 作業用テクスチャの RTV( 1 個 )
+static ComPtr<ID3D12DescriptorHeap> g_HeapRtv;
+// シェーダーから見える。[0]：作業用テクスチャ、[1]：マスク画像
+static ComPtr<ID3D12DescriptorHeap> g_HeapSrv;
 static ComPtr<ID3D12RootSignature> g_RootSignature;
 // 合成の描画設定。[形式][0：マスク画像( ブレンドなし )  1：マスク用のグラフィック( アルファブレンド )]
 static ComPtr<ID3D12PipelineState> g_Pso[ScreenFormat_Count][2];
@@ -420,10 +424,12 @@ void GraphicMaskDraw_FlushBatch()
 	ID3D12DescriptorHeap* heaps[] = { g_HeapSrv.Get() };
 	g_pCmdList->SetDescriptorHeaps(1, heaps);
 	const D3D12_GPU_DESCRIPTOR_HANDLE heapStart = g_HeapSrv->GetGPUDescriptorHandleForHeapStart();
-	g_pCmdList->SetGraphicsRootDescriptorTable(0, heapStart); // t0：作業用テクスチャ
+	// t0：作業用テクスチャ
+	g_pCmdList->SetGraphicsRootDescriptorTable(0, heapStart);
 	D3D12_GPU_DESCRIPTOR_HANDLE maskHandle = heapStart;
 	maskHandle.ptr += (UINT64)(useGraph ? 2 + graphSlot : 1) * g_SrvIncrement;
-	g_pCmdList->SetGraphicsRootDescriptorTable(1, maskHandle); // t1：マスク画像かマスク用のグラフィック
+	// t1：マスク画像かマスク用のグラフィック
+	g_pCmdList->SetGraphicsRootDescriptorTable(1, maskHandle);
 	MaskConstants constants = {};
 	constants.Reverse = info.Reverse ? 1 : 0;
 	constants.Channel = info.GraphChannel;
@@ -440,10 +446,16 @@ void GraphicMaskDraw_FlushBatch()
 // ------------------------------------------------------------------------------------------------
 // GPU の完了後と、終了
 // ------------------------------------------------------------------------------------------------
+bool GraphicMaskDraw_IsUsedInFrame()
+{
+	return !g_KeepAlive.empty() || g_GraphSlotCount != 0;
+}
+
 void GraphicMaskDraw_ResetFrame()
 {
 	g_KeepAlive.clear();
-	g_GraphSlotCount = 0; // GPU が使い終わったので、マスク用のグラフィックの SRV は、また作れる
+	// GPU が使い終わったので、マスク用のグラフィックの SRV は、また作れる
+	g_GraphSlotCount = 0;
 }
 
 void GraphicMaskDraw_End()
@@ -463,3 +475,5 @@ void GraphicMaskDraw_End()
 	g_TexWidth = 0;
 	g_TexHeight = 0;
 }
+
+

@@ -11,40 +11,54 @@ typedef std::chrono::steady_clock AsyncClock;
 
 // ------------------------------------------------------------------------------------------------
 // データ
-//   全ての共有データは、g_AsyncLoader.Lock（1つの std::mutex）で保護する
-//   「〜_Locked」という名前の関数は、ロックを取得済みの状態で呼ぶ
-//   ジョブの関数とメインスレッド依頼の関数は、ロックの外で実行する
 // ------------------------------------------------------------------------------------------------
+// 全ての共有データは、g_AsyncLoader.Lock（1つの std::mutex）で保護する
+// 「〜_Locked」という名前の関数は、ロックを取得済みの状態で呼ぶ
+// ジョブの関数とメインスレッド依頼の関数は、ロックの外で実行する
 
 // ジョブ 1 つ
 struct AsyncJob
 {
-    int Id = 0;                                     // 登録順に増える番号
-    bool Run = false;                               // 実行を開始しているか
-    bool Detached = false;                          // 実行中に取り消され、ジョブ表から外れているか（解放はワーカーが行う）
-    std::atomic<int>* DeleteOneSetAddr = nullptr;   // 削除時に 1 を書き込む先（通常 nullptr）
-    std::function<void()> Function;                 // 実行する関数
+    // 登録順に増える番号
+    int Id = 0;
+    // 実行を開始しているか
+    bool Run = false;
+    // 実行中に取り消され、ジョブ表から外れているか（解放はワーカーが行う）
+    bool Detached = false;
+    // 削除時に 1 を書き込む先（通常 nullptr）
+    std::atomic<int>* DeleteOneSetAddr = nullptr;
+    // 実行する関数
+    std::function<void()> Function;
 };
 
 // メインスレッドへの依頼 1 つ（依頼したワーカーのスタック上に置く）
 struct AsyncMainThreadRequest
 {
     std::function<int()> Function;
-    int ThreadNo = -1;                              // 依頼したワーカーの番号
-    int Result = 0;                                 // 実行結果
+    // 依頼したワーカーの番号
+    int ThreadNo = -1;
+    // 実行結果
+    int Result = 0;
 };
 
 // ワーカー 1 本の状態
 struct AsyncWorker
 {
     SuspendableThread Thread;
-    bool ExitFlag = false;                          // 終了したか
-    bool JobFlag = false;                           // 仕事中か
-    bool MainThreadRequest = false;                 // メインスレッドへ依頼を出していて、未完了か
-    bool MainThreadRequestSuspend = false;          // 依頼のために眠っているか
-    bool SuspendFlag = false;                       // 眠っているか（眠る側が立て、起こす側が倒す）
-    AsyncClock::time_point SuspendStartTime;        // 眠った時刻
-    AsyncJob* Job = nullptr;                        // 担当中のジョブ
+    // 終了したか
+    bool ExitFlag = false;
+    // 仕事中か
+    bool JobFlag = false;
+    // メインスレッドへ依頼を出していて、未完了か
+    bool MainThreadRequest = false;
+    // 依頼のために眠っているか
+    bool MainThreadRequestSuspend = false;
+    // 眠っているか（眠る側が立て、起こす側が倒す）
+    bool SuspendFlag = false;
+    // 眠った時刻
+    AsyncClock::time_point SuspendStartTime;
+    // 担当中のジョブ
+    AsyncJob* Job = nullptr;
 };
 
 struct AsyncLoaderData
@@ -55,21 +69,29 @@ struct AsyncLoaderData
     std::thread::id MainThreadId;
     bool ThreadEndRequestFlag = false;
 
-    int ThreadNum = 0;                              // 通常ワーカーの数（Setup 後は 32。0 なら未 Setup）
-    int ThreadMaxResumeNum = 0;                     // 同時に動かすワーカー数の上限
-    int ThreadResumeNum = 0;                        // 起きているワーカー数（眠る側が -1、起こす側が +1）
-    AsyncWorker Thread[ASYNCLOAD_THREAD_MAXNUM + 1];    // 最後の 1 本が専用ワーカー
+    // 通常ワーカーの数（Setup 後は 32。0 なら未 Setup）
+    int ThreadNum = 0;
+    // 同時に動かすワーカー数の上限
+    int ThreadMaxResumeNum = 0;
+    // 起きているワーカー数（眠る側が -1、起こす側が +1）
+    int ThreadResumeNum = 0;
+    // 最後の 1 本が専用ワーカー
+    AsyncWorker Thread[ASYNCLOAD_THREAD_MAXNUM + 1];
 
     std::deque<AsyncMainThreadRequest*> MainThreadRequests;
-    int MainThreadRequestSuspendThreadNum = 0;      // 依頼待ちで眠っているワーカー数
+    // 依頼待ちで眠っているワーカー数
+    int MainThreadRequestSuspendThreadNum = 0;
 
-    std::map<int, AsyncJob*> Jobs;                  // ジョブID の小さい順 = 古い順
+    // ジョブID の小さい順 = 古い順
+    std::map<int, AsyncJob*> Jobs;
     int NextJobId = 0;
 
-    int MainThreadRunJobId = -1;                    // 専用ワーカーに処理させるジョブ
+    // 専用ワーカーに処理させるジョブ
+    int MainThreadRunJobId = -1;
     bool MainThreadRunEnable = false;
 
-    AsyncLoaderMessageFunction MessageFunction = nullptr;   // 待ちループで呼ぶメッセージ処理関数
+    // 待ちループで呼ぶメッセージ処理関数
+    AsyncLoaderMessageFunction MessageFunction = nullptr;
 };
 
 static AsyncLoaderData g_AsyncLoader;
@@ -260,7 +282,8 @@ static void Worker_Main(int No)
 {
     AsyncLoaderData& g = g_AsyncLoader;
     AsyncWorker* w = &g.Thread[No];
-    const bool dedicated = (No == g.ThreadNum);     // メインスレッド依頼専用か
+    // メインスレッド依頼専用か
+    const bool dedicated = (No == g.ThreadNum);
     t_WorkerNo = No;
 
     for (;;)
@@ -877,3 +900,4 @@ int AsyncLoader_GetMainThreadRequestNum()
     std::lock_guard<std::mutex> lock(g_AsyncLoader.Lock);
     return (int)g_AsyncLoader.MainThreadRequests.size();
 }
+

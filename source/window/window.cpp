@@ -1,4 +1,4 @@
-#include "window.h"
+﻿#include "window.h"
 #include "../system/system_internal.h"
 #include "../system/charcode/charcode.h"
 #include "window_internal.h"
@@ -24,39 +24,54 @@ GLFWwindow* g_pWindow;
 
 // フルスクリーン関係の設定値( フルスクリーン対応時に使う。今は保存するだけ )
 static int g_FullScreenResolutionMode = DX_FSRESOLUTIONMODE_BORDERLESS_WINDOW;
-static int g_ChangeScreenModeResetFlag = TRUE;               // 画面モード変更時にリセットするか( 本家の初期値はリセットする )
-static int g_ValidUseDisplayIndex = FALSE;                  // g_UseDisplayIndex が有効か
-static int g_UseDisplayIndex = 0;                           // SetUseDisplayIndex で設定したディスプレイの番号
+// 画面モード変更時にリセットするか( 本家の初期値はリセットする )
+static int g_ChangeScreenModeResetFlag = TRUE;
+// g_UseDisplayIndex が有効か
+static int g_ValidUseDisplayIndex = FALSE;
+// SetUseDisplayIndex で設定したディスプレイの番号
+static int g_UseDisplayIndex = 0;
 static int g_FullScreenScalingMode = DX_FSSCALINGMODE_BILINEAR;
 static int g_FullScreenFitScaling = FALSE;
 static int g_FSAASamples = 0;
 static int g_FSAAQuality = 0;
 
 // ウインドウの形の設定値( 初期値は本家と同じ )
-static int g_WindowModeFlag = FALSE;                        // FALSE はフルスクリーン
+// FALSE はフルスクリーン
+static int g_WindowModeFlag = FALSE;
 static int g_SizeChangeEnableFlag = FALSE;
-static int g_NotFitWindowSize = FALSE;                      // TRUE は、画面をウインドウに合わせない
+// TRUE は、画面をウインドウに合わせない
+static int g_NotFitWindowSize = FALSE;
 static double g_ExRateX = 1.0;
 static double g_ExRateY = 1.0;
+// SetWindowSizeExtendRate が( 値を変えて )呼ばれたか。FALSE の間は、ウインドウを作るときに DPI の比率を掛ける
+static int g_EnableExRate = FALSE;
+// 本家の DEFAULT_DPI
+#define WIN_DEFAULT_DPI     (96)
 static int g_AlwaysRunFlag = FALSE;
-static int g_ApplyingStyle = FALSE;                         // このファイルが大きさを変えている最中
+// このファイルが大きさを変えている最中
+static int g_ApplyingStyle = FALSE;
 
 // ウインドウのタイトルとアイコン
-#define WINDOW_TEXT_LENGTH  (256)           // タイトルのバッファの大きさ( ヌル文字を含む )
-#define WIN_DEFAULT_TITLE   L"DxLib"        // タイトルが未設定のときに使う名前
+// タイトルのバッファの大きさ( ヌル文字を含む )
+#define WINDOW_TEXT_LENGTH  (256)
+// タイトルが未設定のときに使う名前
+#define WIN_DEFAULT_TITLE   L"DxLib"
 
 static wchar_t g_WindowText[WINDOW_TEXT_LENGTH];
-static int g_EnableWindowText = FALSE;      // SetMainWindowText が呼ばれたか
+// SetMainWindowText が呼ばれたか
+static int g_EnableWindowText = FALSE;
 static int g_IconID = 0;
 
 // ディスプレイの情報( 最初に必要になったときに調べる )
 struct DisplayData
 {
     int IsPrimary;
-    RECT DesktopRect;                       // デスクトップ上でのモニタ領域
+    // デスクトップ上でのモニタ領域
+    RECT DesktopRect;
     int DesktopRefreshRate;
     wchar_t Name[CCHDEVICENAME];
-    std::vector<DISPLAYMODEDATA> Modes;     // 変更可能なディスプレイモード
+    // 変更可能なディスプレイモード
+    std::vector<DISPLAYMODEDATA> Modes;
 };
 
 static std::vector<DisplayData> g_Displays;
@@ -211,6 +226,19 @@ static void CenterWindow(int Width, int Height)
     glfwSetWindowPos(g_pWindow, X, Y);
 }
 
+// 描画領域の左上がデスクトップの外に出ていたら、内側に押し戻す( 本家の SetWindowStyle の「補正」と同じ。大きさは変えない )
+static void ClampWindowToDesktop()
+{
+    const DisplayData* Display = GetTargetDisplay();
+    if (Display == nullptr) return;
+
+    int X = 0, Y = 0;
+    glfwGetWindowPos(g_pWindow, &X, &Y);
+    const int NewX = X < Display->DesktopRect.left ? static_cast<int>(Display->DesktopRect.left) : X;
+    const int NewY = Y < Display->DesktopRect.top ? static_cast<int>(Display->DesktopRect.top) : Y;
+    if (NewX != X || NewY != Y) glfwSetWindowPos(g_pWindow, NewX, NewY);
+}
+
 // 今の設定を、ウインドウに反映する( KeepSize は、今の大きさを保てる場合は保つ )
 static void ApplyWindowStyle(bool KeepSize)
 {
@@ -230,6 +258,7 @@ static void ApplyWindowStyle(bool KeepSize)
         glfwSetWindowAttrib(g_pWindow, GLFW_RESIZABLE, g_SizeChangeEnableFlag ? GLFW_TRUE : GLFW_FALSE);
         glfwSetWindowSize(g_pWindow, Width, Height);
         CenterWindow(Width, Height);
+        ClampWindowToDesktop();
         // 画面を合わせる場合は、ドラッグしても縦横比を保つ
         if (g_SizeChangeEnableFlag && !g_NotFitWindowSize) glfwSetWindowAspectRatio(g_pWindow, Width, Height);
     }
@@ -279,6 +308,22 @@ int ChangeWindowMode(int Flag)
     return 0;
 }
 
+// SetGraphMode で画面の大きさが変わったとき：ウインドウと裏画面を新しい大きさにする( 本家と同じ：設定に応じて、ハンドルをすべて削除する )
+void Window_ApplyGraphMode(void)
+{
+    if (g_MainWindowHandle == nullptr) return;
+    ApplyWindowStyle(false);
+    Graphic_ResizeBackBuffer();
+
+    if (g_ChangeScreenModeResetFlag)
+    {
+        FlushCurrentBatch();
+        InitGraph();
+        InitFontToHandle();
+        InitMask();
+    }
+}
+
 int SetWindowSizeChangeEnableFlag(int Flag, int FitScreen)
 {
     const int NotFit = FitScreen == TRUE ? FALSE : TRUE;
@@ -294,6 +339,8 @@ int SetWindowSizeExtendRate(double ExRateX, double ExRateY)
 {
     if (ExRateY <= 0.0) ExRateY = ExRateX;
     if (g_ExRateX == ExRateX && g_ExRateY == ExRateY) return 0;
+
+    g_EnableExRate = TRUE;
 
     g_ExRateX = ExRateX <= 0.0 ? 1.0 : ExRateX;
     g_ExRateY = ExRateY <= 0.0 ? 1.0 : ExRateY;
@@ -333,6 +380,23 @@ int Window_TakePaintRequest(void)
 HWND GetMainWindowHandle(void)
 {
     return g_MainWindowHandle;
+}
+
+// メインウインドウのデスクトップ上の左上端座標を取得する( 枠も含める。要らない項目は NULL )
+int GetWindowPosition(int* x, int* y)
+{
+    // 本家と同じ GetWindowRect。ウインドウが無いときは 0( 本家は不定 )
+    RECT Rect = {};
+    if (g_MainWindowHandle != nullptr) GetWindowRect(g_MainWindowHandle, &Rect);
+    if (x != nullptr) *x = Rect.left;
+    if (y != nullptr) *y = Rect.top;
+    return 0;
+}
+
+void Window_GetExtendRate(double* ExRateX, double* ExRateY)
+{
+    *ExRateX = g_ExRateX;
+    *ExRateY = g_ExRateY;
 }
 
 int Window_GetAlwaysRunFlag(void)
@@ -410,7 +474,8 @@ void Window_GetDrawDestRect(int* X, int* Y, int* Width, int* Height)
 
 int Window_GetUseNearestScaling(void)
 {
-    return (!g_WindowModeFlag && g_FullScreenScalingMode == DX_FSSCALINGMODE_NEAREST) ? TRUE : FALSE;
+    // 本家は、ウインドウモードでも、裏画面を写すときの補間に SetFullScreenScalingMode の設定を使う
+    return g_FullScreenScalingMode == DX_FSSCALINGMODE_NEAREST ? TRUE : FALSE;
 }
 
 void Window_ClientToScreenPos(double ClientX, double ClientY, int* ScreenX, int* ScreenY)
@@ -446,7 +511,8 @@ int Window_Init()
     ReleaseDisplayInfo();
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);    // 形を整えてから表示する
+    // 形を整えてから表示する
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     glfwWindowHint(GLFW_RESIZABLE, g_SizeChangeEnableFlag ? GLFW_TRUE : GLFW_FALSE);
     glfwWindowHint(GLFW_DECORATED, g_WindowModeFlag ? GLFW_TRUE : GLFW_FALSE);
     g_pWindow = glfwCreateWindow(g_WindowWidth, g_WindowHeight, "", nullptr, nullptr);
@@ -464,12 +530,24 @@ int Window_Init()
     SetWindowTextW(g_MainWindowHandle, g_WindowText);
     ApplyWindowIcon();
 
+    // 本家と同じく、拡大率を設定していなくて DPI が 96 以外なら、DPI の比率を掛ける( 150% なら 1.5 )
+    if (g_EnableExRate == FALSE)
+    {
+        const UINT Dpi = GetDpiForSystem();
+        if (Dpi != WIN_DEFAULT_DPI)
+        {
+            g_ExRateX = g_ExRateX * Dpi / WIN_DEFAULT_DPI;
+            g_ExRateY = g_ExRateY * Dpi / WIN_DEFAULT_DPI;
+        }
+    }
+
     ApplyWindowStyle(false);
     glfwSetWindowSizeCallback(g_pWindow, OnWindowSize);
     glfwSetWindowRefreshCallback(g_pWindow, OnWindowRefresh);
     glfwShowWindow(g_pWindow);
 
-    Input_AttachWindow(g_pWindow);      // 入力（キー・マウス）を使えるようにする
+    // 入力（キー・マウス）を使えるようにする
+    Input_AttachWindow(g_pWindow);
     return 0;
 }
 
@@ -478,10 +556,12 @@ int Window_Init()
 // ------------------------------------------------------------------------------------------------
 void Window_End()
 {
-    Input_DetachWindow();               // ウィンドウを壊す前に、入力の後始末をする
+    // ウィンドウを壊す前に、入力の後始末をする
+    Input_DetachWindow();
     glfwDestroyWindow(g_pWindow);
     g_pWindow = nullptr;
-    g_MainWindowHandle = nullptr;       // 壊したウィンドウを、設定の関数が触らないようにする
+    // 壊したウィンドウを、設定の関数が触らないようにする
+    g_MainWindowHandle = nullptr;
     glfwTerminate();
     ReleaseDisplayInfo();
 
@@ -501,8 +581,10 @@ int Window_ProcessEvents()
         return -1;
     }
 
-    Input_ProcessJoypadChange();        // 接続が変わっていたら、ジョイパッドを調べ直す
-    Input_ProcessJoypadVibration();     // 振動の時間切れと、非アクティブでの停止
+    // 接続が変わっていたら、ジョイパッドを調べ直す
+    Input_ProcessJoypadChange();
+    // 振動の時間切れと、非アクティブでの停止
+    Input_ProcessJoypadVibration();
     return 0;
 }
 
@@ -805,6 +887,11 @@ int SetClipboardTextWithStrLen(const char* Text, size_t TextLength)
     if (Text == nullptr || TextLength > static_cast<size_t>(INT_MAX)) return -1;
     return StoreClipboardText(Text, static_cast<int>(TextLength));
 }
+
+
+
+
+
 
 
 

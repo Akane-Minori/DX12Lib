@@ -1,4 +1,4 @@
-﻿#include "screen.h"
+#include "screen.h"
 #include "screen_internal.h"
 
 #include <cstdio>
@@ -42,7 +42,8 @@ void GraphicImage_TransitionScreenToRenderTarget(int GrHandle)
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return;
 	GraphicHandleData& handle = *pHandle;
-	if (!handle.IsScreen || handle.MsTexture || handle.CurrentState == D3D12_RESOURCE_STATE_RENDER_TARGET) return; // マルチサンプルの画面は、描画用テクスチャが常にレンダーターゲット状態
+	// マルチサンプルの画面は、描画用テクスチャが常にレンダーターゲット状態
+	if (!handle.IsScreen || handle.MsTexture || handle.CurrentState == D3D12_RESOURCE_STATE_RENDER_TARGET) return;
 
 	D3D12_RESOURCE_BARRIER barrier = {};
 	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -61,6 +62,12 @@ void GraphicImage_TransitionScreenToShaderResource(int GrHandle)
 {
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return;
+	GraphicImage_TransitionScreenToShaderResourceP(GrHandle, pHandle);
+}
+
+// 検索済みのハンドルデータ( pHandle )を受け取る版( 描画のたびに呼ばれるので、ハンドルの再検索を避ける )
+void GraphicImage_TransitionScreenToShaderResourceP(int GrHandle, GraphicHandleData* pHandle)
+{
 	GraphicHandleData& handle = *pHandle;
 	if (handle.IsScreen && handle.MsTexture)
 	{
@@ -87,21 +94,24 @@ void GraphicImage_TransitionScreenToShaderResource(int GrHandle)
 // ------------------------------------------------------------------------------------------------
 int SetDrawScreen(int DrawScreen)
 {
-	if (DrawScreen == DX_SCREEN_BACK)
+	if (DrawScreen != DX_SCREEN_BACK)
 	{
-		g_DrawScreen = DrawScreen;
-		if (g_UseSetDrawScreenSettingReset) DrawSetting_ResetDrawArea();
-		return 0;
+		// MakeScreenで作成した画面かどうかを確認する
+		if (!GraphicImage_GetScreenTarget(DrawScreen, nullptr, nullptr, nullptr, nullptr))
+			// MakeScreenで作成した画面ではない、または無効なハンドル
+			return -1;
 	}
 
-	// MakeScreenで作成した画面かどうかを確認する
-	if (!GraphicImage_GetScreenTarget(DrawScreen, nullptr, nullptr, nullptr, nullptr))
-		return -1; // MakeScreenで作成した画面ではない、または無効なハンドル
+	// 描画先が変わる前に、溜まっている描画を出し切る
+	if (g_CmdListOpen) FlushCurrentBatch();
 
 	g_DrawScreen = DrawScreen;
 	// g_UseSetDrawScreenSettingResetがTRUEの場合、描画可能領域をリセットする
 	// ( カメラのリセットは、カメラ機能自体が未実装のため、カメラ機能の実装時に対応予定 )
 	if (g_UseSetDrawScreenSettingReset) DrawSetting_ResetDrawArea();
+
+	// 本家と同じく、すぐに実際の描画先を切り替える( 初期化の前は、まだ描画先が無いので何もしない )
+	if (g_pSwapChain != nullptr && g_pCmdList != nullptr) Screen_BindDrawTarget(nullptr);
 	return 0;
 }
 
@@ -146,15 +156,6 @@ int GetDrawScreenSize(int* XBuf, int* YBuf)
 	if (XBuf) *XBuf = w;
 	if (YBuf) *YBuf = h;
 	return 0;
-}
-
-// ------------------------------------------------------------------------------------------------
-// 同時描画可能な画面数を取得する
-// ------------------------------------------------------------------------------------------------
-int GetMultiDrawScreenNum(void)
-{
-	// 現状は同時に1画面のみ描画可能(裏画面 or MakeScreenの画面のどちらか一方)
-	return 1;
 }
 
 
@@ -202,7 +203,8 @@ int Screen_MakeWithFormat(int SizeX, int SizeY, int UseAlphaChannel, ScreenForma
 	// 空いている RTV スロットを探す(DeleteGraph で返却されたスロットも再利用する)
 	UINT rtvIndex = 0;
 	while (rtvIndex < MaxScreenCount && g_ScreenRtvUsed[rtvIndex]) rtvIndex++;
-	if (rtvIndex >= MaxScreenCount) return -1; // 同時作成数の上限に達した
+	// 同時作成数の上限に達した
+	if (rtvIndex >= MaxScreenCount) return -1;
 
 	D3D12_HEAP_PROPERTIES defaultHeapProps = {};
 	defaultHeapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -256,7 +258,8 @@ int Screen_MakeWithFormat(int SizeX, int SizeY, int UseAlphaChannel, ScreenForma
 	g_pDevice->CreateRenderTargetView(samples > 1 ? msTexture.Get() : texture.Get(), nullptr, rtvHandle);
 	g_ScreenRtvUsed[rtvIndex] = true;
 
-	const UINT index = (UINT)HandleValue_GetIndex(grHandle); // SRVのスロットはハンドルの添字
+	// SRVのスロットはハンドルの添字
+	const UINT index = (UINT)HandleValue_GetIndex(grHandle);
 	D3D12_CPU_DESCRIPTOR_HANDLE srvCpuHandle = g_pHeapSRV->GetCPUDescriptorHandleForHeapStart();
 	srvCpuHandle.ptr += (SIZE_T)g_SrvDescriptorSize * index;
 
@@ -329,54 +332,14 @@ int ClearDrawScreenZBuffer(const RECT* ClearRect)
 }
 
 // ------------------------------------------------------------------------------------------------
-// 描画先が使うZバッファの指定( 本家と同じ：指定した画像を保存するだけ。使うZバッファは、描画のときに決まる )
-// ------------------------------------------------------------------------------------------------
-int SetDrawZBuffer(int DrawScreen)
-{
-	if (!g_pDevice) return -1; // 初期化前
-
-	// 溜まっている描画は、今までの指定で出す( 描画のときに、使うZバッファを決めるため )
-	if (g_CmdListOpen) FlushCurrentBatch();
-
-	// 無効なハンドルも、そのまま保存する( 本家と同じ。使うときに、無効なら裏画面のものになる )
-	g_TargetZBuffer = DrawScreen;
-	return 0;
-}
-
-// ------------------------------------------------------------------------------------------------
-// 画面用のZバッファの大きさ( 本家の D3D11 は、何もしない )
-// ------------------------------------------------------------------------------------------------
-int SetZBufferSize(int ZBufferSizeX, int ZBufferSizeY)
-{
-	(void)ZBufferSizeX;
-	(void)ZBufferSizeY;
-	return 0;
-}
-
-// ------------------------------------------------------------------------------------------------
-// 画面用のZバッファのビット深度( 初期化前だけ有効 )
-// ------------------------------------------------------------------------------------------------
-int SetZBufferBitDepth(int BitDepth)
-{
-	// 初期化後は、何もしない( 本家と同じ )
-	if (g_pDevice) return 0;
-
-	if (BitDepth > 0)
-	{
-		if (BitDepth != 16 && BitDepth != 24 && BitDepth != 32) return -1;
-		g_MainZBufferBitDepth = BitDepth;
-	}
-	return 0;
-}
-
-// ------------------------------------------------------------------------------------------------
 // 画面が専用のZバッファを持つか、何ビットかを変える
-//   本家は、画像のテクスチャごと作り直す。こちらは、Zバッファだけを捨てる( 色は残る。Zバッファは、次に使うときに作り直される )
 // ------------------------------------------------------------------------------------------------
 int SetUseGraphZBuffer(int GrHandle, int UseFlag, int BitDepth)
 {
+	// 本家は、画像のテクスチャごと作り直す。こちらは、Zバッファだけを捨てる( 色は残る。Zバッファは、次に使うときに作り直される )
 	GraphicHandleData* pScreen = GraphicImage_Find(GrHandle);
-	if (pScreen == nullptr || !pScreen->IsScreen || !pScreen->Texture) return -1; // 無効なハンドル、または描画できる画像ではない
+	// 無効なハンドル、または描画できる画像ではない
+	if (pScreen == nullptr || !pScreen->IsScreen || !pScreen->Texture) return -1;
 
 	// すでに持っていて、ビット深度の指定が 0 未満なら、今の値のまま。それ以外は、16、24、32 から選ぶ( ほかは 16 )
 	const int formatIndex = (pScreen->ZBufferFlag && BitDepth < 0) ? pScreen->ZBufferFormat : Screen_ZFormatIndex(BitDepth);
@@ -426,20 +389,26 @@ static std::string ClipSaveName(const char* FileName, size_t FileNameLength)
 static void WriteDds(const char* FileName, int Width, int Height, const std::vector<unsigned char>& Rgb)
 {
 	unsigned int header[32] = {};
-	header[0] = 0x20534444;            // "DDS "
-	header[1] = 124;                   // ヘッダーの大きさ
-	header[2] = 0x100F;                // CAPS | HEIGHT | WIDTH | PITCH | PIXELFORMAT
+	// "DDS "
+	header[0] = 0x20534444;
+	// ヘッダーの大きさ
+	header[1] = 124;
+	// CAPS | HEIGHT | WIDTH | PITCH | PIXELFORMAT
+	header[2] = 0x100F;
 	header[3] = (unsigned int)Height;
 	header[4] = (unsigned int)Width;
 	header[5] = (unsigned int)Width * 4;
-	header[19] = 32;                   // ピクセル形式の大きさ
-	header[20] = 0x41;                 // RGB | ALPHAPIXELS
+	// ピクセル形式の大きさ
+	header[19] = 32;
+	// RGB | ALPHAPIXELS
+	header[20] = 0x41;
 	header[22] = 32;
 	header[23] = 0x00FF0000;
 	header[24] = 0x0000FF00;
 	header[25] = 0x000000FF;
 	header[26] = 0xFF000000;
-	header[27] = 0x1000;               // TEXTURE
+	// TEXTURE
+	header[27] = 0x1000;
 
 	std::vector<unsigned char> bgra((size_t)Width * Height * 4);
 	for (size_t i = 0; i < (size_t)Width * Height; i++)
@@ -604,3 +573,5 @@ int SaveDrawValidGraphToDDSWithStrLen(int GrHandle, int x1, int y1, int x2, int 
 {
 	return SaveDrawValidGraphWithStrLen(GrHandle, x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_DDS, 80, TRUE, -1);
 }
+
+

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <wrl/client.h>
 #include <d3d12.h>
 #include <vector>
@@ -16,7 +16,8 @@ extern D3D12_RESOURCE_STATES g_BackBufferState;
 extern const UINT MaxScreenCount;
 extern Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> g_pHeapScreenRTV;
 extern UINT g_ScreenRtvDescriptorSize;
-extern bool g_ScreenRtvUsed[]; // 要素数は MaxScreenCount
+// 要素数は MaxScreenCount
+extern bool g_ScreenRtvUsed[];
 
 // 現在の描画先の1ピクセルを読み戻す( GetPixel 用。GPUの完了を待つ )。成功なら true。rgba は R,G,B,A の順
 bool Screen_ReadPixel(int x, int y, unsigned char rgba[4]);
@@ -34,6 +35,9 @@ void Screen_ApplyScissor();
 
 // 記録中の描画をGPUに実行させて、完了を待つ( 描画の途中でも、そのまま描画を続けられる )
 void Screen_SyncGpu();
+
+// GPU が実行中の前のフレームがあれば、その完了を待つ( 画像の削除、スワップチェーンの作り直し、終了の前に呼ぶ )
+void Screen_WaitPendingFrame();
 
 // マルチサンプルの画面を、通常のテクスチャへ変換( Resolve )する( 変換が必要なときだけ。そうでない画面なら、何もしない )
 // ( 画像として使う前、GetPixel、コピーの前に呼ぶ。コマンドリストが閉じていれば、開く )
@@ -63,6 +67,8 @@ struct ScreenBoundTargetInfo
 bool Screen_GetBoundTargetInfo(ScreenBoundTargetInfo* pInfo);
 // マスク用：実際の描画先の RTV を、別のものに差し替える( Screen_RestoreBoundTarget と Screen_BindTargetWithDepth が、差し替えたものを使う )。nullptr で元に戻す
 void Screen_SetTargetOverride(const D3D12_CPU_DESCRIPTOR_HANDLE* pRtv);
+// いまの描画先( SetDrawScreen で指定した画面 )を、実際の描画先として設定する( クリアはしない )。無効な描画先なら -1
+int Screen_BindDrawTarget(D3D12_CPU_DESCRIPTOR_HANDLE* pRtv);
 
 // Zバッファの形式番号( 0：16ビット、1：24ビット、2：32ビット )。ビット数が 24、32 以外( 16、0、ほかの値 )なら 0( 本家と同じ )
 int Screen_ZFormatIndex(int BitDepth);
@@ -88,5 +94,7 @@ bool Screen_BindTargetWithDepth();
 int Screen_GetBoundDepthFormat();
 // 画面の専用のZバッファを捨てる( GPU の完了を待ってから。次に使うときに、作り直される )
 void Screen_ReleaseDepth(int GrHandle);
+
+
 
 

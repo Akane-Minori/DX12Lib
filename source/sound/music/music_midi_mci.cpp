@@ -11,24 +11,29 @@
 
 // ------------------------------------------------------------------------------------------------
 // ＭＩＤＩ演奏の環境依存処理（Windows）
-//   MCI の部分（DX_MIDIMODE_MCI）は、Mci_... の名前の関数。ファイルの最後の MusicPF_... が、演奏形態
-//   （g_MidiSoundMode）を見て、MCI と DirectMusic（sound_midi_dm.cpp）を呼び分ける（本家の switch( SoundMode )）。
-//   MCI の部分は、本家の既定の再生形式を写している。
-//   MIDI を一時ファイルに書き出し、MCI の "sequencer" で開いて、MIDI マッパー（MSGS）で鳴らす。
-//   本家は、演奏が終わったときに MCI から届くメッセージ（MM_MCINOTIFY）で、ループの再開や後始末をする。
-//   ここでは、ウィンドウにメッセージを受けさせる代わりに、演奏状態を問い合わせて（ポーリング）、同じ処理をする。
-//   問い合わせは、ProcessMessage の中（ProcessMusicMem）と、CheckMusicMem のときに行う。
 // ------------------------------------------------------------------------------------------------
 
-static MCIDEVICEID g_MciDeviceID = 0;           // 本家の MidiSystemData.PF.MidiDeviceID
-static int g_MciOpened = 0;                     // MCI を開いているか
-static wchar_t g_MciFileName[MAX_PATH + 1];     // 一時ファイル（本家の MidiSystemData.FileName）
-static DWORD g_MciStartTick = 0;                // 演奏（またはループ）を始めた時刻
-static const DWORD MCI_POLL_DELAY_MS = 100;     // 始めてから、この時間は、終わったかの確認をしない（始まる前に停止と誤認しないため）
+// 本家の MidiSystemData.PF.MidiDeviceID
+static MCIDEVICEID g_MciDeviceID = 0;
+// MCI を開いているか
+static int g_MciOpened = 0;
+// 一時ファイル（本家の MidiSystemData.FileName）
+static wchar_t g_MciFileName[MAX_PATH + 1];
+// 演奏（またはループ）を始めた時刻
+static DWORD g_MciStartTick = 0;
+// 始めてから、この時間は、終わったかの確認をしない（始まる前に停止と誤認しないため）
+static const DWORD MCI_POLL_DELAY_MS = 100;
 
 // 一時ファイルを消す
 static void Mci_DeleteTempFile()
 {
+	// MCI の部分（DX_MIDIMODE_MCI）は、Mci_... の名前の関数。ファイルの最後の MusicPF_... が、演奏形態
+	// （g_MidiSoundMode）を見て、MCI と DirectMusic（sound_midi_dm.cpp）を呼び分ける（本家の switch( SoundMode )）。
+	// MCI の部分は、本家の既定の再生形式を写している。
+	// MIDI を一時ファイルに書き出し、MCI の "sequencer" で開いて、MIDI マッパー（MSGS）で鳴らす。
+	// 本家は、演奏が終わったときに MCI から届くメッセージ（MM_MCINOTIFY）で、ループの再開や後始末をする。
+	// ここでは、ウィンドウにメッセージを受けさせる代わりに、演奏状態を問い合わせて（ポーリング）、同じ処理をする。
+	// 問い合わせは、ProcessMessage の中（ProcessMusicMem）と、CheckMusicMem のときに行う。
     if (g_MciFileName[0] != L'\0') DeleteFileW(g_MciFileName);
 }
 
@@ -268,4 +273,6 @@ int Mci_GetPosition()
     return (int)status.dwReturn;
 }
 
-#endif // _WIN32
+// _WIN32
+#endif
+

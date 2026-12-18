@@ -1,8 +1,8 @@
-﻿#pragma once
+#pragma once
 #include <d3d12.h>
 #include <cstddef>
 #include <wrl/client.h>
-#include <dxgi1_4.h>
+#include <dxgi1_5.h>
 
 
 
@@ -10,10 +10,17 @@
 
 const UINT FrameCount = 2;
 
+// 頂点バッファを、何フレーム分に分けるか( GPU が前のフレームを実行している間に、次のフレームの頂点を書くため )
+const UINT FrameSlotCount = 2;
+// 今のフレームが使う頂点バッファの番号( 0 〜 FrameSlotCount - 1 )
+extern UINT g_FrameSlot;
+
 
 extern Microsoft::WRL::ComPtr<ID3D12Device> g_pDevice;
 extern Microsoft::WRL::ComPtr<ID3D12CommandQueue> g_pQueue;
 extern Microsoft::WRL::ComPtr<IDXGISwapChain3> g_pSwapChain;
+// スワップチェーンの作成フラグ( DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING が使えるときだけ付く )
+extern UINT g_SwapChainFlags;
 extern Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> g_pHeapRTV;
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pColorBuffer[FrameCount];
 extern Microsoft::WRL::ComPtr<ID3D12CommandAllocator> g_pCmdAllocator[FrameCount];
@@ -33,12 +40,18 @@ extern int g_CurrentTargetHeight;
 // ( ハンドルテーブルは calloc で確保するため、0 が RGBA8 になるように並べる )
 enum ScreenFormat
 {
-	ScreenFormat_RGBA8 = 0, // R8G8B8A8_UNORM
-	ScreenFormat_R8,        // R8_UNORM
-	ScreenFormat_RG8,       // R8G8_UNORM
-	ScreenFormat_RGBA16F,   // R16G16B16A16_FLOAT
-	ScreenFormat_R16F,      // R16_FLOAT
-	ScreenFormat_RG16F,     // R16G16_FLOAT
+	// R8G8B8A8_UNORM
+	ScreenFormat_RGBA8 = 0,
+	// R8_UNORM
+	ScreenFormat_R8,
+	// R8G8_UNORM
+	ScreenFormat_RG8,
+	// R16G16B16A16_FLOAT
+	ScreenFormat_RGBA16F,
+	// R16_FLOAT
+	ScreenFormat_R16F,
+	// R16G16_FLOAT
+	ScreenFormat_RG16F,
 	ScreenFormat_Count
 };
 // 今の描画先の形式( ClearDrawScreen のたびに更新される )
@@ -56,17 +69,24 @@ DXGI_FORMAT Graphic_FormatToDxgi(ScreenFormat Format);
 UINT Graphic_FormatBytesPerPixel(ScreenFormat Format);
 
 // 今溜めているバッチの種類(異なる種類の描画に切り替わる瞬間にそれまでの分を発行する)
-enum class BatchKind { None, Triangle, Line, Image, Poly }; // Poly：頂点ごとの UV・色を持つ三角形( DrawPolygon 系。image_polygon.cpp )
+// Poly：頂点ごとの UV・色を持つ三角形( DrawPolygon 系。image_polygon.cpp )
+enum class BatchKind { None, Triangle, Line, Image, Poly };
 extern BatchKind g_BatchKind;
 // 実際に使うブレンドの種類( パイプラインの番号。DrawSetting_GetRenderBlend が決める )
 enum RenderBlend
 {
-	RenderBlend_None = 0,   // ブレンドしない
-	RenderBlend_Alpha,      // DX_BLENDMODE_ALPHA
-	RenderBlend_Add,        // DX_BLENDMODE_ADD
-	RenderBlend_Sub,        // DX_BLENDMODE_SUB
-	RenderBlend_Mul,        // DX_BLENDMODE_MUL
-	RenderBlend_DestColor,  // DX_BLENDMODE_DESTCOLOR( 色は更新されない )
+	// ブレンドしない
+	RenderBlend_None = 0,
+	// DX_BLENDMODE_ALPHA
+	RenderBlend_Alpha,
+	// DX_BLENDMODE_ADD
+	RenderBlend_Add,
+	// DX_BLENDMODE_SUB
+	RenderBlend_Sub,
+	// DX_BLENDMODE_MUL
+	RenderBlend_Mul,
+	// DX_BLENDMODE_DESTCOLOR( 色は更新されない )
+	RenderBlend_DestColor,
 	RenderBlend_Count
 };
 // ブレンドの種類に対応する、出力先のブレンド設定を作る( 本家の D3D11 の表と同じ。範囲外は RenderBlend_None )
@@ -82,8 +102,12 @@ extern int g_BatchAlphaTest;
 // アルファテストの状態を、ルート定数( 2個：モード、値 )として、ピクセルシェーダーに渡す
 void Graphic_SetAlphaTestConstants(UINT RootIndex, int Key);
 extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchImageSrv;
-extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchBlendSrv; // 画像バッチのブレンド画像の SRV( ブレンド画像を使わないときは、g_BatchImageSrv と同じ )
-extern UINT g_BatchImageVertexCount; // 画像バッチの、1枚あたりの頂点数( 通常は 6。自由変形の格子では 6 の倍数 )
+// 画像バッチのブレンド画像の SRV( ブレンド画像を使わないときは、g_BatchImageSrv と同じ )
+extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchBlendSrv;
+// 画像バッチの、1枚あたりの頂点数( 通常は 6。自由変形の格子では 6 の倍数 )
+extern UINT g_BatchImageVertexCount;
+// 画像バッチが、軽いシェーダーを使える描画( 最近点で、ブレンド画像なし )か
+extern bool g_BatchImageSimple;
 
 
 
@@ -91,7 +115,18 @@ extern UINT g_BatchImageVertexCount; // 画像バッチの、1枚あたりの頂
 int GraphicPresent_Init();
 void GraphicPresent_End();
 void GraphicPresent_Resize();
+// 裏画面の SRV を作り直す( 裏画面を作り直したあとに呼ぶ )
+void GraphicPresent_RefreshColorSrv();
 void GraphicPresent_Record(UINT SrcIndex, D3D12_RESOURCE_STATES SrcState);
+// 写し終えたスワップチェーンを画面に出す( SetScreenFlipTargetWindow で転送先があれば、そちら )
+void GraphicPresent_Present(UINT SyncInterval);
+// SetScreenFlipTargetWindow で、転送先のウインドウが設定されているか
+bool GraphicPresent_UsesTarget();
+
+// 裏画面( ゲーム画面の大きさ )を作って、RTV に登録する( graphic.cpp )
+bool Graphic_CreateColorBuffers();
+// SetGraphMode で画面の大きさが変わったとき：描画を終わらせてから、裏画面と、裏画面のZバッファを、新しい大きさで作り直す( screen_base.cpp )
+void Graphic_ResizeBackBuffer();
 
 int DirectX_Init();
 void DirectX_End();
@@ -106,6 +141,8 @@ void Graphic_FlushBatchNoMask();
 
 // 1フレーム分の頂点バッファの使用量を戻す( ScreenFlip の最後、GPUの完了を待ったあとに呼ぶ )
 void Graphic_ResetFrameBuffers();
+// GPU が前のフレームを実行している間に、次のフレームへ進む( 頂点バッファの番号を切り替えて、書き込み位置を、その先頭に戻す )
+void Graphic_AdvanceFrame();
 
 // フレームの通し番号( Graphic_ResetFrameBuffers のたびに 1 増える。1 から始まる )
 // ( 文字のキャッシュが、「今のフレームで描いたマスを、上書きしない」ための判定に使う )
@@ -113,5 +150,8 @@ extern unsigned int g_GraphicFrameSerial;
 
 // スクリーン座標→NDC座標変換(現在の描画先のサイズを基準にする、共通処理)
 void Graphic_ScreenToNDC(float x, float y, float& ndcX, float& ndcY);
+
+
+
 
 

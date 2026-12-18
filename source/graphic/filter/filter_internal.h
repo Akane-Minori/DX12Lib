@@ -20,15 +20,21 @@ struct FilterConstants
 	int Mode;
 	int PassNo;
 	float Ratio;
-	int Flags;       // bit0：ブレンド画像の拡大縮小にバイリニアを使う  bit1：乗算済みアルファ画像用
-	int SrcRect[4];  // 元画像の使う範囲( テクスチャ内の座標 左、上、右、下 )
+	// bit0：ブレンド画像の拡大縮小にバイリニアを使う  bit1：乗算済みアルファ画像用
+	int Flags;
+	// 元画像の使う範囲( テクスチャ内の座標 左、上、右、下 )
+	int SrcRect[4];
 	int BlendRect[4];
-	int TexSizes[4]; // t0 の大きさ( x, y )、t1 の大きさ( z, w )
-	int Extra[4];    // 出力する範囲の左上( x, y )と大きさ( z, w )
+	// t0 の大きさ( x, y )、t1 の大きさ( z, w )
+	int TexSizes[4];
+	// 出力する範囲の左上( x, y )と大きさ( z, w )
+	int Extra[4];
 	float P[4][4];
-	float W[16];     // ガウスの重み
+	// ガウスの重み
+	float W[16];
 };
 static_assert(sizeof(FilterConstants) == 52 * 4, "FilterConstants の大きさが、シェーダーの定数と合っていません");
 
 int GraphicFilter_Init();
 void GraphicFilter_End();
+

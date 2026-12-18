@@ -7,12 +7,17 @@ struct TOUCHINPUTDATA;
 
 struct InputBackend
 {
-    int  (*GetKeyState)(int DikCode);               // 1:押されている（DirectInput のキーコードで聞く）
-    int  (*GetMouseButtons)(void);                  // MOUSE_INPUT_* のビット
-    void (*GetCursorPos)(int* X, int* Y);           // ウィンドウ内の座標
+    // 1:押されている（DirectInput のキーコードで聞く）
+    int  (*GetKeyState)(int DikCode);
+    // MOUSE_INPUT_* のビット
+    int  (*GetMouseButtons)(void);
+    // ウィンドウ内の座標
+    void (*GetCursorPos)(int* X, int* Y);
     void (*SetCursorPos)(int X, int Y);
-    void (*SetCursorVisible)(int Visible);          // 1:表示 0:非表示
-    int  (*IsMouseInClient)(void);                  // ウィンドウがアクティブで、カーソルがウィンドウ内なら 1
+    // 1:表示 0:非表示
+    void (*SetCursorVisible)(int Visible);
+    // ウィンドウがアクティブで、カーソルがウィンドウ内なら 1
+    int  (*IsMouseInClient)(void);
 };
 
 // バックエンドを設定する（nullptr で解除。解除中は、すべて「入力なし」を返す）
@@ -44,22 +49,31 @@ void Input_OnHScroll(double XOffset);
 #define INPUT_JOYPAD_AXIS_RY        4
 #define INPUT_JOYPAD_AXIS_RZ        5
 #define INPUT_JOYPAD_AXIS_SLIDER    6
-#define INPUT_JOYPAD_AXIS_MAX       32      // 種類を扱う軸の数の上限
+// 種類を扱う軸の数の上限
+#define INPUT_JOYPAD_AXIS_MAX       32
 
 struct InputJoypadBackend
 {
-    int (*IsPresent)(int Id);                                   // 接続されていれば 1
-    const char* (*GetGUID)(int Id);                             // GLFW 形式の GUID（32 文字）
-    const float* (*GetAxes)(int Id, int* Count);                // GLFW 形式の軸の値（-1.0 ～ 1.0）
-    const unsigned char* (*GetButtons)(int Id, int* Count);     // Count は、ハットの分を含まないボタンの数
-    const unsigned char* (*GetHats)(int Id, int* Count);        // GLFW_HAT_* と同じビット（上:1 右:2 下:4 左:8）
-    unsigned int (*GetTimeMs)(void);                            // ミリ秒単位の時刻
+    // 接続されていれば 1
+    int (*IsPresent)(int Id);
+    // GLFW 形式の GUID（32 文字）
+    const char* (*GetGUID)(int Id);
+    // GLFW 形式の軸の値（-1.0 ～ 1.0）
+    const float* (*GetAxes)(int Id, int* Count);
+    // Count は、ハットの分を含まないボタンの数
+    const unsigned char* (*GetButtons)(int Id, int* Count);
+    // GLFW_HAT_* と同じビット（上:1 右:2 下:4 左:8）
+    const unsigned char* (*GetHats)(int Id, int* Count);
+    // ミリ秒単位の時刻
+    unsigned int (*GetTimeMs)(void);
     // GetAxes の順の軸の種類（INPUT_JOYPAD_AXIS_*）。戻り値は軸の数で、分からなければ 0。nullptr でもよい
     int (*GetAxisKinds)(int Id, int* Kinds, int MaxNum);
     // XInput のパッドの振動（値は 0 ～ 65535）。以下の 3 つは nullptr でもよい
     void (*SetVibration)(int Id, unsigned short LeftMotorSpeed, unsigned short RightMotorSpeed);
-    int (*IsActive)(void);                                      // ウィンドウがアクティブなら 1
-    int (*GetAlwaysRun)(void);                                  // SetAlwaysRunFlag が TRUE なら 1
+    // ウィンドウがアクティブなら 1
+    int (*IsActive)(void);
+    // SetAlwaysRunFlag が TRUE なら 1
+    int (*GetAlwaysRun)(void);
 };
 
 // 読み取り口を設定して、パッドを調べ直す（nullptr で解除。解除中は、パッドの数が 0 になる）
@@ -99,15 +113,20 @@ int InputString_GetOneCharUTF16(unsigned short* Char);
 struct InputKeyInputData
 {
     int UseFlag;
-    int ID;                             // 照合 ID
-    int EndFlag;                        // 入力が終了していれば 1
-    int CancellFlag;                    // 入力がキャンセルされていれば 1
+    // 照合 ID
+    int ID;
+    // 入力が終了していれば 1
+    int EndFlag;
+    // 入力がキャンセルされていれば 1
+    int CancellFlag;
     int StrLength;
     int MaxStrLength;
-    int SelectStart;                    // 選択していないときは -1
+    // 選択していないときは -1
+    int SelectStart;
     int SelectEnd;
     int DrawStartPos;
-    int Point;                          // カーソルの位置
+    // カーソルの位置
+    int Point;
     unsigned short* Buffer;
     int CancelValidFlag;
     int SingleCharOnlyFlag;
@@ -121,16 +140,20 @@ struct InputKeyInputData
 // 全部のハンドルに共通の設定
 struct InputKeyInputSetting
 {
-    unsigned int Color[23];             // DX_KEYINPSTRCOLOR_* の順
+    // DX_KEYINPSTRCOLOR_* の順
+    unsigned int Color[23];
     int ColorEnable[23];
     int EndCharaMode;
     int CBrinkFlag;
     int CBrinkCount;
     int CBrinkWait;
     int CBrinkDrawFlag;
-    int ActiveInputHandle;              // アクティブなハンドル（無ければ -1）
-    int IMEInputMaxLength;              // IME で一度に入力できる最大文字数（0 は制限なし）
-    int IMEInputStringMaxLengthIMESync; // IME の最大文字数を MakeKeyInput に合わせるか
+    // アクティブなハンドル（無ければ -1）
+    int ActiveInputHandle;
+    // IME で一度に入力できる最大文字数（0 は制限なし）
+    int IMEInputMaxLength;
+    // IME の最大文字数を MakeKeyInput に合わせるか
+    int IMEInputStringMaxLengthIMESync;
 };
 
 // 全部のハンドルを消して、設定を既定値にする
@@ -145,13 +168,18 @@ void InputKeyInput_ClearActive(void);
 // IME の状態（OS ごとに実装する。Windows は input_string_win.cpp。Windows 以外は input_string.cpp が未使用として返す）
 struct InputIMEState
 {
-    const unsigned short* InputString;          // 入力中の文字列（UTF-16、終端 0）
-    int InputPoint;                             // カーソルの位置（文字単位）
-    const int* ClauseData;                      // 文節の位置
+    // 入力中の文字列（UTF-16、終端 0）
+    const unsigned short* InputString;
+    // カーソルの位置（文字単位）
+    int InputPoint;
+    // 文節の位置
+    const int* ClauseData;
     int ClauseNum;
-    const unsigned char* CharAttr;              // 文字の属性
+    // 文字の属性
+    const unsigned char* CharAttr;
     int CharAttrNum;
-    int CandidateNum;                           // 変換候補の数
+    // 変換候補の数
+    int CandidateNum;
     const unsigned short* const* CandidateStrings;
     int CandidateSelection;
 };
@@ -171,8 +199,11 @@ void Input_AttachCharReceiver(void* GlfwWindow);
 void Input_DetachCharReceiver(void);
 
 // ウィンドウ側の組み込み（input_glfw.cpp）
-void Input_AttachWindow(void* GlfwWindow);   // Window_Init の後に呼ぶ
-void Input_DetachWindow(void);               // Window_End の前に呼ぶ
+// Window_Init の後に呼ぶ
+void Input_AttachWindow(void* GlfwWindow);
+// Window_End の前に呼ぶ
+void Input_DetachWindow(void);
+
 
 
 

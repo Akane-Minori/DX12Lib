@@ -11,7 +11,8 @@
 #include "../sound/sound_internal.h"
 
 #include "../window/window.h"
-#include "../window/input/input.h"                 // ProcessActKeyInput
+// ProcessActKeyInput
+#include "../window/input/input.h"
 #include "handle/handle.h"
 #include "handle/handle_internal.h"
 #include "handle/async_loader_internal.h"
@@ -32,7 +33,8 @@ int NotInputFlag;
 int EndRequestFlag;
 int ASyncLoadFlag;
 
-static int g_TimerPeriodSetFlag = FALSE;	// timeBeginPeriod を呼んだかどうか（timeEndPeriod と対にするため）
+// timeBeginPeriod を呼んだかどうか（timeEndPeriod と対にするため）
+static int g_TimerPeriodSetFlag = FALSE;
 
 
 int g_WindowWidth = DEFAULT_SCREEN_SIZE_X;
@@ -44,14 +46,19 @@ HWND g_MainWindowHandle;
 // ------------------------------------------------------------------------------------------------
 // ウィンドウサイズの事前設定
 // ------------------------------------------------------------------------------------------------
-static int g_ColorBitDepth = 0;				// SetGraphMode で指定された色ビット深度( 0：未設定 )
-static int g_Emulation320x240Flag = FALSE;	// SetEmulation320x240 の値( 保存するだけ )
+// SetGraphMode で指定された色ビット深度( 0：未設定 )
+static int g_ColorBitDepth = 0;
+// SetEmulation320x240 の値( 保存するだけ )
+static int g_Emulation320x240Flag = FALSE;
 
 int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int RefreshRate)
 {
+    const bool sizeChanged = g_WindowWidth != ScreenSizeX || g_WindowHeight != ScreenSizeY;
     g_WindowWidth = ScreenSizeX;
     g_WindowHeight = ScreenSizeY;
     g_ColorBitDepth = ColorBitDepth;
+    // 初期化後に画面の大きさを変えたら、ウインドウと裏画面も変える( 本家と同じ )
+    if (DxLib_InitializeFlag == TRUE && sizeChanged) Window_ApplyGraphMode();
     // RefreshRate は今のところ未使用(将来のフルスクリーン対応時に使用予定)
     return 0;
 }
@@ -66,10 +73,10 @@ int GetColorBitDepth(void)
 
 // ------------------------------------------------------------------------------------------------
 // 320x240 の画面でエミュレーションするかを設定する( 本家と同じ：初期化後は -1。TRUE なら、画面を 320x240 にする )
-//   本家は、拡大の方式も NEAREST にするが、こちらにはフルスクリーンの拡大の設定が無い
 // ------------------------------------------------------------------------------------------------
 int SetEmulation320x240(int Flag)
 {
+	// 本家は、拡大の方式も NEAREST にするが、こちらにはフルスクリーンの拡大の設定が無い
     if (DxLib_InitializeFlag == TRUE) return -1;
     g_Emulation320x240Flag = Flag;
     if (Flag != FALSE) SetGraphMode(320, 240, g_ColorBitDepth);
@@ -91,12 +98,15 @@ int ProcessMessage(void)
         }
 
         // 終了要求が出ていないときは、サウンドの周期的な処理、削除リクエスト、非同期読み込みの依頼を処理する
-        Sound_ProcessPlayFinishDelete();    // 再生が終わった「自動削除」のサウンドハンドルを削除する
-        ProcessActKeyInput();               // アクティブな入力ハンドルの編集（本家と同じく、ここで呼ぶ）
+        // 再生が終わった「自動削除」のサウンドハンドルを削除する
+        Sound_ProcessPlayFinishDelete();
+        // アクティブな入力ハンドルの編集（本家と同じく、ここで呼ぶ）
+        ProcessActKeyInput();
         DeleteRequestHandleDelete(0);
         AsyncLoader_ProcessMainThreadRequests();
 
-        GraphicImage_PauseGraphUpdate();    // LoadPauseGraph の画像を出す( 本家の WM_ACTIVATE と WM_PAINT の DrawBackGraph )
+        // LoadPauseGraph の画像を出す( 本家の WM_ACTIVATE と WM_PAINT の DrawBackGraph )
+        GraphicImage_PauseGraphUpdate();
 
         // 非アクティブの間は、ここで待つ（SetAlwaysRunFlag が FALSE のとき。本家と同じ）
         if (!Window_IsStopRequired()) return 0;
@@ -173,10 +183,10 @@ int DxLib_IsInit(void)
 
 // ------------------------------------------------------------------------------------------------
 // CRC32 のハッシュ値（一般的な CRC-32。本家は本体が分からないので、同じ値かは確認していない）
-// SrcData が NULL のときは 0
 // ------------------------------------------------------------------------------------------------
 unsigned int HashCRC32(const void* SrcData, size_t SrcDataSize)
 {
+	// SrcData が NULL のときは 0
 	if (SrcData == nullptr) return 0;
 
 	const unsigned char* data = static_cast<const unsigned char*>(SrcData);
@@ -203,6 +213,10 @@ int DX12Lib_Init()
 
     // 初期化中フラグを立てる
     DxLib_RunInitializeFlag = TRUE;
+
+    // ログファイルの初期化( 本家と同じ：初期化の開始を書く。Log.txt は、ここで作られる )
+    LogFileFmtAdd("ＤＸライブラリの初期化処理開始");
+    LogFileTabAdd();
 
     // タイマーの精度を 1ms にする（WaitTimer の 1ms スリープが、本来の時間で戻るようにする）
     if (g_TimerPeriodSetFlag == FALSE && timeBeginPeriod(1) == TIMERR_NOERROR)
@@ -420,17 +434,17 @@ int DX12Lib_Init()
 	}
 	*/
 
-	// DXST_LOGFILE_TABSUB;
-	// DXST_LOGFILEFMT_ADDUTF16LE(("\x24\xff\x38\xff\xe9\x30\xa4\x30\xd6\x30\xe9\x30\xea\x30\x6e\x30\x1d\x52\x1f\x67\x16\x53\xe6\x51\x06\x74\x42\x7d\x86\x4e\x00"/*@ L"ＤＸライブラリの初期化処理終了" @*/));
+	LogFileTabSub();
+	LogFileFmtAdd("ＤＸライブラリの初期化処理終了");
 
 	// 終了
 	return 0;
 
 ERROR_DX:
+	// ( DX12Lib_End がログファイルを閉じるので、失敗の行は先に書く )
+	LogFileTabSub();
+	LogFileFmtAdd("ＤＸライブラリの初期化処理失敗");
 	DX12Lib_End();
-
-	// DXST_LOGFILE_TABSUB;
-	// DXST_LOGFILEFMT_ADDUTF16LE(("\x24\xff\x38\xff\xe9\x30\xa4\x30\xd6\x30\xe9\x30\xea\x30\x6e\x30\x1d\x52\x1f\x67\x16\x53\xe6\x51\x06\x74\x31\x59\x57\x65\x00"/*@ L"ＤＸライブラリの初期化処理失敗" @*/));
 
 	// 初期化中フラグを倒す
 	DxLib_RunInitializeFlag = FALSE;
@@ -444,14 +458,20 @@ ERROR_DX:
 int DX12Lib_End()
 {
     // 非同期読み込みを止める（DirectX などを片付ける前に行う）
-    ASyncLoadFlag = FALSE;                      // 新しい非同期読み込みを受け付けない
-    AsyncLoader_SetMessageFunction(nullptr);    // 終了時は、ウィンドウが閉じられていて ProcessMessage が -1 を返すので、待ちには使わない
-    WaitHandleASyncLoadAll();                   // 全ての非同期読み込みが終わるまで待つ
-    DeleteRequestHandleDelete(TRUE);            // 削除リクエストを全て処理する
+    // 新しい非同期読み込みを受け付けない
+    ASyncLoadFlag = FALSE;
+    // 終了時は、ウィンドウが閉じられていて ProcessMessage が -1 を返すので、待ちには使わない
+    AsyncLoader_SetMessageFunction(nullptr);
+    // 全ての非同期読み込みが終わるまで待つ
+    WaitHandleASyncLoadAll();
+    // 削除リクエストを全て処理する
+    DeleteRequestHandleDelete(TRUE);
 
-    Sound_End();        // 音を止めてから、他を片付ける
+    // 音を止めてから、他を片付ける
+    Sound_End();
     DirectX_End();
-    AsyncLoader_Close();                        // ワーカーを終了させる
+    // ワーカーを終了させる
+    AsyncLoader_Close();
     AsyncLoader_Terminate();
     Window_End();
 
@@ -462,7 +482,8 @@ int DX12Lib_End()
         g_TimerPeriodSetFlag = FALSE;
     }
 
-    LogFileTerminate();                         // ログファイルの後始末（次に書くときは、ファイルを作り直す）
+    // ログファイルの後始末（次に書くときは、ファイルを作り直す）
+    LogFileTerminate();
 
 
 	// 既に終了処理が行われているか、そもそも初期化されていない場合は何もしない
@@ -489,7 +510,8 @@ int DX12Lib_End()
 
 	// 削除リクエストが来ているハンドルを全て削除する
 	// DeleteRequestHandleDelete(TRUE);
-#endif // DX_NON_ASYNCLOAD
+// DX_NON_ASYNCLOAD
+#endif
 
 	// WinData.AltF4_EndFlag = 1;
 
@@ -509,7 +531,8 @@ int DX12Lib_End()
 
 #ifndef DX_NON_SOUND
 	// StopMusic();			// ＭＩＤＩが演奏されている状態の場合それを止める
-#endif // DX_NON_SOUND
+// DX_NON_SOUND
+#endif
 
 #ifndef DX_NON_MODEL
 	// MV1Terminate();			// モデルバージョン１の後始末
@@ -528,20 +551,24 @@ int DX12Lib_End()
 
 #ifndef DX_NON_INPUT
 	// TerminateInputSystem();	// 入力システムの終了
-#endif // DX_NON_INPUT
+// DX_NON_INPUT
+#endif
 
 #ifndef DX_NON_INPUTSTRING
 	// TerminateInputCharBuf();
-#endif // DX_NON_INPUTSTRING
+// DX_NON_INPUTSTRING
+#endif
 
 #ifndef DX_NON_SOUND
 	// TerminateSoundSystem();	// サウンドシステムの後始末
 	// TerminateSoundConvert();	// サウンド変換処理の終了
-#endif // DX_NON_SOUND
+// DX_NON_SOUND
+#endif
 
 #ifndef DX_NON_WINDOW
 	// TerminateWindow();			// Ｗｉｎｄｏｗ関係の終了処理
-#endif // DX_NON_WINDOW
+// DX_NON_WINDOW
+#endif
 
 	// TerminateCom();			// ＣＯＭの終了
 
@@ -564,7 +591,8 @@ int DX12Lib_End()
 		WinAPIData.Win32Func.SleepFunc(100);
 	}
 	*/
-#endif // DX_NON_WINDOW
+// DX_NON_WINDOW
+#endif
 
 	// カレントディレクトリを元に戻す
 	// DX_FSETDIR(WinData.CurrentDirectory);
@@ -718,5 +746,8 @@ int GetRectSize(const RECT* Rect, int* Width, int* Height)
 
 	return 0;
 }
+
+
+
 
 

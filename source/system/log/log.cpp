@@ -19,17 +19,28 @@
 // ------------------------------------------------------------------------------------------------
 static std::mutex g_Mutex;
 
-static bool g_Initialized = false;		// ログファイルを作ったかどうか
-static bool g_NotLogOut = false;		// ログ出力をしない
-static bool g_NotSystemLogOut = false;	// ライブラリ内部のログ出力をしない
-static bool g_NonUseTimeStamp = false;	// タイムスタンプを付けない
-static bool g_UseLogDateName = false;	// ファイル名に日付を付ける
-static bool g_TabStop = false;			// 前の出力が改行で終わっていないので、行頭の処理をしない
-static int g_TabNum = 0;				// 行頭に付けるタブの数
-static int g_StartTime = 0;				// ログを始めた時間
-static std::string g_OutDirectory;		// 保存先（空ならカレントディレクトリ）
-static std::string g_UserFileName;		// ユーザー指定のファイル名（空なら自動）
-static std::string g_FileName;			// 実際に使っているファイル名
+// ログファイルを作ったかどうか
+static bool g_Initialized = false;
+// ログ出力をしない
+static bool g_NotLogOut = false;
+// ライブラリ内部のログ出力をしない
+static bool g_NotSystemLogOut = false;
+// タイムスタンプを付けない
+static bool g_NonUseTimeStamp = false;
+// ファイル名に日付を付ける
+static bool g_UseLogDateName = false;
+// 前の出力が改行で終わっていないので、行頭の処理をしない
+static bool g_TabStop = false;
+// 行頭に付けるタブの数
+static int g_TabNum = 0;
+// ログを始めた時間
+static int g_StartTime = 0;
+// 保存先（空ならカレントディレクトリ）
+static std::string g_OutDirectory;
+// ユーザー指定のファイル名（空なら自動）
+static std::string g_UserFileName;
+// 実際に使っているファイル名
+static std::string g_FileName;
 
 // ------------------------------------------------------------------------------------------------
 // 補助関数
@@ -356,3 +367,4 @@ int LogFileTerminate(void)
 	g_Initialized = false;
 	return 0;
 }
+

@@ -6,18 +6,19 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>                // GetSystemPowerStatus
+// GetSystemPowerStatus
+#include <windows.h>
 #endif
 
 // ------------------------------------------------------------------------------------------------
 // カウンタ及び時刻取得系関数
-// ( 本家は timeGetTime / QueryPerformanceCounter / GetLocalTime を使うが、ここでは標準ライブラリで
-//   作る。MSVC の steady_clock は QueryPerformanceCounter で実装されているので、精度は同じ )
 // ------------------------------------------------------------------------------------------------
 
 // ミリ秒単位の精度を持つカウンタの現在値を得る
 int GetNowCount(int /*UseRDTSCFlag*/)
 {
+	// ( 本家は timeGetTime / QueryPerformanceCounter / GetLocalTime を使うが、ここでは標準ライブラリで
+	//   作る。MSVC の steady_clock は QueryPerformanceCounter で実装されているので、精度は同じ )
 	const long long milliSeconds = std::chrono::duration_cast<std::chrono::milliseconds>(
 		std::chrono::steady_clock::now().time_since_epoch()).count();
 
@@ -58,7 +59,8 @@ int GetDateTime(DATEDATA* DateBuf)
 // ------------------------------------------------------------------------------------------------
 // 高精度カウンタ（本家の NS_GetNowSysPerformanceCount など）
 // ------------------------------------------------------------------------------------------------
-static const unsigned long long COUNT_FREQUENCY = 1000000000ULL;    // 単位はナノ秒
+// 単位はナノ秒
+static const unsigned long long COUNT_FREQUENCY = 1000000000ULL;
 
 // Value * Mul / Div（端数は切り捨て）。途中で 64 ビットを超えないように、商と余りに分けて計算する
 // （本家は 128 ビットで計算する。余り * Mul が 64 ビットに収まる値だけで使う）
@@ -124,8 +126,10 @@ int GetBatteryLifePercent(void)
 #ifdef _WIN32
 	SYSTEM_POWER_STATUS status;
 	if (GetSystemPowerStatus(&status) == 0) return -1;
-	if (status.ACLineStatus == 1) return 100;               // AC 電源につないでいる
-	if (status.BatteryLifePercent == 255) return -1;        // 残量が分からない
+	// AC 電源につないでいる
+	if (status.ACLineStatus == 1) return 100;
+	// 残量が分からない
+	if (status.BatteryLifePercent == 255) return -1;
 	return status.BatteryLifePercent;
 #else
 	return -1;
@@ -152,3 +156,4 @@ float GetFPS(void)
 	if (interval <= 0) return 0.0f;
 	return (float)(1000000.0 / (double)interval);
 }
+

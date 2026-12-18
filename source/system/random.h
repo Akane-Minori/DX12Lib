@@ -1,6 +1,7 @@
 ﻿#pragma once
 
-#include <stdint.h>   // uintptr_t
+// uintptr_t
+#include <stdint.h>
 
 // 状態配列の要素数（本家 DxLib の MT_N と同じ）
 #define MT_N 624
@@ -32,8 +33,8 @@ unsigned int GetMersenneTwisterRand(void);
 
 // ------------------------------------------------------------------------------------------------
 // 乱数ハンドル（ハンドルごとに、独立した乱数の状態を持つ）
-// 本家と同じく、ハンドルは確保したメモリのアドレス。削除したハンドルは使えない
 // ------------------------------------------------------------------------------------------------
+// 本家と同じく、ハンドルは確保したメモリのアドレス。削除したハンドルは使えない
 // 作成する（Seed が負の値なら、グローバルの乱数から初期値を作る。戻り値は 0:失敗）
 uintptr_t CreateRandHandle(int Seed = -1);
 // 削除する（0 を渡しても 0 を返す）
@@ -44,3 +45,4 @@ int SRandHandle(uintptr_t RandHandle, int Seed);
 int GetRandHandle(uintptr_t RandHandle, int RandMax);
 // 無加工の値を取得する（本家と同じく、RandHandle は確認しない。0 を渡さないこと）
 unsigned int GetMersenneTwisterRandHandle(uintptr_t RandHandle);
+

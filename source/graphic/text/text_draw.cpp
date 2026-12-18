@@ -41,24 +41,25 @@ void GraphicMask_EndDirectWrite(int Left, int Top, int Right, int Bottom);
 #endif
 
 // ------------------------------------------------------------------------------------------------
-// 文字列の描画( 本家の FontCacheStringDrawToHandleST の、DrawFlag = TRUE の枝。縁なし、横書き、等倍 )
-//   1. 文字をキャッシュに入れる( 本家の FontCacheStringAddToHandle )。描く文字のマスは、「今のフレームで使った」印を付ける
-//   2. キャッシュの変更を、テクスチャへ反映する
-//   3. 描画輝度( SetDrawBright )を文字色にして、1文字ずつ、キャッシュの矩形を DrawRectGraph で描く( 本家と同じ )。
-//      キャッシュの絵は RGB が白( 乗算済みαでないとき )なので、輝度を掛けると文字色になる
-//   4. 描画輝度を元に戻す
-//   縁つき・縮小方式のフォントは、文字の絵がまだ無い( SizeX = SizeY = 0 )ので、何も描かれない
-//   縁つき( 通常 )は、縁を EdgeColor で先に、本体を Color で重ねて描く
-//   縦書き( 本家の VerticalFlag、整数座標、等倍 )：1文字ずつ、キャッシュのテクスチャ全体を 90° 回した四角形( DrawModiGraphF )で描き、
-//     SetDrawArea で、その文字の矩形( 左右に 1 ドット余分 )だけに絞る。矩形は、元の描画可能領域との共通部分。
-//     文字 ( i, j ) は、画面の ( DrawX - j - 1, DrawY + i ) へ行く( DrawX = x - DrawPosSub + FontHeight - 文字の DrawY、DrawY = y + DrawPos + 文字の DrawX )。
-//     縁は、本家は右半分の派生画像を使うが、こちらは、同じテクスチャを edgeHalf だけずらして描く( 絵は同じ。矩形で絞るため )。
-//     改行は DrawPosSub を進める( 画面では、左へ )。送り幅・カーニングは、横書きと同じ
+// 文字列の描画( 縁なし、横書き、等倍 )
 // ------------------------------------------------------------------------------------------------
 
 // PosInt が真なら整数座標( 本家の PosIntFlag = TRUE )、偽なら float 座標で描く
 static int DrawStringToFont(float XF, float YF, bool PosInt, const char* String, size_t Length, unsigned int Color, unsigned int EdgeColor, FontHandleData* Font, bool Vertical)
 {
+	// 文字列の描画( 本家の FontCacheStringDrawToHandleST の、DrawFlag = TRUE の枝。縁なし、横書き、等倍 )
+	//   1. 文字をキャッシュに入れる( 本家の FontCacheStringAddToHandle )。描く文字のマスは、「今のフレームで使った」印を付ける
+	//   2. キャッシュの変更を、テクスチャへ反映する
+	//   3. 描画輝度( SetDrawBright )を文字色にして、1文字ずつ、キャッシュの矩形を DrawRectGraph で描く( 本家と同じ )。
+	//      キャッシュの絵は RGB が白( 乗算済みαでないとき )なので、輝度を掛けると文字色になる
+	//   4. 描画輝度を元に戻す
+	//   縁つき・縮小方式のフォントは、文字の絵がまだ無い( SizeX = SizeY = 0 )ので、何も描かれない
+	//   縁つき( 通常 )は、縁を EdgeColor で先に、本体を Color で重ねて描く
+	//   縦書き( 本家の VerticalFlag、整数座標、等倍 )：1文字ずつ、キャッシュのテクスチャ全体を 90° 回した四角形( DrawModiGraphF )で描き、
+	//     SetDrawArea で、その文字の矩形( 左右に 1 ドット余分 )だけに絞る。矩形は、元の描画可能領域との共通部分。
+	//     文字 ( i, j ) は、画面の ( DrawX - j - 1, DrawY + i ) へ行く( DrawX = x - DrawPosSub + FontHeight - 文字の DrawY、DrawY = y + DrawPos + 文字の DrawX )。
+	//     縁は、本家は右半分の派生画像を使うが、こちらは、同じテクスチャを edgeHalf だけずらして描く( 絵は同じ。矩形で絞るため )。
+	//     改行は DrawPosSub を進める( 画面では、左へ )。送り幅・カーニングは、横書きと同じ
 	const int X = (int)XF;
 	const int Y = (int)YF;
 	// 文字列は、フォントの文字コード形式。長さはバイト数( 本家の CL_strlen )
@@ -75,7 +76,8 @@ static int DrawStringToFont(float XF, float YF, bool PosInt, const char* String,
 	for (int i = 0; i < count; i++)
 	{
 		if (codes[(size_t)i] == '\n') continue;
-		if (TextGlyph_IsImageChar(Font, codes[(size_t)i])) continue;   // 画像に置き換えた文字は、キャッシュに入れない( 本家と同じ )
+		// 画像に置き換えた文字は、キャッシュに入れない( 本家と同じ )
+		if (TextGlyph_IsImageChar(Font, codes[(size_t)i])) continue;
 		FontGlyph cached;
 		if (TextGlyph_Get(Font, codes[(size_t)i], &cached)) TextGlyph_MarkUsed(Font->GlyphCache, cached);
 	}
@@ -90,8 +92,10 @@ static int DrawStringToFont(float XF, float YF, bool PosInt, const char* String,
 	const bool edgeFont = (Font->FontType & DX_FONTTYPE_EDGE) != 0;
 	if (!edgeFont) SetDrawBright((int)((Color >> 16) & 0xFF), (int)((Color >> 8) & 0xFF), (int)(Color & 0xFF));
 
-	const int lineAdd = Font->LineSpaceValid ? Font->LineSpace : Font->FontHeight - Font->FontAddHeight;   // 改行で下がる量( 本家の DrawPosSubAdd )
-	const bool drawBody = g_OnlyDrawType == 0 || g_OnlyDrawType == 1;                 // 本体を描くか( 本家の OnlyType )
+	// 改行で下がる量( 本家の DrawPosSubAdd )
+	const int lineAdd = Font->LineSpaceValid ? Font->LineSpace : Font->FontHeight - Font->FontAddHeight;
+	// 本体を描くか( 本家の OnlyType )
+	const bool drawBody = g_OnlyDrawType == 0 || g_OnlyDrawType == 1;
 	// 縦書き：元の描画可能領域( 描画先全体のままなら areaFull )
 	RECT origArea = { 0, 0, 0, 0 };
 	bool areaFull = true;
@@ -101,7 +105,8 @@ static int DrawStringToFont(float XF, float YF, bool PosInt, const char* String,
 	for (int i = 0; i < count; i++)
 	{
 		const unsigned int code = codes[(size_t)i];
-		if (code == '\n' && g_IgnoreLFFlag) continue;   // \n を無視する設定のときは、完全に飛ばす
+		// \n を無視する設定のときは、完全に飛ばす
+		if (code == '\n' && g_IgnoreLFFlag) continue;
 
 		// 描くフォントと文字の情報( 元のフォントに無い文字は、代替フォント。本家の GetFontCacheChar_Inline )
 		FontHandleData* use = Font;
@@ -115,7 +120,8 @@ static int DrawStringToFont(float XF, float YF, bool PosInt, const char* String,
 		}
 		// 使うフォントのもの( 本家の UseManageData )
 		const int graph = use->GlyphCache->Graph;
-		const int edgeHalf = use->GlyphCache->CacheHalf;   // 縁の絵は、キャッシュの右半分( この分だけ右 )にある
+		// 縁の絵は、キャッシュの右半分( この分だけ右 )にある
+		const int edgeHalf = use->GlyphCache->CacheHalf;
 		const bool drawEdge = (use->FontType & DX_FONTTYPE_EDGE) != 0 && (g_OnlyDrawType == 0 || g_OnlyDrawType == 2);
 		double shiftX = 0.0, shiftY = 0.0;
 		TextGlyph_CharShift(Font, use, drawOffsetX, drawOffsetY, Vertical, PosInt, 1.0, 1.0, &shiftX, &shiftY);
@@ -133,7 +139,8 @@ static int DrawStringToFont(float XF, float YF, bool PosInt, const char* String,
 		else if (found)
 		{
 			// 空白、絵の無い文字は描かない
-			const int destXImg = X + offsetX + (int)drawPos + glyph.DrawX;   // 画像に置き換えた文字の、整数座標
+			// 画像に置き換えた文字の、整数座標
+			const int destXImg = X + offsetX + (int)drawPos + glyph.DrawX;
 			const int destYImg = Y + offsetY + (int)drawPosSub + glyph.DrawY;
 			const bool drawable = code != ' ' && code != 0x3000 && (glyph.SizeX != 0 || glyph.SizeY != 0);
 			if (drawable && glyph.IsImage)
@@ -240,7 +247,8 @@ static int DrawStringToFont(float XF, float YF, bool PosInt, const char* String,
 		}
 
 		// カーニング( 次の文字があるときだけ )
-		if (use->KerningPairNum > 0 && !(found && glyph.IsImage) && i < count - 1)   // 画像に置き換えた文字には、カーニングは無い
+		// 画像に置き換えた文字には、カーニングは無い
+		if (use->KerningPairNum > 0 && !(found && glyph.IsImage) && i < count - 1)
 		{
 			drawPos += FindKerning(use, code, codes[(size_t)i + 1]);
 		}
@@ -399,10 +407,10 @@ int DrawFormatVStringFToHandle(float x, float y, unsigned int Color, int FontHan
 
 // ------------------------------------------------------------------------------------------------
 // 文字列の長さ指定版( DrawNString 系 )と、縁の色引数つきの書式指定版( DrawFormatString2 系 )
-//   長さ指定版は、長さの手前に \0 があれば、そこまでを描く。長さが 0 なら何も描かない
 // ------------------------------------------------------------------------------------------------
 int DrawNString(int x, int y, const char* String, size_t StringLength, unsigned int Color, unsigned int EdgeColor)
 {
+	// 長さ指定版は、長さの手前に \0 があれば、そこまでを描く。長さが 0 なら何も描かない
 	return DrawStringToHandleCore(x, y, String, StringLength, Color, DX_DEFAULT_FONT_HANDLE, EdgeColor, false);
 }
 
@@ -523,25 +531,25 @@ int DrawFormatVString2FToHandle(float x, float y, unsigned int Color, unsigned i
 
 // ------------------------------------------------------------------------------------------------
 // 描画可能領域に収まるように、折り返しながら文字列を描画( 本家の DrawObtainsString 系 )
-//   通常           ：1文字ずつ描き、描いたあとで右端を超えていたら、左端へ戻って( 超えた分だけ左へはみ出して )、同じ文字をもう一度描く。
-//                    1文字が行をまたぐときは、2行に分かれて描かれる( はみ出した分は、描画可能領域で切れる )
-//   CharClip       ：文字単位。右端を超える文字は、描く前に、次の行( 先頭の x )へ送る
-//   WordClip       ：単語単位。空白・タブ・CR・LF、または 0x1000 より大きい文字( 日本語など )で区切る。
-//                    単語が入らず、行の途中( PointX != x )なら、次の行へ送る。送った先の先頭が空白なら、その1文字は飛ばす
-//   共通           ：x、y を描画可能領域の中へ寄せる。x が右端を超えていれば、領域の幅ずつ戻して、AddY ずつ下げる。
-//                    \n は、x へ戻って AddY 下げる。LineCount は行数( 1 から )。PosX、PosY は、最後の文字の次の位置
-//   選択範囲       ：SelectStart <= 文字の位置 < SelectEnd( 逆なら入れ替える。-1 なら無し )の文字は、背景を SelectBackColor で塗り、選択色で描く
-//   単位           ：StrLen、SelectStart、SelectEnd、文字の位置は、本家と同じく UTF-16 の位置( ASCII ならバイトと同じ )。
-//                    N 付きの長さ( StringLength )は、これまでと同じバイト数
-//   描かずに位置だけ得る GetObtainsStringCharPosition 系は、同じ処理を DrawFlag = 偽で行う
-//   本家との差分：Use3DFlag の出し入れは省く / 通常版も、領域の幅が 0 なら 0 を返す( 本家は止まらなくなる )/
-//                 WordClip の単語の長さ( 文字数 )を数えるとき、本家は文字列の終わりを見ずに読み進めるが、こちらは終わりで止める /
-//                 StrLen が文字列より長いときは、文字列の終わりまで( 本家は終わりの先を読む )/ ExRate( 拡大率 )の引数は、DrawExtend 系を作るときに足す
 // ------------------------------------------------------------------------------------------------
 
 // 描画可能領域( 本家の NS_GetDrawArea )。領域を設定していないときは、描画先全体
 static void GetDrawAreaOrFull(RECT* Rect)
 {
+	// 通常           ：1文字ずつ描き、描いたあとで右端を超えていたら、左端へ戻って( 超えた分だけ左へはみ出して )、同じ文字をもう一度描く。
+	//                  1文字が行をまたぐときは、2行に分かれて描かれる( はみ出した分は、描画可能領域で切れる )
+	// CharClip       ：文字単位。右端を超える文字は、描く前に、次の行( 先頭の x )へ送る
+	// WordClip       ：単語単位。空白・タブ・CR・LF、または 0x1000 より大きい文字( 日本語など )で区切る。
+	//                  単語が入らず、行の途中( PointX != x )なら、次の行へ送る。送った先の先頭が空白なら、その1文字は飛ばす
+	// 共通           ：x、y を描画可能領域の中へ寄せる。x が右端を超えていれば、領域の幅ずつ戻して、AddY ずつ下げる。
+	//                  \n は、x へ戻って AddY 下げる。LineCount は行数( 1 から )。PosX、PosY は、最後の文字の次の位置
+	// 選択範囲       ：SelectStart <= 文字の位置 < SelectEnd( 逆なら入れ替える。-1 なら無し )の文字は、背景を SelectBackColor で塗り、選択色で描く
+	// 単位           ：StrLen、SelectStart、SelectEnd、文字の位置は、本家と同じく UTF-16 の位置( ASCII ならバイトと同じ )。
+	//                  N 付きの長さ( StringLength )は、これまでと同じバイト数
+	// 描かずに位置だけ得る GetObtainsStringCharPosition 系は、同じ処理を DrawFlag = 偽で行う
+	// 本家との差分：Use3DFlag の出し入れは省く / 通常版も、領域の幅が 0 なら 0 を返す( 本家は止まらなくなる )/
+	//               WordClip の単語の長さ( 文字数 )を数えるとき、本家は文字列の終わりを見ずに読み進めるが、こちらは終わりで止める /
+	//               StrLen が文字列より長いときは、文字列の終わりまで( 本家は終わりの先を読む )/ ExRate( 拡大率 )の引数は、DrawExtend 系を作るときに足す
 	if (DrawSetting_GetDrawArea(Rect)) return;
 	int sizeX = 0, sizeY = 0;
 	if (GetDrawScreenSize(&sizeX, &sizeY) != 0)
@@ -629,16 +637,24 @@ int DrawObtainsBox(int x1, int y1, int x2, int y2, int AddY, unsigned int Color,
 // 文字1つ( UTF-8 の1文字。本家の wchar_t 1〜2個 )
 struct ObtainsChar
 {
-	unsigned int Code;                  // 文字コード
-	int ByteOffset;                     // 文字列の先頭からのバイト位置
-	int ByteLength;                     // バイト数
-	int Units;                          // UTF-16 で何個分か( 1 か 2 )
-	int UnitPos;                        // 文字列の先頭からの UTF-16 の位置( 本家の i )
+	// 文字コード
+	unsigned int Code;
+	// 文字列の先頭からのバイト位置
+	int ByteOffset;
+	// バイト数
+	int ByteLength;
+	// UTF-16 で何個分か( 1 か 2 )
+	int Units;
+	// 文字列の先頭からの UTF-16 の位置( 本家の i )
+	int UnitPos;
 };
 
-static const int ObtainsClipNone = 0;   // 通常
-static const int ObtainsClipChar = 1;   // 文字単位
-static const int ObtainsClipWord = 2;   // 単語単位
+// 通常
+static const int ObtainsClipNone = 0;
+// 文字単位
+static const int ObtainsClipChar = 1;
+// 単語単位
+static const int ObtainsClipWord = 2;
 
 static bool IsObtainsSpace(unsigned int Code)
 {
@@ -921,14 +937,14 @@ int GetObtainsStringCharPosition_WordClip(int x, int y, int AddY, const char* St
 
 // ------------------------------------------------------------------------------------------------
 // 数値の描画( 本家の DrawNumber 系 )
-//   整数：本家の _ITOAW_S で文字列にする( 負数は '-' を付けて、絶対値を Radix 進数に。10 以上の桁は a から )
-//         Radix が 2 未満や 41 以上のとき、本家は止まる( 0 割り、または桁が文字にならない )ので、こちらは -1 を返す
-//   小数：書式 "%." + Length + "f" で文字列にする( 255 文字で切る )
-//   Plus：NoteString + "=" + 数値。NoteString が 1792 文字( UTF-16 )を超えると -1( 本家の 2048 - 256 )。NULL も -1( 本家は止まる )
-//   描画は、本家と同じく、縦書きなし( DrawStringToHandle )
 // ------------------------------------------------------------------------------------------------
 static bool IntToString(int Value, int Radix, std::string* Out)
 {
+	// 整数：本家の _ITOAW_S で文字列にする( 負数は '-' を付けて、絶対値を Radix 進数に。10 以上の桁は a から )
+	//       Radix が 2 未満や 41 以上のとき、本家は止まる( 0 割り、または桁が文字にならない )ので、こちらは -1 を返す
+	// 小数：書式 "%." + Length + "f" で文字列にする( 255 文字で切る )
+	// Plus：NoteString + "=" + 数値。NoteString が 1792 文字( UTF-16 )を超えると -1( 本家の 2048 - 256 )。NULL も -1( 本家は止まる )
+	// 描画は、本家と同じく、縦書きなし( DrawStringToHandle )
 	if (Radix < 2 || Radix > 40) return false;
 	unsigned long long magnitude = Value < 0 ? (unsigned long long)(-(long long)Value) : (unsigned long long)Value;
 	std::string digits;
@@ -960,7 +976,8 @@ static int CountUtf16Units(const char* String)
 	int count = 0;
 	for (const unsigned char* p = (const unsigned char*)String; *p != 0; p++)
 	{
-		if ((*p & 0xC0) == 0x80) continue;   // 続きのバイト
+		// 続きのバイト
+		if ((*p & 0xC0) == 0x80) continue;
 		count += *p >= 0xF0 ? 2 : 1;
 	}
 	return count;
@@ -1029,17 +1046,18 @@ int DrawNumberPlusToF(int x, int y, const char* NoteString, double Num, int Leng
 }
 
 // ------------------------------------------------------------------------------------------------
-// 文字列をマスク画面へ描く( 本家の DrawStringMaskToHandle_WCHAR_T。FontCacheStringDrawToHandle_WCHAR_T の、8 ビットの枝 )
-//   マスク画面が無ければ -1。フォントが無効、または、文字のキャッシュをテクスチャにしているフォント( SetFontCacheToTextureFlag の既定 )も -1
-//   文字列が空なら 0。描画先は、マスク画面のバッファ( 1 画素 1 バイト )。値は、Flag が 0 なら 0、それ以外なら 0xff( 縁も同じ )
-//   書く範囲は、描画可能領域( SetDrawArea )で切る。本家はバッファの外へも書くが、こちらはバッファの内側に収める
-//   書く文字：縁なし( DX_FONTTYPE_NORMAL )は、文字の画素。縁つき( DX_FONTTYPE_EDGE )は、本体か縁の画素。アンチエイリアスのフォントは、何も書かない( 本家と同じ )
-//   位置、送り幅、字間、カーニング、改行、代替フォントは、通常の描画と同じ。文字が見つからなければ、そこで -1
-//   戻り値は、最後の行の幅( 本家の TotalWidth )
-//   本家との差分：N 付きの長さは、本家( UNICODE 版 )は無視して、文字列の終わりまで描くが、こちらは長さで切る / 絵が無い文字を飛ばす前に、位置の準備をする点は同じ
+// 文字列をマスク画面へ描く
 // ------------------------------------------------------------------------------------------------
 static int DrawStringMaskCore(int X, int Y, int Flag, int FontHandle, const char* String, size_t Length)
 {
+	// 文字列をマスク画面へ描く( 本家の DrawStringMaskToHandle_WCHAR_T。FontCacheStringDrawToHandle_WCHAR_T の、8 ビットの枝 )
+	//   マスク画面が無ければ -1。フォントが無効、または、文字のキャッシュをテクスチャにしているフォント( SetFontCacheToTextureFlag の既定 )も -1
+	//   文字列が空なら 0。描画先は、マスク画面のバッファ( 1 画素 1 バイト )。値は、Flag が 0 なら 0、それ以外なら 0xff( 縁も同じ )
+	//   書く範囲は、描画可能領域( SetDrawArea )で切る。本家はバッファの外へも書くが、こちらはバッファの内側に収める
+	//   書く文字：縁なし( DX_FONTTYPE_NORMAL )は、文字の画素。縁つき( DX_FONTTYPE_EDGE )は、本体か縁の画素。アンチエイリアスのフォントは、何も書かない( 本家と同じ )
+	//   位置、送り幅、字間、カーニング、改行、代替フォントは、通常の描画と同じ。文字が見つからなければ、そこで -1
+	//   戻り値は、最後の行の幅( 本家の TotalWidth )
+	//   本家との差分：N 付きの長さは、本家( UNICODE 版 )は無視して、文字列の終わりまで描くが、こちらは長さで切る / 絵が無い文字を飛ばす前に、位置の準備をする点は同じ
 	if (GraphicMask_GetBuffer(nullptr, nullptr, nullptr) == nullptr) return -1;
 	FontHandleData* font = GraphicText_Find(FontHandle);
 	if (font == nullptr) return -1;
@@ -1200,3 +1218,4 @@ int DrawFormatStringMaskToHandle(int x, int y, int Flag, int FontHandle, const c
 	va_end(vaList);
 	return DrawStringMaskCore(x, y, Flag, FontHandle, buffer, (size_t)-1);
 }
+

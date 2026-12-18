@@ -628,7 +628,8 @@ static const char* IniCopyWithStrLen(const char* String, size_t Length, std::str
 
 int GetPrivateProfileStringDxWithStrLen(const char* AppName, size_t AppNameLength, const char* KeyName, size_t KeyNameLength, const char* Default, size_t DefaultLength, char* ReturnedStringBuffer, size_t ReturnedStringBufferBytes, const char* IniFilePath, size_t IniFilePathLength, int IniFileCharCodeFormat)
 {
-	(void)DefaultLength;		// 本家通り、Default はそのまま渡す
+	// 本家通り、Default はそのまま渡す
+	(void)DefaultLength;
 
 	std::string App;
 	std::string Key;
@@ -652,7 +653,8 @@ int GetPrivateProfileIntDxWithStrLen(const char* AppName, size_t AppNameLength, 
 
 int GetPrivateProfileStringDxForMemWithStrLen(const char* AppName, size_t AppNameLength, const char* KeyName, size_t KeyNameLength, const char* Default, size_t DefaultLength, char* ReturnedStringBuffer, size_t ReturnedStringBufferBytes, const void* IniFileImage, size_t IniFileImageBytes, int IniFileCharCodeFormat)
 {
-	(void)DefaultLength;		// 本家通り、Default はそのまま渡す
+	// 本家通り、Default はそのまま渡す
+	(void)DefaultLength;
 
 	std::string App;
 	std::string Key;
@@ -669,3 +671,4 @@ int GetPrivateProfileIntDxForMemWithStrLen(const char* AppName, size_t AppNameLe
 	const char* UseKey = IniCopyWithStrLen(KeyName, KeyNameLength, Key);
 	return GetPrivateProfileIntDxForMem(UseApp, UseKey, Default, IniFileImage, IniFileImageBytes, IniFileCharCodeFormat);
 }
+

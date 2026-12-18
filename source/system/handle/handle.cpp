@@ -1,4 +1,4 @@
-﻿#include "handle_internal.h"
+#include "handle_internal.h"
 #include "handle.h"
 #include "async_loader_internal.h"
 #include <chrono>
@@ -561,6 +561,12 @@ HandleInfo* HandleTable_Find(HandleTable* Table, int Handle)
     return HandleTable_FindLocked(Table, Handle);
 }
 
+// ロックなし版（本家の HANDLECHK_ASYNC と同じ。ロックを取らない）
+HandleInfo* HandleTable_FindNoLock(HandleTable* Table, int Handle)
+{
+    return HandleTable_FindLocked(Table, Handle);
+}
+
 HandleInfo* HandleTable_Check(HandleTable* Table, int Handle)
 {
     if (Table->InitializeFlag == 0)
@@ -635,7 +641,8 @@ int HandleTable_Realloc(HandleTable* Table, int Handle, size_t NewSize)
     {
         return -1;
     }
-    newInfo->AllocSize = NewSize;   // 本家は更新していない
+    // 本家は更新していない
+    newInfo->AllocSize = NewSize;
 
     // 確保メモリのアドレスが変化した場合は、参照しているものをつなぎ直す
     if (newInfo != info)
@@ -721,7 +728,8 @@ int HandleTable_Dump(HandleTable* Table)
 // 全種類のハンドル管理
 // ------------------------------------------------------------------------------------------------
 static HandleTable g_HandleTables[HANDLEVALUE_TYPE_MAX];
-static std::thread::id g_MainThreadId;      // 記録前は std::thread::id()（どのスレッドとも一致しない）
+// 記録前は std::thread::id()（どのスレッドとも一致しない）
+static std::thread::id g_MainThreadId;
 
 HandleTable* HandleManager_GetTable(int HandleType)
 {
@@ -1071,3 +1079,5 @@ int WaitHandleASyncLoadAll(void)
     }
     return 0;
 }
+
+

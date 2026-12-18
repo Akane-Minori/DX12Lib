@@ -25,7 +25,8 @@ static int Sound_RatioToHundredthDecibel(float Ratio)
 {
     if (Ratio <= 0.0f) return DX_DSBVOLUME_MIN;
     float decibel = 20.0f * std::log10(Ratio) * 100.0f;
-    if (decibel < (float)DX_DSBVOLUME_MIN) decibel = (float)DX_DSBVOLUME_MIN;    // int に収まらない値を作らないため
+    // int に収まらない値を作らないため
+    if (decibel < (float)DX_DSBVOLUME_MIN) decibel = (float)DX_DSBVOLUME_MIN;
     if (decibel > 0.0f) decibel = 0.0f;
     return (int)decibel;
 }
@@ -38,7 +39,8 @@ static int Sound_RatioToHundredthDecibel(float Ratio)
 //   ・結果は「大きい方の音量」と「小さい方を下げる量（パン）」になる。miniaudio も、全体の音量と左右のバランスで持つ
 void Sound_RefreshBufferVolume(SoundHandleData* Data, int Index)
 {
-    const int volume = Data->BufferVolume[Index][0];    // 本家の既定の方式は、チャンネル 0 だけを使う
+    // 本家の既定の方式は、チャンネル 0 だけを使う
+    const int volume = Data->BufferVolume[Index][0];
     const int pan = Data->BufferPan[Index];
 
     int tempVolume = volume;
@@ -89,7 +91,8 @@ void Sound_RefreshBufferVolume(SoundHandleData* Data, int Index)
 
 void Sound_SetBufferVolumePan(SoundHandleData* Data, int Index, int Volume, int Pan)
 {
-    for (int ch = 0; ch < MAX_CHANNEL_NUM; ch++) Data->BufferVolume[Index][ch] = Volume;    // 本家の SoundBuffer_SetVolumeAll
+    // 本家の SoundBuffer_SetVolumeAll
+    for (int ch = 0; ch < MAX_CHANNEL_NUM; ch++) Data->BufferVolume[Index][ch] = Volume;
     Data->BufferPan[Index] = Pan;
     Sound_RefreshBufferVolume(Data, Index);
 }
@@ -221,7 +224,8 @@ int ChangeNextPlayVolumeSoundMem(int VolumePal, int SoundHandle)
     SoundHandleData* data = Sound_Check(SoundHandle);
     if (data == nullptr) return -1;
 
-    if (VolumePal > 255) VolumePal = 255;   // 本家は、0 ～ 255 に丸めてから変換する
+    // 本家は、0 ～ 255 に丸めてから変換する
+    if (VolumePal > 255) VolumePal = 255;
     else if (VolumePal < 0) VolumePal = 0;
     const int volume = Sound_VolumeToHundredthDB(VolumePal);
     for (int ch = 0; ch < MAX_CHANNEL_NUM; ch++)
@@ -264,7 +268,8 @@ int SetVolumeSoundMem(int VolumePal, int SoundHandle)
     SoundHandleData* data = Sound_Check(SoundHandle);
     if (data == nullptr) return -1;
 
-    VolumePal -= 10000;     // 本家は、上限（0）では丸めない
+    // 本家は、上限（0）では丸めない
+    VolumePal -= 10000;
     if (VolumePal < -10000) VolumePal = -10000;
     for (int i = 0; i < data->BufferNum; i++)
     {
@@ -330,7 +335,8 @@ int SetChannelVolumeSoundMem(int Channel, int VolumePal, int SoundHandle)
     if (data == nullptr) return -1;
     if (Channel < 0 || Channel >= MAX_CHANNEL_NUM) return -1;
 
-    VolumePal -= 10000;     // 本家は、上限（0）では丸めない
+    // 本家は、上限（0）では丸めない
+    VolumePal -= 10000;
     if (VolumePal < -10000) VolumePal = -10000;
     for (int i = 0; i < data->BufferNum; i++)
     {
@@ -412,7 +418,8 @@ int SetFrequencySoundMem(int FrequencyPal, int SoundHandle)
     SoundHandleData* data = Sound_Check(SoundHandle);
     if (data == nullptr) return -1;
 
-    if (FrequencyPal == -1) FrequencyPal = 0; // 本家と同じ（-1 は元の周波数）
+    // 本家と同じ（-1 は元の周波数）
+    if (FrequencyPal == -1) FrequencyPal = 0;
     for (int i = 0; i < data->BufferNum; i++)
     {
         Sound_SetBufferFrequency(data, i, FrequencyPal);
@@ -451,3 +458,4 @@ int SetNextPlayFrequencySoundMem(int FrequencyPal, int SoundHandle)
     data->ValidNextPlayFrequency = 1;
     return 0;
 }
+

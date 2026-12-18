@@ -44,6 +44,18 @@ namespace DxLib
     using ::MERSENNE_TWISTER_DATA;
     using ::POINTDATA;
     using ::RECTDATA;
+    using ::ReloadDivGraph;
+    using ::ReloadDivGraphF;
+    using ::ReloadDivGraphFWithStrLen;
+    using ::ReloadDivGraphWithStrLen;
+    using ::ReloadGraph;
+    using ::ReloadGraphWithStrLen;
+    using ::ReloadReverseDivGraph;
+    using ::ReloadReverseDivGraphF;
+    using ::ReloadReverseDivGraphFWithStrLen;
+    using ::ReloadReverseDivGraphWithStrLen;
+    using ::ReloadReverseGraph;
+    using ::ReloadReverseGraphWithStrLen;
     using ::SOUND3D_REVERB_PARAM;
     using ::VECTOR;
     using ::VECTOR_D;
@@ -391,6 +403,7 @@ namespace DxLib
     using ::GetDisplayModeNum;
     using ::GetDisplayNum;
     using ::GetDrawAlphaTest;
+    using ::GetIgnoreDrawGraphColor;
     using ::GetDrawBlendMode;
     using ::GetDrawBright;
     using ::GetDrawCustomBlendMode;
@@ -569,6 +582,7 @@ namespace DxLib
     using ::GetVolumeSoundMem;
     using ::GetVolumeSoundMem2;
     using ::GetWaitVSyncFlag;
+    using ::GetWindowPosition;
     using ::Get_wchar_t_CharCodeFormat;
     using ::GraphBlend;
     using ::GraphBlendBlt;
@@ -721,6 +735,8 @@ namespace DxLib
     using ::SetDefaultFontStateWithStrLen;
     using ::SetDeleteHandleFlag;
     using ::SetDrawAlphaTest;
+    using ::SetIgnoreDrawGraphColor;
+    using ::SetScreenFlipTargetWindow;
     using ::SetDrawArea;
     using ::SetDrawBlendMode;
     using ::SetDrawBright;
@@ -866,7 +882,11 @@ namespace DxLib
     using ::randMTData;
     using ::srandMT;
 }
+
+
 #ifndef DX_NON_USING_NAMESPACE
 using namespace DxLib;
 #endif
-#endif // DX_NON_NAMESPACE
+
+// DX_NON_NAMESPACE
+#endif

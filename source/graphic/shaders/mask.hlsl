@@ -2,14 +2,19 @@
 // 画面全体を覆う三角形を 1 枚描く。ビューポートは描画先の大きさ、シザーは合成する範囲。
 // SV_POSITION の整数部が、作業用テクスチャとマスク画像の座標と同じになる( どちらも、描画先と同じ座標系 )。
 
-Texture2D<float4> g_Work : register(t0); // 作業用テクスチャ( 描いた結果 )
-Texture2D<float4> g_Mask : register(t1); // マスク画像( R8 )
+// 作業用テクスチャ( 描いた結果 )
+Texture2D<float4> g_Work : register(t0);
+// マスク画像( R8 )
+Texture2D<float4> g_Mask : register(t1);
 
 cbuffer MaskConstants : register(b0)
 {
-	int Reverse;  // 0：マスク値が 0 の画素だけ描く  それ以外：マスク値が 255 の画素だけ描く
-	int Channel;  // UseGraph のとき、使うチャンネル( 0：A  1：R  2：G  3：B )
-	int UseGraph; // 0：t1 は、マスク画像( R8 )  それ以外：t1 は、マスク用のグラフィック( 本家の MaskBlend_UseGraphHandle_PS )
+	// 0：マスク値が 0 の画素だけ描く  それ以外：マスク値が 255 の画素だけ描く
+	int Reverse;
+	// UseGraph のとき、使うチャンネル( 0：A  1：R  2：G  3：B )
+	int Channel;
+	// 0：t1 は、マスク画像( R8 )  それ以外：t1 は、マスク用のグラフィック( 本家の MaskBlend_UseGraphHandle_PS )
+	int UseGraph;
 	int Pad;
 };
 
@@ -58,3 +63,4 @@ float4 PSMain(VSOut In) : SV_TARGET0
 	}
 	return g_Work.Load(p);
 }
+

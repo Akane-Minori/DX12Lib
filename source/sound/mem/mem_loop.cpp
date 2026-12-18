@@ -16,11 +16,11 @@
 
 // ------------------------------------------------------------------------------------------------
 // ループ位置
-//   本家は、ループ位置を設定するとストリーム再生に変える。こちらは変えずに、miniaudio のループ点で再現する
 // ------------------------------------------------------------------------------------------------
 // 覚えているループ位置を、全バッファに反映する（戻る位置〜戻り始める位置）
 static void Sound_ApplyLoopPoint(SoundHandleData* data)
 {
+	// 本家は、ループ位置を設定するとストリーム再生に変える。こちらは変えずに、miniaudio のループ点で再現する
     const long long total = Sound_GetTotalSample(data);
     const long long begin = data->LoopSamplePosition;
     const long long end = data->LoopStartSamplePosition > 0 ? data->LoopStartSamplePosition : total;
@@ -95,7 +95,8 @@ int SetLoopTimePosSoundMem(long long LoopTime, int SoundHandle)
 
 int SetLoopPosSoundMem(long long LoopTime, int SoundHandle)
 {
-    return SetLoopTimePosSoundMem(LoopTime, SoundHandle);   // 本家も同じ
+    // 本家も同じ
+    return SetLoopTimePosSoundMem(LoopTime, SoundHandle);
 }
 
 int SetLoopStartTimePosSoundMem(long long LoopStartTime, int SoundHandle)
@@ -148,3 +149,4 @@ int GetLoopAreaTimePosSoundMem(long long* LoopStartTime, long long* LoopEndTime,
     if (LoopEndTime != nullptr) *LoopEndTime = Sound_SampleToMilliSec(rate, end);
     return 0;
 }
+

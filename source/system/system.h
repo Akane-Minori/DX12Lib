@@ -1,6 +1,7 @@
 ﻿#pragma once
 
-#include <stddef.h>                 // size_t
+// size_t
+#include <stddef.h>
 
 #include "clock.h"
 #include "random.h"
@@ -19,10 +20,14 @@
 #endif
 
 
-#define DEFAULT_SCREEN_SIZE_X 640 // デフォルトの画面の幅
-#define DEFAULT_SCREEN_SIZE_Y 480 // デフォルトの画面の高さ
-#define DEFAULT_COLOR_BITDEPTH 16 // デフォルトの色ビット深度
-#define DEFAULT_ZBUFFER_BITDEPTH 16 // デフォルトのＺバッファビット深度
+// デフォルトの画面の幅
+#define DEFAULT_SCREEN_SIZE_X 640
+// デフォルトの画面の高さ
+#define DEFAULT_SCREEN_SIZE_Y 480
+// デフォルトの色ビット深度
+#define DEFAULT_COLOR_BITDEPTH 16
+// デフォルトのＺバッファビット深度
+#define DEFAULT_ZBUFFER_BITDEPTH 16
 
 
 
@@ -83,4 +88,5 @@ int GetNotDrawFlag(void);
 int SetNotSoundFlag(int Flag);
 // 入力状態取得機能を使うかどうかのフラグをセットする
 int SetNotInputFlag(int Flag);
+
 

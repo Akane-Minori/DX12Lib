@@ -24,7 +24,7 @@ HandleTable* GraphicImage_GetTable()
 
 GraphicHandleData* GraphicImage_Find(int GrHandle)
 {
-	GraphicHandleData* data = (GraphicHandleData*)HandleTable_Find(GraphicImage_GetTable(), GrHandle);
+	GraphicHandleData* data = (GraphicHandleData*)HandleTable_FindNoLock(GraphicImage_GetTable(), GrHandle);
 
 	// 削除リクエスト済み(実際の削除は次の ProcessMessage)のハンドルは、無効として扱う
 	if (data == nullptr || data->Info.DeleteRequestFlag) return nullptr;
@@ -56,10 +56,12 @@ ID3D12DescriptorHeap* GraphicImage_GetSrvHeap()
 // ------------------------------------------------------------------------------------------------
 // 画像読み込みの設定( 以降に読み込む画像に効く )
 // ------------------------------------------------------------------------------------------------
-static int g_TransColorRed = 0;      // 透過色( 既定は黒 )
+// 透過色( 既定は黒 )
+static int g_TransColorRed = 0;
 static int g_TransColorGreen = 0;
 static int g_TransColorBlue = 0;
-static int g_UsePremulAlphaConvertLoad = FALSE; // 乗算済みアルファ画像に変換するか
+// 乗算済みアルファ画像に変換するか
+static int g_UsePremulAlphaConvertLoad = FALSE;
 
 int SetTransColor(int Red, int Green, int Blue)
 {
@@ -151,11 +153,11 @@ int GetCreateDrawValidGraphZBufferBitDepth(void)
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 // テクスチャの一部の書き換え( 文字のキャッシュ用 )
-//   LoadGraph と同じ方式( アップロード用バッファ → CopyTextureRegion → フェンス待ち )で、
-//   指定の範囲だけを書き込む
 // ------------------------------------------------------------------------------------------------
 int GraphicImage_UpdateRegion(int GrHandle, int X, int Y, int Width, int Height, const unsigned char* Rgba, int SrcPitch)
 {
+	// LoadGraph と同じ方式( アップロード用バッファ → CopyTextureRegion → フェンス待ち )で、
+	// 指定の範囲だけを書き込む
 	GraphicHandleData* data = GraphicImage_Find(GrHandle);
 	if (data == nullptr || data->Texture == nullptr || Rgba == nullptr) return -1;
 	if (X < 0 || Y < 0 || Width <= 0 || Height <= 0) return -1;
@@ -214,7 +216,8 @@ int GraphicImage_UpdateRegion(int GrHandle, int X, int Y, int Width, int Height,
 	dst.SubresourceIndex = 0;
 	D3D12_TEXTURE_COPY_LOCATION src = { uploadBuffer.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
 	src.PlacedFootprint = footprint;
-	g_pUploadCmdList->CopyTextureRegion(&dst, (UINT)(X + data->SrcX), (UINT)(Y + data->SrcY), 0, &src, nullptr); // 派生ハンドルは、テクスチャ内の位置を足す
+	// 派生ハンドルは、テクスチャ内の位置を足す
+	g_pUploadCmdList->CopyTextureRegion(&dst, (UINT)(X + data->SrcX), (UINT)(Y + data->SrcY), 0, &src, nullptr);
 
 	barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
 	barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
@@ -260,7 +263,8 @@ int MakeGraph(int SizeX, int SizeY, int NotUse3DFlag)
 	const int grHandle = HandleTable_Add(GraphicImage_GetTable(), 0, -1);
 	if (grHandle < 0) return -1;
 	GraphicHandleData* data = GraphicImage_Find(grHandle);
-	const UINT index = (UINT)HandleValue_GetIndex(grHandle); // SRVのスロットはハンドルの添字
+	// SRVのスロットはハンドルの添字
+	const UINT index = (UINT)HandleValue_GetIndex(grHandle);
 
 	D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = g_pHeapSRV->GetCPUDescriptorHandleForHeapStart();
 	cpuHandle.ptr += (SIZE_T)g_SrvDescriptorSize * index;
@@ -296,15 +300,16 @@ int GetUseBlendGraphCreateFlag(void)
 	return g_UseBlendGraphCreateFlag;
 }
 
-// 画像ファイルを読み込んで、ハンドルを作る( Reverse なら、画像全体を左右反転する )
-static int LoadGraphCore(const char* FileName, bool Reverse, const void* FileImage = nullptr, int FileImageSize = 0)
+// 画像を RGBA8 で読み込み、反転・透過色・ブレンド画像・乗算済みαの処理までを行う
+// 戻り値は stbi_image_free で解放する。失敗は nullptr( LoadGraphCore と Reload 系で共通 )
+unsigned char* GraphicImage_LoadPixels(const char* FileName, bool Reverse, const void* FileImage, int FileImageSize, int* pWidth, int* pHeight)
 {
 	// 1. stb_imageでRGBA8として読み込む（チャンネル数を強制的に4に指定）
 	int width, height, channels;
 	unsigned char* pixels = FileImage != nullptr
 		? stbi_load_from_memory((const unsigned char*)FileImage, FileImageSize, &width, &height, &channels, 4)
 		: stbi_load(FileName, &width, &height, &channels, 4);
-	if (!pixels) return -1;
+	if (!pixels) return nullptr;
 
 	if (Reverse)
 	{
@@ -358,6 +363,18 @@ static int LoadGraphCore(const char* FileName, bool Reverse, const void* FileIma
 			p[2] = (unsigned char)((p[2] * a + 127) / 255);
 		}
 	}
+
+	*pWidth = width;
+	*pHeight = height;
+	return pixels;
+}
+
+// 画像ファイルを読み込んで、ハンドルを作る( Reverse なら、画像全体を左右反転する )
+static int LoadGraphCore(const char* FileName, bool Reverse, const void* FileImage = nullptr, int FileImageSize = 0)
+{
+	int width = 0, height = 0;
+	unsigned char* pixels = GraphicImage_LoadPixels(FileName, Reverse, FileImage, FileImageSize, &width, &height);
+	if (!pixels) return -1;
 
 	// 2. GPU専用メモリ（デフォルトヒープ）にテクスチャ本体を作成
 	D3D12_HEAP_PROPERTIES defaultHeapProps = {};
@@ -447,9 +464,11 @@ static int LoadGraphCore(const char* FileName, bool Reverse, const void* FileIma
 
 	// 7. SRV(このテクスチャを画像として読むための窓口)を作成してハンドルテーブルに登録
 	const int grHandle = HandleTable_Add(GraphicImage_GetTable(), 0, -1);
-	if (grHandle < 0) return -1; // ハンドルを作れなかった(texture は自動的に解放される)
+	// ハンドルを作れなかった(texture は自動的に解放される)
+	if (grHandle < 0) return -1;
 	GraphicHandleData* data = GraphicImage_Find(grHandle);
-	const UINT index = (UINT)HandleValue_GetIndex(grHandle); // SRVのスロットはハンドルの添字
+	// SRVのスロットはハンドルの添字
+	const UINT index = (UINT)HandleValue_GetIndex(grHandle);
 	D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = g_pHeapSRV->GetCPUDescriptorHandleForHeapStart();
 	cpuHandle.ptr += (SIZE_T)g_SrvDescriptorSize * index;
 
@@ -535,10 +554,10 @@ int GetGraphSizeF(int GrHandle, float* SizeXBuf, float* SizeYBuf)
 
 // ------------------------------------------------------------------------------------------------
 // グラフィックハンドルの数を得る
-//   削除リクエスト中のハンドルと、内部で使う白い画像( ポリゴン用 )は数えない
 // ------------------------------------------------------------------------------------------------
 int GetGraphNum(void)
 {
+	// 削除リクエスト中のハンドルと、内部で使う白い画像( ポリゴン用 )は数えない
 	HandleTable* table = GraphicImage_GetTable();
 	std::lock_guard<std::recursive_mutex> lock(table->CriticalSection);
 	return table->Num - table->DeleteRequestHandleNum - (GraphicPoly_HasWhiteImage() ? 1 : 0);
@@ -624,7 +643,8 @@ static int LoadDivGraphCore(const char* FileName, int AllNum, int XNum, int YNum
 {
 	if (HandleArray == nullptr || AllNum <= 0) return -1;
 	if (XNum <= 0 || YNum <= 0 || XSize <= 0 || YSize <= 0) return -1;
-	if (XNum * YNum < AllNum) return -1; // 分割数が足りない
+	// 分割数が足りない
+	if (XNum * YNum < AllNum) return -1;
 	if (XStride == 0) XStride = XSize;
 	if (YStride == 0) YStride = YSize;
 
@@ -700,11 +720,11 @@ int LoadBlendGraphWithStrLen(const char* FileName, size_t FileNameLength)
 
 // ------------------------------------------------------------------------------------------------
 // 画像の読み込み( 反転、文字列の長さを指定する版 )
-//   TextureFlag、SurfaceMode、NotUse3DFlag は使わない
 // ------------------------------------------------------------------------------------------------
 // 長さの手前に \0 があれば、そこまでをファイル名にする
 static std::string ClipFileName(const char* FileName, size_t FileNameLength)
 {
+	// TextureFlag、SurfaceMode、NotUse3DFlag は使わない
 	size_t length = 0;
 	while (length < FileNameLength && FileName[length] != '\0') length++;
 	return std::string(FileName, length);
@@ -848,7 +868,8 @@ static int FillTextureRect(int GrHandle, int x, int y, int Width, int Height, in
 		pixels[i * 4 + 2] = (unsigned char)Blue;
 		pixels[i * 4 + 3] = (unsigned char)Alpha;
 	}
-	Screen_SyncGpu(); // 溜まっている描画は、書き換える前の画像で描く
+	// 溜まっている描画は、書き換える前の画像で描く
+	Screen_SyncGpu();
 	return GraphicImage_UpdateRegion(GrHandle, x, y, Width, Height, pixels.data(), Width * 4);
 }
 
@@ -892,17 +913,21 @@ int FillRectGraph(int GrHandle, int x, int y, int Width, int Height, int Red, in
 
 
 // ------------------------------------------------------------------------------------------------
-// LoadPauseGraph：アプリが非アクティブのときに出す画像( 本家の WinData.PauseGraph と PauseGraphHandle )
-//   本家と同じく、画像のデータ( RGBA )を持ち続け、描くときにハンドルが無効なら作り直す。読み込んだ時点では、ハンドルは作らない
+// LoadPauseGraph：アプリが非アクティブのときに出す画像
 // ------------------------------------------------------------------------------------------------
-static std::vector<unsigned char> g_PauseGraphRgba;   // 空なら、画像なし
+// 空なら、画像なし
+static std::vector<unsigned char> g_PauseGraphRgba;
 static int g_PauseGraphWidth = 0, g_PauseGraphHeight = 0;
 static int g_PauseGraphHandle = -1;
-static bool g_DrawBackGraphFlag = false;   // GraphicImage_DrawPauseGraph の実行中
-static bool g_PauseGraphPrevActive = true; // 前に調べたときのアクティブ状態
+// GraphicImage_DrawPauseGraph の実行中
+static bool g_DrawBackGraphFlag = false;
+// 前に調べたときのアクティブ状態
+static bool g_PauseGraphPrevActive = true;
 
 int LoadPauseGraph(const char* FileName)
 {
+	// LoadPauseGraph：アプリが非アクティブのときに出す画像( 本家の WinData.PauseGraph と PauseGraphHandle )
+	//   本家と同じく、画像のデータ( RGBA )を持ち続け、描くときにハンドルが無効なら作り直す。読み込んだ時点では、ハンドルは作らない
 	// 本家と同じ：画像の指定がなければ何もしない( 解除はできない )。初期化前も何もしない
 	if (FileName == nullptr) return 0;
 	if (DxLib_InitializeFlag != TRUE) return 0;

@@ -35,17 +35,7 @@ extern unsigned int g_GraphicFrameSerial;
 #endif
 
 // ------------------------------------------------------------------------------------------------
-// 文字列の拡大描画( 本家の FontCacheStringDrawToHandleST の、DrawFlag = TRUE、ExRateValidFlag = TRUE の枝 )
-//   text_draw.cpp の DrawStringToFont と同じ流れ( キャッシュへ入れる → テクスチャへ反映 → 1文字ずつ描く )で、拡大率を掛ける。
-//   文字送りの ExRate：横書きは ExRateX、縦書きは ExRateY。改行で下がる量：横書きは × ExRateY、縦書きは × ExRateX。
-//   FontAddHeight の補正：-( FontAddHeight / 2 * ExRateY )( 整数座標は、小数以下を切り捨て。縦書きも ExRateY )。
-//   文字 1 つ：キャッシュの矩形を、各辺 1 ドット広げて( SizeX + 2、SizeY + 2 )、四角形 1 枚( DrawRectModiGraphF )で描く。縁を先に、本体を後に。
-//     横書き：x1 = tmp_x + DrawPos + ( DrawX - 1 ) * ExRateX、y1 = tmp_y + DrawPosSub + ( DrawY - 1 ) * ExRateY、
-//             x2 = x1 + ( SizeX + 2 ) * ExRateX、y2 = y1 + ( SizeY + 2 ) * ExRateY
-//     縦書き：x1 = tmp_x - DrawPosSub + ( FontHeight - ( DrawY - 1 ) ) * ExRateX、y1 = tmp_y + DrawPos + ( DrawX - 1 ) * ExRateY、
-//             x2 = x1 - ( SizeY + 2 ) * ExRateX、y2 = y1 + ( SizeX + 2 ) * ExRateY。画像を 90° 回して貼る( 左上 = ( x1, y1 )、右上 = ( x1, y2 ) )
-//   差分：縦書きの整数座標は、本家は、描画可能領域を文字の矩形へ絞って描く。こちらは、広げた矩形だけを描くので、絞らない( 同じ絵になるはず )
-//   本家の動きのまま：縦書き・float 座標・拡大描画の x1 は、DrawPosSub を「足す」( 整数座標は「引く」。87412 行 )
+// 文字列の拡大描画
 // ------------------------------------------------------------------------------------------------
 
 static int DrawExtendStringToFont(float XF, float YF, bool PosInt, double ExRateX, double ExRateY, const char* String, size_t Length,
@@ -53,6 +43,17 @@ static int DrawExtendStringToFont(float XF, float YF, bool PosInt, double ExRate
 	bool Rotate = false, double RotCenterX = 0.0, double RotCenterY = 0.0, double RotAngle = 0.0,
 	const float* ModiX = nullptr, const float* ModiY = nullptr, float ModiW = 0.0f, float ModiH = 0.0f)
 {
+	// 文字列の拡大描画( 本家の FontCacheStringDrawToHandleST の、DrawFlag = TRUE、ExRateValidFlag = TRUE の枝 )
+	//   text_draw.cpp の DrawStringToFont と同じ流れ( キャッシュへ入れる → テクスチャへ反映 → 1文字ずつ描く )で、拡大率を掛ける。
+	//   文字送りの ExRate：横書きは ExRateX、縦書きは ExRateY。改行で下がる量：横書きは × ExRateY、縦書きは × ExRateX。
+	//   FontAddHeight の補正：-( FontAddHeight / 2 * ExRateY )( 整数座標は、小数以下を切り捨て。縦書きも ExRateY )。
+	//   文字 1 つ：キャッシュの矩形を、各辺 1 ドット広げて( SizeX + 2、SizeY + 2 )、四角形 1 枚( DrawRectModiGraphF )で描く。縁を先に、本体を後に。
+	//     横書き：x1 = tmp_x + DrawPos + ( DrawX - 1 ) * ExRateX、y1 = tmp_y + DrawPosSub + ( DrawY - 1 ) * ExRateY、
+	//             x2 = x1 + ( SizeX + 2 ) * ExRateX、y2 = y1 + ( SizeY + 2 ) * ExRateY
+	//     縦書き：x1 = tmp_x - DrawPosSub + ( FontHeight - ( DrawY - 1 ) ) * ExRateX、y1 = tmp_y + DrawPos + ( DrawX - 1 ) * ExRateY、
+	//             x2 = x1 - ( SizeY + 2 ) * ExRateX、y2 = y1 + ( SizeX + 2 ) * ExRateY。画像を 90° 回して貼る( 左上 = ( x1, y1 )、右上 = ( x1, y2 ) )
+	//   差分：縦書きの整数座標は、本家は、描画可能領域を文字の矩形へ絞って描く。こちらは、広げた矩形だけを描くので、絞らない( 同じ絵になるはず )
+	//   本家の動きのまま：縦書き・float 座標・拡大描画の x1 は、DrawPosSub を「足す」( 整数座標は「引く」。87412 行 )
 	const int X = (int)XF;
 	const int Y = (int)YF;
 	// 文字列は、フォントの文字コード形式。長さはバイト数( 本家の CL_strlen )
@@ -69,7 +70,8 @@ static int DrawExtendStringToFont(float XF, float YF, bool PosInt, double ExRate
 	for (int i = 0; i < count; i++)
 	{
 		if (codes[(size_t)i] == '\n') continue;
-		if (TextGlyph_IsImageChar(Font, codes[(size_t)i])) continue;   // 画像に置き換えた文字は、キャッシュに入れない( 本家と同じ )
+		// 画像に置き換えた文字は、キャッシュに入れない( 本家と同じ )
+		if (TextGlyph_IsImageChar(Font, codes[(size_t)i])) continue;
 		FontGlyph cached;
 		if (TextGlyph_Get(Font, codes[(size_t)i], &cached)) TextGlyph_MarkUsed(Font->GlyphCache, cached);
 	}
@@ -83,7 +85,8 @@ static int DrawExtendStringToFont(float XF, float YF, bool PosInt, double ExRate
 
 	const bool drawBody = g_OnlyDrawType == 0 || g_OnlyDrawType == 1;
 
-	const double exRate = Vertical ? ExRateY : ExRateX;   // 文字送りの拡大率
+	// 文字送りの拡大率
+	const double exRate = Vertical ? ExRateY : ExRateX;
 	// 改行で下がる量( 本家の DrawPosSubAdd )
 	const double lineAdd = (double)(Font->LineSpaceValid ? Font->LineSpace : Font->FontHeight - Font->FontAddHeight) * (Vertical ? ExRateX : ExRateY);
 
@@ -105,7 +108,8 @@ static int DrawExtendStringToFont(float XF, float YF, bool PosInt, double ExRate
 	for (int i = 0; i < count; i++)
 	{
 		const unsigned int code = codes[(size_t)i];
-		if (code == '\n' && g_IgnoreLFFlag) continue;   // \n を無視する設定のときは、完全に飛ばす
+		// \n を無視する設定のときは、完全に飛ばす
+		if (code == '\n' && g_IgnoreLFFlag) continue;
 
 		// 描くフォントと文字の情報( 元のフォントに無い文字は、代替フォント。本家の GetFontCacheChar_Inline )
 		FontHandleData* use = Font;
@@ -119,7 +123,8 @@ static int DrawExtendStringToFont(float XF, float YF, bool PosInt, double ExRate
 		}
 		// 使うフォントのもの( 本家の UseManageData )
 		const int graph = use->GlyphCache->Graph;
-		const int edgeHalf = use->GlyphCache->CacheHalf;   // 縁の絵は、キャッシュの右半分( この分だけ右 )にある
+		// 縁の絵は、キャッシュの右半分( この分だけ右 )にある
+		const int edgeHalf = use->GlyphCache->CacheHalf;
 		const bool drawEdge = (use->FontType & DX_FONTTYPE_EDGE) != 0 && (g_OnlyDrawType == 0 || g_OnlyDrawType == 2);
 		// 描画座標( 整数座標は整数のまま、float 座標は float で足す )
 		double shiftX = 0.0, shiftY = 0.0;
@@ -233,7 +238,8 @@ static int DrawExtendStringToFont(float XF, float YF, bool PosInt, double ExRate
 		}
 
 		// カーニング( 次の文字があるときだけ )
-		if (use->KerningPairNum > 0 && !(found && glyph.IsImage) && i < count - 1)   // 画像に置き換えた文字には、カーニングは無い
+		// 画像に置き換えた文字には、カーニングは無い
+		if (use->KerningPairNum > 0 && !(found && glyph.IsImage) && i < count - 1)
 		{
 			drawPos += (double)FindKerning(use, code, codes[(size_t)i + 1]) * exRate;
 		}
@@ -495,11 +501,12 @@ int DrawExtendFormatVString2FToHandle(float x, float y, double ExRateX, double E
 }
 
 // ------------------------------------------------------------------------------------------------
-// 回転描画( DrawRota 系 12個 )：拡大率と、回転の中心( 文字列の左上からの、拡大前の位置 )、角度( ラジアン )を指定する
-//   縁の色、縦書きの指定を持つ。縦書きは、横書きと同じに並べてから、全体を、さらに 90° 回す( 本家の RotAngle += DX_PI / 2 )
+// 回転描画( DrawRota 系 )
 // ------------------------------------------------------------------------------------------------
 int DrawRotaString(int x, int y, double ExRateX, double ExRateY, double RotCenterX, double RotCenterY, double RotAngle, unsigned int Color, unsigned int EdgeColor, int VerticalFlag, const char* String)
 {
+	// 回転描画( DrawRota 系 12個 )：拡大率と、回転の中心( 文字列の左上からの、拡大前の位置 )、角度( ラジアン )を指定する
+	//   縁の色、縦書きの指定を持つ。縦書きは、横書きと同じに並べてから、全体を、さらに 90° 回す( 本家の RotAngle += DX_PI / 2 )
 	return DrawExtendCore(x, y, ExRateX, ExRateY, String, (size_t)-1, Color, DX_DEFAULT_FONT_HANDLE, EdgeColor, VerticalFlag != 0, true, RotCenterX, RotCenterY, RotAngle);
 }
 
@@ -630,12 +637,13 @@ int DrawModiFormatStringFToHandle(float x1, float y1, float x2, float y2, float 
 }
 
 // ------------------------------------------------------------------------------------------------
-// Zバッファへ文字列を描く( ToZBuffer 系 36 個 )。本家と同じ：設定を切り替えて( DrawZBuffer_Pre )、白( 縁は黒、書式指定版は 0 )で通常の文字描画を呼び、設定を戻す( DrawZBuffer_Post )。戻り値は常に 0
-//   設定の切り替えは、図形、画像の ToZBuffer と同じ( DrawSetting_ZBufferDrawBegin / End )
+// Zバッファへ文字列を描く( ToZBuffer 系 )
 // ------------------------------------------------------------------------------------------------
 
 int DrawStringToZBuffer(int x, int y, const char* String, int WriteZMode)
 {
+	// Zバッファへ文字列を描く( ToZBuffer 系 36 個 )。本家と同じ：設定を切り替えて( DrawZBuffer_Pre )、白( 縁は黒、書式指定版は 0 )で通常の文字描画を呼び、設定を戻す( DrawZBuffer_Post )。戻り値は常に 0
+	//   設定の切り替えは、図形、画像の ToZBuffer と同じ( DrawSetting_ZBufferDrawBegin / End )
 	DrawSetting_ZBufferDrawBegin(WriteZMode);
 	DrawString(x, y, String, GetColor(255, 255, 255), GetColor(0, 0, 0));
 	DrawSetting_ZBufferDrawEnd();
@@ -935,3 +943,4 @@ int DrawModiFormatStringToHandleToZBuffer(int x1, int y1, int x2, int y2, int x3
 }
 
 #undef EXTEND_FORMAT_TO_BUFFER
+

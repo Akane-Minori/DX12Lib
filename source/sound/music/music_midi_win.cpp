@@ -5,8 +5,8 @@
 
 // ------------------------------------------------------------------------------------------------
 // ＭＩＤＩ演奏の環境依存処理（Windows）の入口
-//   MCI（music_midi_mci.cpp）と DirectMusic（music_midi_dm.cpp）を、演奏形態（g_MidiSoundMode）を見て呼び分ける（本家の switch( SoundMode )）。
 // ------------------------------------------------------------------------------------------------
+// MCI（music_midi_mci.cpp）と DirectMusic（music_midi_dm.cpp）を、演奏形態（g_MidiSoundMode）を見て呼び分ける（本家の switch( SoundMode )）。
 
 // ------------------------------------------------------------------------------------------------
 // 演奏形態による呼び分け（本家の switch( SoundSysData.SoundMode )）
@@ -95,4 +95,6 @@ int MusicPF_GetPosition()
     return Mci_GetPosition();
 }
 
-#endif // _WIN32
+// _WIN32
+#endif
+

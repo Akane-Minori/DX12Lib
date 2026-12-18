@@ -16,9 +16,12 @@
 // カーニングペア1組( 本家の FONTDATAFILEKERNINGPAIRDATA )
 struct FontKerningPair
 {
-	unsigned int First;                 // 前の文字
-	unsigned int Second;                // 後の文字
-	int KernAmount;                     // ずらす量
+	// 前の文字
+	unsigned int First;
+	// 後の文字
+	unsigned int Second;
+	// ずらす量
+	int KernAmount;
 };
 
 // 文字のキャッシュ( 中身は、このファイルの下に書いてある )
@@ -30,9 +33,12 @@ const int FONT_SUBSTITUTION_MAXNUM = 16;
 // 代替フォント1つ分の情報( 本家の FONTSUBSTITUTIONINFO )
 struct FontSubstitutionInfo
 {
-	int FontHandle;                     // 代替フォントのハンドル
-	int DrawX;                          // 代替フォントの文字を描くときの、X のずれ
-	int DrawY;                          // Y のずれ
+	// 代替フォントのハンドル
+	int FontHandle;
+	// 代替フォントの文字を描くときの、X のずれ
+	int DrawX;
+	// Y のずれ
+	int DrawY;
 };
 
 // 文字を画像に置き換える最大数( 本家の FONT_GRAPHICHANDLE_IMAGE_MAXNUM )
@@ -41,54 +47,93 @@ const int FONT_GRAPHICHANDLE_IMAGE_MAXNUM = 256;
 // 文字1つを画像に置き換える情報( AddFontImageToHandle。本家の GraphHandleFontImage。値の型も本家と同じ )
 struct FontImageInfo
 {
-	unsigned int Code;                  // 置き換える文字のコード
-	short DrawX;                        // 描画位置のずれ( 左 )
-	short DrawY;                        // 描画位置のずれ( 上 )
-	short AddX;                         // 次の文字までの送り幅
-	unsigned short SizeX;               // 画像の幅( 登録したときの大きさ )
-	unsigned short SizeY;               // 画像の高さ
-	int GraphHandle;                    // 画像のグラフィックハンドル
+	// 置き換える文字のコード
+	unsigned int Code;
+	// 描画位置のずれ( 左 )
+	short DrawX;
+	// 描画位置のずれ( 上 )
+	short DrawY;
+	// 次の文字までの送り幅
+	short AddX;
+	// 画像の幅( 登録したときの大きさ )
+	unsigned short SizeX;
+	// 画像の高さ
+	unsigned short SizeY;
+	// 画像のグラフィックハンドル
+	int GraphHandle;
 };
 
 // フォントハンドル1つ分の情報
 // ( ハンドルテーブルが std::calloc で確保するため、メンバの既定値は効かない )
 struct FontHandleData
 {
-	HandleInfo Info;                    // 共通ヘッダ( 必ず先頭 )
+	// 共通ヘッダ( 必ず先頭 )
+	HandleInfo Info;
 
-	char FontName[FONT_NAME_BUFFER_SIZE]; // フォント名( UTF-8 )。空なら、システムの既定のフォント
-	char FontNameT[FONT_NAME_BUFFER_SIZE]; // フォント名( 作成時の SetUseCharCodeFormat の形式。本家の FontNameT。GetFontNameToHandle が返す )
-	int Size;                           // サイズ
-	int Thick;                          // 太さ( 0〜9 )
-	int FontType;                       // DX_FONTTYPE_*
-	int CharSet;                        // DX_CHARSET_*
-	int EdgeSize;                       // 縁の太さ( 縁なしのフォントは 0 )
-	int Italic;                         // イタリック( 0 か 1 )
-	int DefaultCharSet;                  // 作成のとき、文字セットの指定が無かったか( 1：無かった。本家の DefaultCharSet )
+	// フォント名( UTF-8 )。空なら、システムの既定のフォント
+	char FontName[FONT_NAME_BUFFER_SIZE];
+	// フォント名( 作成時の SetUseCharCodeFormat の形式。本家の FontNameT。GetFontNameToHandle が返す )
+	char FontNameT[FONT_NAME_BUFFER_SIZE];
+	// サイズ
+	int Size;
+	// 太さ( 0〜9 )
+	int Thick;
+	// DX_FONTTYPE_*
+	int FontType;
+	// DX_CHARSET_*
+	int CharSet;
+	// 縁の太さ( 縁なしのフォントは 0 )
+	int EdgeSize;
+	// イタリック( 0 か 1 )
+	int Italic;
+	// 作成のとき、文字セットの指定が無かったか( 1：無かった。本家の DefaultCharSet )
+	int DefaultCharSet;
 
 	// ---- 作成後に決まる情報( 本家の FONTMANAGE の BaseInfo など。フォントを作るときに、text_font_create.cpp が決める ) ----
-	int FontHeight;                     // 文字の高さ
-	int MaxWidth;                       // 文字1つの最大幅
-	int Ascent;                         // ベースラインから上端までの高さ
-	int FontAddHeight;                  // サイズ補正で足した高さ
-	int Space;                          // 字間( 本家の ManageData->Space。既定 0 )
-	int UseTextOut;                     // 1：TextOut 方式で文字の絵を作る( GetGlyphOutline が使えないフォント )
-	int SampleScale;                    // 大きく作って縮小する倍率( 1、4、8、16 )
-	int UsePremulAlpha;                 // 文字のキャッシュを、乗算済みαにするか( SetFontCacheUsePremulAlphaFlag を、作成時に覚える )
-	int TextureCacheFlag;               // 文字のキャッシュをテクスチャにするか( SetFontCacheToTextureFlag を、作成時に覚える。本家の TextureCacheFlag )
-	FontKerningPair* KerningPairData;   // カーニング表( First、Second の昇順 )
-	unsigned int KerningPairNum;        // カーニング表の数
-	FontGlyphCache* GlyphCache;         // 文字のキャッシュ
-	void* PF;                           // 環境依存の情報( Windows：GDI のフォント )
-	int LineSpaceValid;                 // 1：LineSpace が有効( SetFontLineSpace された )
-	int LineSpace;                      // 行間( 改行で下がる量 )
-	int* LostFlag;                      // 削除したときに TRUE を入れる変数( SetFontLostFlag )。無ければ nullptr
-	int DisableAdjustSize;              // 作ったときの、サイズの補正をしない設定
-	int UseCharCodeFormat;              // このフォントに渡す文字列の文字コード形式( SetFontCharCodeFormatToHandle。-1：全体設定 SetUseCharCodeFormat に従う。本家の UseCharCodeFormat )
-	int SubstitutionInfoNum;             // 代替フォントの数( AddSubstitutionFontToHandle )
-	FontSubstitutionInfo SubstitutionInfo[FONT_SUBSTITUTION_MAXNUM]; // 代替フォント情報
-	int ImageNum;                       // 画像に置き換えている文字の数( AddFontImageToHandle )
-	FontImageInfo Image[FONT_GRAPHICHANDLE_IMAGE_MAXNUM]; // 画像に置き換えている文字の情報
+	// 文字の高さ
+	int FontHeight;
+	// 文字1つの最大幅
+	int MaxWidth;
+	// ベースラインから上端までの高さ
+	int Ascent;
+	// サイズ補正で足した高さ
+	int FontAddHeight;
+	// 字間( 本家の ManageData->Space。既定 0 )
+	int Space;
+	// 1：TextOut 方式で文字の絵を作る( GetGlyphOutline が使えないフォント )
+	int UseTextOut;
+	// 大きく作って縮小する倍率( 1、4、8、16 )
+	int SampleScale;
+	// 文字のキャッシュを、乗算済みαにするか( SetFontCacheUsePremulAlphaFlag を、作成時に覚える )
+	int UsePremulAlpha;
+	// 文字のキャッシュをテクスチャにするか( SetFontCacheToTextureFlag を、作成時に覚える。本家の TextureCacheFlag )
+	int TextureCacheFlag;
+	// カーニング表( First、Second の昇順 )
+	FontKerningPair* KerningPairData;
+	// カーニング表の数
+	unsigned int KerningPairNum;
+	// 文字のキャッシュ
+	FontGlyphCache* GlyphCache;
+	// 環境依存の情報( Windows：GDI のフォント )
+	void* PF;
+	// 1：LineSpace が有効( SetFontLineSpace された )
+	int LineSpaceValid;
+	// 行間( 改行で下がる量 )
+	int LineSpace;
+	// 削除したときに TRUE を入れる変数( SetFontLostFlag )。無ければ nullptr
+	int* LostFlag;
+	// 作ったときの、サイズの補正をしない設定
+	int DisableAdjustSize;
+	// このフォントに渡す文字列の文字コード形式( SetFontCharCodeFormatToHandle。-1：全体設定 SetUseCharCodeFormat に従う。本家の UseCharCodeFormat )
+	int UseCharCodeFormat;
+	// 代替フォントの数( AddSubstitutionFontToHandle )
+	int SubstitutionInfoNum;
+	// 代替フォント情報
+	FontSubstitutionInfo SubstitutionInfo[FONT_SUBSTITUTION_MAXNUM];
+	// 画像に置き換えている文字の数( AddFontImageToHandle )
+	int ImageNum;
+	// 画像に置き換えている文字の情報
+	FontImageInfo Image[FONT_GRAPHICHANDLE_IMAGE_MAXNUM];
 };
 
 // テキスト( 文字描画 )領域の初期化と終了( DirectX_Init / DirectX_End から呼ぶ )
@@ -114,15 +159,24 @@ int GraphicText_GetUsePremulAlphaFlag();
 // 文字1つの情報( 本家の FONTCHARDATA )
 struct FontGlyph
 {
-	int AddX;                           // 次の文字までの送り幅
-	int SizeX;                          // 絵の幅( 絵が無い文字は 0 )
-	int SizeY;                          // 絵の高さ( 絵が無い文字は 0 )
-	int DrawX;                          // 描画位置のずれ( 左 )
-	int DrawY;                          // 描画位置のずれ( 上 )
-	int GraphIndexX;                    // キャッシュのテクスチャの中の、マスの列( 横 )
-	int GraphIndexY;                    // キャッシュのテクスチャの中の、マスの行( 縦 )
-	bool IsImage = false;               // 画像に置き換えた文字か( 真なら GraphHandle の画像を、そのまま描く。キャッシュのマスは使わない )
-	int GraphHandle = -1;               // IsImage が真のときの、画像のグラフィックハンドル
+	// 次の文字までの送り幅
+	int AddX;
+	// 絵の幅( 絵が無い文字は 0 )
+	int SizeX;
+	// 絵の高さ( 絵が無い文字は 0 )
+	int SizeY;
+	// 描画位置のずれ( 左 )
+	int DrawX;
+	// 描画位置のずれ( 上 )
+	int DrawY;
+	// キャッシュのテクスチャの中の、マスの列( 横 )
+	int GraphIndexX;
+	// キャッシュのテクスチャの中の、マスの行( 縦 )
+	int GraphIndexY;
+	// 画像に置き換えた文字か( 真なら GraphHandle の画像を、そのまま描く。キャッシュのマスは使わない )
+	bool IsImage = false;
+	// IsImage が真のときの、画像のグラフィックハンドル
+	int GraphHandle = -1;
 };
 
 // フォントを作った直後に呼ぶ( ハンドルの作成から )。環境依存の情報を決めて、キャッシュを作る。失敗で -1
@@ -167,25 +221,40 @@ int TextGlyph_StringWidth(FontHandleData* Font, const char* String, int Length, 
 //   文字は、Index の位置のマスに入れ、前にあった文字は無効にする( 一周したら 0 に戻る )
 struct FontGlyphSlot
 {
-	bool Valid;                         // 文字が入っているか
-	unsigned int Code;                  // 入っている文字
-	FontGlyph Glyph;                    // その文字の情報
-	unsigned int UsedFrame;             // 最後に描いたフレーム( g_GraphicFrameSerial )。0 なら、まだ描いていない
+	// 文字が入っているか
+	bool Valid;
+	// 入っている文字
+	unsigned int Code;
+	// その文字の情報
+	FontGlyph Glyph;
+	// 最後に描いたフレーム( g_GraphicFrameSerial )。0 なら、まだ描いていない
+	unsigned int UsedFrame;
 };
 
 struct FontGlyphCache
 {
-	std::unordered_map<unsigned int, int> Map;   // 文字コード → マスの番号
-	std::vector<FontGlyphSlot> Slots;            // マス
-	int Index;                                   // 次に文字を入れるマス
-	int CacheWidth;                              // テクスチャの幅( px )。縁つきのフォントは、CacheHalf の 2 倍
-	int CacheHalf;                               // 左半分( 本体 )の幅( px )。縁つきのフォントは、右半分( 縁 )が、この分だけ右にある
-	int CacheHeight;                             // テクスチャの高さ( px )
-	int LengthCharNum;                           // 縦1列に入る文字の数
-	bool LayoutReady;                            // 大きさと数を決めたか
-	int Graph;                                   // テクスチャ( 画像ハンドル )。未作成は -1
-	std::vector<unsigned char> Pixels;           // テクスチャの内容の控え( RGBA )
-	bool Dirty;                                  // テクスチャへ反映していない変更があるか
+	// 文字コード → マスの番号
+	std::unordered_map<unsigned int, int> Map;
+	// マス
+	std::vector<FontGlyphSlot> Slots;
+	// 次に文字を入れるマス
+	int Index;
+	// テクスチャの幅( px )。縁つきのフォントは、CacheHalf の 2 倍
+	int CacheWidth;
+	// 左半分( 本体 )の幅( px )。縁つきのフォントは、右半分( 縁 )が、この分だけ右にある
+	int CacheHalf;
+	// テクスチャの高さ( px )
+	int CacheHeight;
+	// 縦1列に入る文字の数
+	int LengthCharNum;
+	// 大きさと数を決めたか
+	bool LayoutReady;
+	// テクスチャ( 画像ハンドル )。未作成は -1
+	int Graph;
+	// テクスチャの内容の控え( RGBA )
+	std::vector<unsigned char> Pixels;
+	// テクスチャへ反映していない変更があるか
+	bool Dirty;
 	int DirtyLeft, DirtyTop, DirtyRight, DirtyBottom;
 };
 
@@ -207,19 +276,30 @@ extern int g_OnlyDrawType;
 extern int g_IgnoreLFFlag;
 
 // 部品( 定義の場所は、右の注釈のとおり )
-int RefreshDefaultFont();   // text_init.cpp
-bool SetupCacheLayout(FontHandleData* Font, FontGlyphCache* Cache);   // text_font_create.cpp
+// text_init.cpp
+int RefreshDefaultFont();
+// text_font_create.cpp
+bool SetupCacheLayout(FontHandleData* Font, FontGlyphCache* Cache);
 // ByteLengths を渡すと、1文字ごとのバイト数も入る( 壊れたバイトは 1 )
-void DecodeUtf8(const char* String, int Length, std::vector<unsigned int>* Codes, std::vector<int>* ByteLengths = nullptr);   // text_info.cpp
+// text_info.cpp
+void DecodeUtf8(const char* String, int Length, std::vector<unsigned int>* Codes, std::vector<int>* ByteLengths = nullptr);
 // このフォントに渡す文字列の文字コード形式( UseCharCodeFormat が 0 以上ならそれ、-1 なら SetUseCharCodeFormat の値。text_info.cpp )
 int GetFontDataCharCodeFormat(const FontHandleData* Font);
 // 文字コード形式の文字列の、ヌル文字の手前までのバイト数( 本家の CL_strlen 相当。UTF-16 は 2 バイト、UTF-32 は 4 バイトのヌルまで )。MaxBytes で切る
-size_t StrLenCharCode(int CharCodeFormat, const char* String, size_t MaxBytes = (size_t)-1);   // text_info.cpp
-int CharCodeUnitBytes(int CharCodeFormat);                  // 文字コード形式の、コード単位のバイト数( 1、2、4 )。text_info.cpp
-char* CopyFontNameByUnits(const char* Src, size_t Length);  // 名前を、SetUseCharCodeFormat の形式のコード単位で Length 個まで写した、ヌル終端の文字列( free で解放。失敗は NULL )。text_init.cpp
-int GraphicText_GetWinCharSet(int CharSet);                 // DX_CHARSET_* → GDI の文字セット( 範囲外は DEFAULT_CHARSET )。text_font_create.cpp
+// text_info.cpp
+size_t StrLenCharCode(int CharCodeFormat, const char* String, size_t MaxBytes = (size_t)-1);
+// 文字コード形式の、コード単位のバイト数( 1、2、4 )。text_info.cpp
+int CharCodeUnitBytes(int CharCodeFormat);
+// 名前を、SetUseCharCodeFormat の形式のコード単位で Length 個まで写した、ヌル終端の文字列( free で解放。失敗は NULL )。text_init.cpp
+char* CopyFontNameByUnits(const char* Src, size_t Length);
+// DX_CHARSET_* → GDI の文字セット( 範囲外は DEFAULT_CHARSET )。text_font_create.cpp
+int GraphicText_GetWinCharSet(int CharSet);
 // 文字コード形式の文字列( Length バイト )を、1文字ずつのコード( Unicode )にする。壊れた文字は '?' 1文字。UTF-8 は DecodeUtf8 と同じ
-void DecodeCharCode(int CharCodeFormat, const char* String, int Length, std::vector<unsigned int>* Codes, std::vector<int>* ByteLengths = nullptr);   // text_info.cpp
-int FindKerning(const FontHandleData* Font, unsigned int First, unsigned int Second);   // text_info.cpp
-void FormatToBuffer(char* Buffer, size_t BufferSize, const char* FormatString, va_list VaList);   // text_draw.cpp
+// text_info.cpp
+void DecodeCharCode(int CharCodeFormat, const char* String, int Length, std::vector<unsigned int>* Codes, std::vector<int>* ByteLengths = nullptr);
+// text_info.cpp
+int FindKerning(const FontHandleData* Font, unsigned int First, unsigned int Second);
+// text_draw.cpp
+void FormatToBuffer(char* Buffer, size_t BufferSize, const char* FormatString, va_list VaList);
+
 

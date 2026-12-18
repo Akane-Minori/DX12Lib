@@ -3,12 +3,18 @@
 // 日付・時刻データ（本家 DxLib の DATEDATA と同じ）
 typedef struct tagDATEDATA
 {
-	int Year;	// 年
-	int Mon;	// 月
-	int Day;	// 日
-	int Hour;	// 時間
-	int Min;	// 分
-	int Sec;	// 秒
+	// 年
+	int Year;
+	// 月
+	int Mon;
+	// 日
+	int Day;
+	// 時間
+	int Hour;
+	// 分
+	int Min;
+	// 秒
+	int Sec;
 } DATEDATA;
 
 // ミリ秒単位の精度を持つカウンタの現在値を得る（値は 0 〜 0x7fffffff の範囲で一周する）
@@ -44,4 +50,5 @@ unsigned long long ConvNanoSecondsToSysPerformanceCount(unsigned long long NanoS
 
 // 電池の残量（0 〜 100 %）。AC 電源につないでいれば 100。分からないときと Windows 以外は -1
 int GetBatteryLifePercent(void);
+
 

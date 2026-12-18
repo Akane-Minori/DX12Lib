@@ -18,18 +18,20 @@
 
 // ------------------------------------------------------------------------------------------------
 // ＭＩＤＩ・音楽再生（共通部分）
-//   本家の「ＭＩＤＩ制御関数」を写している。環境ごとの処理（本家の ..._PF）は、
-//   Windows が sound_midi_win.cpp（MCI。MSGS で鳴る）と sound_midi_dm.cpp（DirectMusic）、それ以外が sound_midi_tsf.cpp（TinySoundFont）。
-//   ・同時に演奏できる MIDI は 1 つ（PlayMusicMem は、演奏中のものを止めてから始める）
-//   ・PlayMusic / CheckMusic / StopMusic / GetMusicPosition は、「既定のハンドル」（g_Midi.DefaultHandle）を使う
-//   ・PlayMusic は、MIDI として演奏できなければ、普通の音声ファイルとして再生する（本家と同じ）
 // ------------------------------------------------------------------------------------------------
 
-MidiSystemData g_Midi;      // 本家の MidiSystemData
-int g_MidiSoundMode = DX_MIDIMODE_MCI;     // 本家の SoundSysData.SoundMode（Sound_End / Sound_Init をまたいで残る）
+// 本家の MidiSystemData
+MidiSystemData g_Midi;
+// 本家の SoundSysData.SoundMode（Sound_End / Sound_Init をまたいで残る）
+int g_MidiSoundMode = DX_MIDIMODE_MCI;
 
 int Music_Init()
 {
+	// 本家の「ＭＩＤＩ制御関数」を写している。環境ごとの処理（本家の ..._PF）は、
+	// Windows が sound_midi_win.cpp（MCI。MSGS で鳴る）と sound_midi_dm.cpp（DirectMusic）、それ以外が sound_midi_tsf.cpp（TinySoundFont）。
+	// ・同時に演奏できる MIDI は 1 つ（PlayMusicMem は、演奏中のものを止めてから始める）
+	// ・PlayMusic / CheckMusic / StopMusic / GetMusicPosition は、「既定のハンドル」（g_Midi.DefaultHandle）を使う
+	// ・PlayMusic は、MIDI として演奏できなければ、普通の音声ファイルとして再生する（本家と同じ）
     std::memset(&g_Midi, 0, sizeof(g_Midi));
     if (HandleTable_Initialize(Music_GetTable(), DX_HANDLETYPE_MUSIC, sizeof(MusicHandleData), MAX_MUSIC_NUM,
         MusicHandle_Initialize, MusicHandle_Terminate, nullptr, "Music") != 0)
@@ -182,15 +184,20 @@ int PlayMusicMem(int MusicHandle, int PlayType)
     // 環境依存処理
     if (MusicPF_Play(data, PlayType) < 0) return -1;
 
-    g_Midi.PlayFlag = TRUE;                                     // 演奏フラグを立てる
-    g_Midi.PlayHandle = MusicHandle;                            // 演奏しているハンドルの更新
-    g_Midi.LoopFlag = PlayType == DX_PLAYTYPE_LOOP;             // ループフラグをセットする
+    // 演奏フラグを立てる
+    g_Midi.PlayFlag = TRUE;
+    // 演奏しているハンドルの更新
+    g_Midi.PlayHandle = MusicHandle;
+    // ループフラグをセットする
+    g_Midi.LoopFlag = PlayType == DX_PLAYTYPE_LOOP;
 
     data = Music_Find(MusicHandle, FALSE);
     if (data != nullptr)
     {
-        data->PlayFlag = TRUE;                                  // 状態を再生中にする
-        data->PlayStartFlag = FALSE;                            // 演奏が開始されたかフラグを倒す
+        // 状態を再生中にする
+        data->PlayFlag = TRUE;
+        // 演奏が開始されたかフラグを倒す
+        data->PlayStartFlag = FALSE;
     }
 
     // 演奏終了まで待つ指定の場合はここで待つ
@@ -455,3 +462,4 @@ int SelectMidiMode(int Mode)
     // サウンドシステム初期化
     return Sound_Init();
 }
+

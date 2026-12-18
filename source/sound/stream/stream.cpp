@@ -16,49 +16,65 @@
 
 // ------------------------------------------------------------------------------------------------
 // ストリーム再生（本家の DX_SOUNDTYPE_STREAMSTYLE）
-//   「データの並び」（ファイルのパスと LoopNum）を順に読む ma_data_source を作り、ma_sound を 1 つだけ作る（同時再生数 1）。
-//   本家のリングバッファへの先読み（ProcessStreamSoundMem）は、miniaudio が引き取る。
 // ------------------------------------------------------------------------------------------------
 struct SoundStreamFile
 {
     std::string Path;
-    int LoopNum;                    // 0 は 1 回だけ、-1 は無限ループ（本家の STREAMFILEDATA::LoopNum）
+    // 0 は 1 回だけ、-1 は無限ループ（本家の STREAMFILEDATA::LoopNum）
+    int LoopNum;
     long long TotalSample;
 };
 
 struct SoundStream
 {
-    ma_data_source_base Base;       // 必ず先頭
+    // 必ず先頭
+    ma_data_source_base Base;
     int BaseInitialized;
-    std::mutex Mutex;               // 音のスレッドと、呼んだスレッドの両方から触るので守る
+    // 音のスレッドと、呼んだスレッドの両方から触るので守る
+    std::mutex Mutex;
 
     std::vector<SoundStreamFile> Files;
-    ma_uint32 Channels;             // 1 つ目のファイルのフォーマット（2 つ目以降が違えば足せない）
+    // 1 つ目のファイルのフォーマット（2 つ目以降が違えば足せない）
+    ma_uint32 Channels;
     ma_uint32 SampleRate;
-    long long TotalSample;          // 全ファイルのサンプル数の合計（本家の Stream.TotalSample）
+    // 全ファイルのサンプル数の合計（本家の Stream.TotalSample）
+    long long TotalSample;
 
-    ma_decoder Decoder;             // 今読んでいるファイル
+    // 今読んでいるファイル
+    ma_decoder Decoder;
     int DecoderOpen;
-    int DecoderFile;                // Decoder が開いているファイル番号
+    // Decoder が開いているファイル番号
+    int DecoderFile;
 
-    int FileActive;                 // 今のファイル番号（本家の FileActive）
-    int FileLoopCount;              // 今のファイルを何回読み終えたか（本家の FileLoopCount）
-    int PlayType;                   // 最後の再生の PlayType（本家の Sound->PlayType）
-    int IsNextLoopEndStop;          // 今のループの終わりで止める（本家の IsNextLoopEndStop）
-    int AllPlayFlag;                // 並びを最後まで読んだか（本家の AllPlayFlag）
-    ma_uint64 PlayedFrame;          // 再生済みサンプル数（本家の CompPlayWaveLength をサンプルで持つ。ループで数え直す）
+    // 今のファイル番号（本家の FileActive）
+    int FileActive;
+    // 今のファイルを何回読み終えたか（本家の FileLoopCount）
+    int FileLoopCount;
+    // 最後の再生の PlayType（本家の Sound->PlayType）
+    int PlayType;
+    // 今のループの終わりで止める（本家の IsNextLoopEndStop）
+    int IsNextLoopEndStop;
+    // 並びを最後まで読んだか（本家の AllPlayFlag）
+    int AllPlayFlag;
+    // 再生済みサンプル数（本家の CompPlayWaveLength をサンプルで持つ。ループで数え直す）
+    ma_uint64 PlayedFrame;
 };
 
 // 今のファイルを開く（開いているものがあれば閉じる）。成功で 0
 static int Stream_OpenDecoder(SoundStream* s, int Index)
 {
+	// 「データの並び」（ファイルのパスと LoopNum）を順に読む ma_data_source を作り、ma_sound を 1 つだけ作る（同時再生数 1）。
+	// 本家のリングバッファへの先読み（ProcessStreamSoundMem）は、miniaudio が引き取る。
     if (s->DecoderOpen != 0)
     {
         ma_decoder_uninit(&s->Decoder);
         s->DecoderOpen = 0;
         s->DecoderFile = -1;
     }
-    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);     // チャンネル数・レートは元のまま
+    // チャンネル数・レートは元のまま
+    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
+    // Ogg Vorbis
+    config.ppCustomBackendVTables = Sound_GetCustomDecodingBackends(&config.customBackendCount);
     if (ma_decoder_init_file(s->Files[(size_t)Index].Path.c_str(), &config, &s->Decoder) != MA_SUCCESS) return -1;
     s->DecoderOpen = 1;
     s->DecoderFile = Index;
@@ -72,7 +88,8 @@ static void Stream_Rewind(SoundStream* s)
     s->FileLoopCount = 0;
     s->AllPlayFlag = 0;
     s->PlayedFrame = 0;
-    s->DecoderFile = -1;            // 次に読むとき、ファイルを開き直す
+    // 次に読むとき、ファイルを開き直す
+    s->DecoderFile = -1;
 }
 
 static ma_result Stream_OnRead(ma_data_source* pDataSource, void* pFramesOut, ma_uint64 FrameCount, ma_uint64* pFramesRead)
@@ -86,7 +103,8 @@ static ma_result Stream_OnRead(ma_data_source* pDataSource, void* pFramesOut, ma
 
     while (total < FrameCount)
     {
-        if (s->FileActive >= (int)s->Files.size()) break;       // 並びの最後まで読んだ
+        // 並びの最後まで読んだ
+        if (s->FileActive >= (int)s->Files.size()) break;
 
         if (s->DecoderOpen == 0 || s->DecoderFile != s->FileActive)
         {
@@ -110,7 +128,8 @@ static ma_result Stream_OnRead(ma_data_source* pDataSource, void* pFramesOut, ma
 
         // ファイルの終わり（本家の StreamSoundNextData）
         emptyPass = (read == 0) ? emptyPass + 1 : 0;
-        if (emptyPass >= 2) break;                              // 空のファイルでループし続けないように
+        // 空のファイルでループし続けないように
+        if (emptyPass >= 2) break;
 
         s->FileLoopCount++;
         const int loopNum = s->Files[(size_t)s->FileActive].LoopNum;
@@ -130,18 +149,21 @@ static ma_result Stream_OnRead(ma_data_source* pDataSource, void* pFramesOut, ma
                 s->AllPlayFlag = 1;
                 if (s->PlayType == DX_PLAYTYPE_LOOP)
                 {
-                    s->FileActive = 0;                          // 並び全体のループ
+                    // 並び全体のループ
+                    s->FileActive = 0;
                     s->PlayedFrame = 0;
                 }
                 else
                 {
-                    break;                                      // 終わり
+                    // 終わり
+                    break;
                 }
             }
         }
         else
         {
-            ma_decoder_seek_to_pcm_frame(&s->Decoder, 0);       // 同じファイルをもう一度
+            // 同じファイルをもう一度
+            ma_decoder_seek_to_pcm_frame(&s->Decoder, 0);
         }
     }
 
@@ -204,7 +226,8 @@ static ma_data_source_vtable g_StreamVTable =
     Stream_OnGetDataFormat,
     Stream_OnGetCursor,
     Stream_OnGetLength,
-    NULL,                           // onSetLooping（ループは自分で処理する）
+    // onSetLooping（ループは自分で処理する）
+    NULL,
     0
 };
 
@@ -221,6 +244,8 @@ static int Stream_Probe(const char* Path, ma_uint32* pChannels, ma_uint32* pSamp
 {
     ma_decoder decoder;
     ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
+    // Ogg Vorbis
+    config.ppCustomBackendVTables = Sound_GetCustomDecodingBackends(&config.customBackendCount);
     if (ma_decoder_init_file(Path, &config, &decoder) != MA_SUCCESS) return -1;
     ma_decoder_get_data_format(&decoder, NULL, pChannels, pSampleRate, NULL, 0);
     *pLength = 0;
@@ -296,13 +321,13 @@ int Stream_AddFile(SoundHandleData* Data, const char* Path, int LoopNum)
 
 // ------------------------------------------------------------------------------------------------
 // ストリーム再生の関数（本家の …StreamSoundMem 系）
-//   ストリーム用ハンドルは、ma_sound を 1 つだけ持つ（Sounds[0]）。
-//   本家の先読み（ProcessStreamSoundMem）は、miniaudio が音を読むときに自動で行われるので不要。
 // ------------------------------------------------------------------------------------------------
 
 // 再生が最後まで終わっていたら、位置の情報を先頭に戻す（本家は ProcessStreamSoundMem が、終了を見つけたときに行う）
 static void Stream_RefreshEnd(SoundHandleData* Data)
 {
+	// ストリーム用ハンドルは、ma_sound を 1 つだけ持つ（Sounds[0]）。
+	// 本家の先読み（ProcessStreamSoundMem）は、miniaudio が音を読むときに自動で行われるので不要。
     SoundStream* s = Data->Stream;
     if (ma_sound_is_playing(&Data->Sounds[0])) return;
 
@@ -389,8 +414,10 @@ int PlayStreamSoundMem(int SoundHandle, int PlayType, int TopPositionFlag)
         // 頭からの再生
         if (TopPositionFlag == TRUE && (cursor != 0 || s->AllPlayFlag != 0)) rewind = true;
 
-        s->PlayType = PlayType;             // 再生タイプを保存
-        s->IsNextLoopEndStop = 0;           // ループ終了時に止めるフラグを倒す
+        // 再生タイプを保存
+        s->PlayType = PlayType;
+        // ループ終了時に止めるフラグを倒す
+        s->IsNextLoopEndStop = 0;
     }
     if (ma_sound_at_end(sound) != 0) rewind = true;
     if (rewind) ma_sound_seek_to_pcm_frame(sound, 0);
@@ -478,8 +505,10 @@ int SetStreamSoundCurrentPosition(long long Byte, int SoundHandle)
     int result = -1;
     const int blockAlign = Sound_GetBlockAlign(data);
     if (blockAlign > 0 &&
-        Byte / blockAlign <= Sound_GetTotalSample(data) &&     // 範囲外はエラー（本家は、総サンプル数と同じ位置までは許す）
-        data->Stream->Files.size() <= 1)                        // ファイルが 2 つ以上の場合は未対応（本家と同じ）
+        // 範囲外はエラー（本家は、総サンプル数と同じ位置までは許す）
+        Byte / blockAlign <= Sound_GetTotalSample(data) &&
+        // ファイルが 2 つ以上の場合は未対応（本家と同じ）
+        data->Stream->Files.size() <= 1)
     {
         if (ma_sound_seek_to_pcm_frame(&data->Sounds[0], (ma_uint64)(Byte / blockAlign)) == MA_SUCCESS) result = 0;
     }
@@ -546,3 +575,4 @@ int AddStreamSoundMemToFileWithStrLen(const char* WaveFile, size_t WaveFileLengt
     if (Sound_CopyWithStrLen(WaveFile, WaveFileLength, &name) != 0) return -1;
     return AddStreamSoundMemToFile(name.c_str(), LoopNum, SoundHandle, StreamDataType, UnionHandle);
 }
+

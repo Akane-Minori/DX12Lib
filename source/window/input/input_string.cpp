@@ -12,12 +12,16 @@
 #include <thread>
 #include <vector>
 
-#define CHARBUFFER_SIZE     (1024)          // 文字コードバッファ容量
-#define IME_ATTR_INPUT      (0)             // 文字の属性：入力中（本家 ATTR_INPUT）
+// 文字コードバッファ容量
+#define CHARBUFFER_SIZE     (1024)
+// 文字の属性：入力中（本家 ATTR_INPUT）
+#define IME_ATTR_INPUT      (0)
 
 static unsigned short g_CharBuffer[CHARBUFFER_SIZE + 1];
-static int g_StPoint = 0;                   // 次に取り出す位置
-static int g_EdPoint = 0;                   // 次に追加する位置
+// 次に取り出す位置
+static int g_StPoint = 0;
+// 次に追加する位置
+static int g_EdPoint = 0;
 
 // StockInputChar に渡された、1文字に足りないバイト
 static char g_TempStock[16];
@@ -49,7 +53,8 @@ void InputString_Reset(void)
     std::memset(g_TempGetStock, 0, sizeof(g_TempGetStock));
     g_TempGetStockNum = 0;
 
-    InputKeyInput_Reset();     // 入力ハンドルと、その設定
+    // 入力ハンドルと、その設定
+    InputKeyInput_Reset();
 }
 
 int InputString_IsFull(void)
@@ -419,4 +424,5 @@ int SetIMEInputStringWithStrLen(const char* String, size_t StringLength)
 {
     return SetIMEInputStringCommon(String, (int)StringLength);
 }
+
 

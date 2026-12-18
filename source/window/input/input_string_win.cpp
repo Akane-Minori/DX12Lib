@@ -8,8 +8,10 @@
 
 #include "input.h"
 #include "input_internal.h"
-#include "../../system/system.h"                // TRUE, FALSE
-#include "../window_internal.h"                 // Window_ClientToScreenPos
+// TRUE, FALSE
+#include "../../system/system.h"
+// Window_ClientToScreenPos
+#include "../window_internal.h"
 
 #define GLFW_EXPOSE_NATIVE_WIN32
 #define GLFW_INCLUDE_NONE
@@ -25,7 +27,8 @@
 
 #pragma comment(lib, "imm32.lib")
 
-#define CHAR_CANCEL_TIME    (40)            // 同じ文字を二重に受けないための時間（ミリ秒）
+// 同じ文字を二重に受けないための時間（ミリ秒）
+#define CHAR_CANCEL_TIME    (40)
 
 struct CtrlKeyPair { int VirtualKey; int CtrlCode; };
 static const CtrlKeyPair g_CtrlKeyTable[] =
@@ -93,14 +96,19 @@ static void OnKeyDown(WPARAM VirtualKey)
 // ------------------------------------------------------------------------------------------------
 // 日本語入力（本家 IMEProc、RefreshIMEFlag、GetIMEInputModeStr）
 // ------------------------------------------------------------------------------------------------
-#define IME_BUFFER_UNITS    (1024)      // 入力中の文字列の容量（本家 CHARBUFFER_SIZE）
+// 入力中の文字列の容量（本家 CHARBUFFER_SIZE）
+#define IME_BUFFER_UNITS    (1024)
 #define IME_CLAUSE_MAX      (1024)
 #define IME_ATTR_MAX        (1024)
 
-static int g_IMEOSSet = FALSE;              // OS に設定している IME の使用状態。本家と同じく初期化をまたぐ
-static HIMC g_IMEContext = nullptr;     // IME を無効にしたときに外した入力コンテキスト
-static int g_IMESwitch = FALSE;             // IME が ON か（IMN_SETOPENSTATUS で更新）
-static int g_IMEInputFlag = FALSE;          // 入力中か
+// OS に設定している IME の使用状態。本家と同じく初期化をまたぐ
+static int g_IMEOSSet = FALSE;
+// IME を無効にしたときに外した入力コンテキスト
+static HIMC g_IMEContext = nullptr;
+// IME が ON か（IMN_SETOPENSTATUS で更新）
+static int g_IMESwitch = FALSE;
+// 入力中か
+static int g_IMEInputFlag = FALSE;
 static unsigned short g_IMEString[IME_BUFFER_UNITS + 1];
 static int g_IMEInputPoint = 0;
 static int g_IMEClauseData[IME_CLAUSE_MAX];
@@ -236,7 +244,8 @@ int Input_IME_GetModeStr(unsigned short* Buffer)
     {
         SelectStr = g_ModeZenkakuEisu;
     }
-    else if ((InputState & IME_CMODE_ALPHANUMERIC) == IME_CMODE_ALPHANUMERIC)     // 本家のまま。IME_CMODE_ALPHANUMERIC は 0 なので、常にここへ来る
+    // 本家のまま。IME_CMODE_ALPHANUMERIC は 0 なので、常にここへ来る
+    else if ((InputState & IME_CMODE_ALPHANUMERIC) == IME_CMODE_ALPHANUMERIC)
     {
         SelectStr = g_ModeHankakuEisu;
     }
@@ -470,8 +479,10 @@ void Input_DetachCharReceiver(void)
 
     SetWindowLongPtrW(g_ReceiverWindow, GWLP_WNDPROC, (LONG_PTR)g_PrevWindowProc);
     g_ReceiverWindow = nullptr;
-    g_IMEContext = nullptr;      // ウィンドウと一緒に無効になる
+    // ウィンドウと一緒に無効になる
+    g_IMEContext = nullptr;
     g_PrevWindowProc = nullptr;
 }
+
 
 

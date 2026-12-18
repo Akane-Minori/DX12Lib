@@ -1,5 +1,6 @@
-﻿#include <algorithm>
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string>
 #include "image.h"
 #include "image_internal.h"
@@ -31,40 +32,49 @@ static void PushImageInstance(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HAN
 		pBlend = GraphicImage_Find(blendSetting.Handle);
 		if (pBlend != nullptr && !pBlend->Texture) pBlend = nullptr;
 	}
-	if (pBlend != nullptr) GraphicImage_TransitionScreenToShaderResource(blendSetting.Handle); // MakeScreen の画面なら、画像として読める状態にする
+	// MakeScreen の画面なら、画像として読める状態にする
+	if (pBlend != nullptr) GraphicImage_TransitionScreenToShaderResource(blendSetting.Handle);
 	ID3D12Resource* blendTexture = pBlend != nullptr ? pBlend->Texture.Get() : nullptr;
 
 	// 実際に使うブレンド( 本家の描画準備と同じ。NOBLEND は、αがある画像か、ワイプのブレンド画像があるときだけ ALPHA にする )
 	const bool srcHasAlpha = transFlag || (pBlend != nullptr && blendSetting.Type == DX_BLENDGRAPHTYPE_WIPE);
 	const int blend = DrawSetting_GetRenderBlend(srcHasAlpha);
-	const int alphaTest = DrawSetting_GetAlphaTestKey();
+	// アルファテスト + 画像の RGB を無視するか
+	const int alphaTest = DrawSetting_GetTextureKey();
+	// 軽いシェーダーを使える描画か( 描画モードの値は 0 が最近点 )
+	const bool simple = pBlend == nullptr && DrawSetting_GetImageColor()[3] == 0.0f;
 
 	bool sameTexture = (g_BatchKind == BatchKind::Image) && (g_BatchImageTexture == pTexture) && (g_BatchBlendTexture == blendTexture);
 	bool needFlush = !sameTexture || (g_BatchBlend != blend) || (g_BatchAlphaTest != alphaTest)
-		|| (!g_ImageInstances.empty() && g_BatchImageVertexCount != vertexCount)
-		|| (g_ImageInstances.size() + 1 > MaxImageInstanceCount);
+		|| (g_BatchImageSimple != simple)
+		|| (g_ImageInstanceCount != 0 && g_BatchImageVertexCount != vertexCount)
+		|| (g_ImageInstanceCount + 1 > MaxImageInstanceCount);
 	if (needFlush) FlushCurrentBatch();
 
 	g_BatchKind = BatchKind::Image;
 	g_BatchBlend = blend;
 	g_BatchAlphaTest = alphaTest;
 	// バッチの先頭で使った SRV を、まとめて描くときにバインドする( 同じテクスチャなら、どの SRV でも同じ結果になる )
-	if (needFlush || g_ImageInstances.empty())
+	if (needFlush || g_ImageInstanceCount == 0)
 	{
 		g_BatchImageSrv = srvHandle;
 		g_BatchImageTexture = pTexture;
 		g_BatchImageVertexCount = vertexCount;
+		g_BatchImageSimple = simple;
 		g_BatchBlendTexture = blendTexture;
-		g_BatchBlendSrv = pBlend != nullptr ? pBlend->SrvGpuHandle : srvHandle; // 使わないときも、何か入れておく必要がある
+		// 使わないときも、何か入れておく必要がある
+		g_BatchBlendSrv = pBlend != nullptr ? pBlend->SrvGpuHandle : srvHandle;
 	}
 
 	// ブレンド画像の情報をインスタンスに入れる
-	inst.BlendType = 0.0f; inst.BlendParam0 = 0.0f; inst.BlendParam1 = 0.0f; inst.IgnoreTexAlpha = transFlag ? 0.0f : 1.0f; // 本家と同じ：αのない描画( TransFlag 偽 )は、テクスチャのαを無視する
+	// 本家と同じ：αのない描画( TransFlag 偽 )は、テクスチャのαを無視する
+	inst.BlendType = 0.0f; inst.BlendParam0 = 0.0f; inst.BlendParam1 = 0.0f; inst.IgnoreTexAlpha = transFlag ? 0.0f : 1.0f;
 	inst.BlendOriginX = 0.0f; inst.BlendOriginY = 0.0f; inst.BlendWidth = 1.0f; inst.BlendHeight = 1.0f;
 	inst.BlendUvLeft = 0.0f; inst.BlendUvTop = 0.0f; inst.BlendUvWidth = 1.0f; inst.BlendUvHeight = 1.0f;
 	if (pBlend != nullptr)
 	{
-		inst.BlendType = (float)(blendSetting.Type + 1); // 1：通常、2：ワイプ、3：α
+		// 1：通常、2：ワイプ、3：α
+		inst.BlendType = (float)(blendSetting.Type + 1);
 		inst.BlendParam0 = (float)blendSetting.Param0;
 		inst.BlendParam1 = (float)blendSetting.Param1;
 
@@ -87,11 +97,12 @@ static void PushImageInstance(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HAN
 	}
 
 	// 明るさ( SetDrawBright )と描画モード( SetDrawMode )
-	int brightRed = 255, brightGreen = 255, brightBlue = 255;
-	DrawSetting_GetBright(&brightRed, &brightGreen, &brightBlue);
-	inst.BrightRed = brightRed / 255.0f; inst.BrightGreen = brightGreen / 255.0f; inst.BrightBlue = brightBlue / 255.0f;
-	inst.DrawMode = (float)DrawSetting_GetDrawMode();
-	g_ImageInstances.push_back(inst);
+	// ( Set 側で作り置きした 4 つの値( 明るさ RGB、描画モード )を、そのまま写す )
+	std::memcpy(&inst.BrightRed, DrawSetting_GetImageColor(), sizeof(float) * 4);
+	// このフレームの領域を超える分は、書かない( 個数だけ数えて、発行のときに、バッチごと捨てる )
+	const UINT writeIndex = g_ImageInstanceVBUsed + g_ImageInstanceCount;
+	if (writeIndex < (g_FrameSlot + 1) * MaxFrameImageInstanceCount) g_pImageInstanceMapped[writeIndex] = inst;
+	g_ImageInstanceCount++;
 }
 
 void Graphic_PushImageQuad(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool transFlag, float globalAlpha,
@@ -134,18 +145,17 @@ struct SrcRectF
 
 // ------------------------------------------------------------------------------------------------
 // 画像描画(内部共通処理): バッチに積むだけで、GPUへの発行はgraphic.cppがまとめて行う
-// pSrc が nullptr なら、画像全体を描く
 // ------------------------------------------------------------------------------------------------
-static int DrawGraphInternalF(float x, float y, float width, float height, int GrHandle, int TransFlag,
+// 検索済みのハンドルデータ( pHandle )を受け取る版。ハンドルの検索は、ロックを取るので、1回の描画につき1回だけにする
+static int DrawGraphInternalFH(GraphicHandleData* pHandle, float x, float y, float width, float height, int GrHandle, int TransFlag,
 	bool flipX = false, bool flipY = false,
 	float centerX = 0.0f, float centerY = 0.0f, float exRateX = 1.0f, float exRateY = 1.0f, float angle = 0.0f,
 	const SrcRect* pSrc = nullptr, const SrcRectF* pSrcF = nullptr)
 {
-	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
-	if (pHandle == nullptr) return -1;
+	// pSrc が nullptr なら、画像全体を描く
 
 	// MakeScreenの画面をここで使う場合、まだ描画対象状態のままなら画像として読める状態に戻す
-	GraphicImage_TransitionScreenToShaderResource(GrHandle);
+	GraphicImage_TransitionScreenToShaderResourceP(GrHandle, pHandle);
 
 	const GraphicHandleData& handle = *pHandle;
 
@@ -178,6 +188,18 @@ static int DrawGraphInternalF(float x, float y, float width, float height, int G
 	return 0;
 }
 
+// ハンドルを検索してから描く版
+static int DrawGraphInternalF(float x, float y, float width, float height, int GrHandle, int TransFlag,
+	bool flipX = false, bool flipY = false,
+	float centerX = 0.0f, float centerY = 0.0f, float exRateX = 1.0f, float exRateY = 1.0f, float angle = 0.0f,
+	const SrcRect* pSrc = nullptr, const SrcRectF* pSrcF = nullptr)
+{
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
+	return DrawGraphInternalFH(pHandle, x, y, width, height, GrHandle, TransFlag,
+		flipX, flipY, centerX, centerY, exRateX, exRateY, angle, pSrc, pSrcF);
+}
+
 // 整数座標版( 中身は float 版 )
 static int DrawGraphInternal(int x, int y, int width, int height, int GrHandle, int TransFlag,
 	bool flipX = false, bool flipY = false,
@@ -190,16 +212,18 @@ static int DrawGraphInternal(int x, int y, int width, int height, int GrHandle, 
 
 // ================================================================================================
 // 拡大・回転描画の共通処理( 本家の DrawRotaGraph3F_Base などに当たる )
-//   pSrc がある( Rect 系 )ときは、本家が作る「切り取った画像」に当たり、その大きさと中心で描く
 // ================================================================================================
 
 // 拡大描画( 左上 (x1f,y1f)、右下 (x2f,y2f)。大小が逆なら反転 )
 //   本家：座標を整数にして( 0 へ切り捨て )、横か縦が同じなら、描かずに -1
 static int DrawExtendRegionF(float x1f, float y1f, float x2f, float y2f, int GrHandle, int TransFlag, const SrcRect* pSrc)
 {
-	if (GraphicImage_Find(GrHandle) == nullptr) return -1;
+	// pSrc がある( Rect 系 )ときは、本家が作る「切り取った画像」に当たり、その大きさと中心で描く
+	// ハンドルの検索は、1回だけにする
+	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle == nullptr) return -1;
 	if ((int)x1f == (int)x2f || (int)y1f == (int)y2f) return -1;
-	return DrawGraphInternalF(x1f, y1f, x2f - x1f, y2f - y1f, GrHandle, TransFlag,
+	return DrawGraphInternalFH(pHandle, x1f, y1f, x2f - x1f, y2f - y1f, GrHandle, TransFlag,
 		false, false, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, pSrc);
 }
 
@@ -213,7 +237,7 @@ static int DrawRotaPlainF(float xf, float yf, double ExRate, double Angle, int G
 	if (ExRate == 0.0) return -1;
 	const int w = pSrc ? pSrc->Width : pHandle->Width;
 	const int h = pSrc ? pSrc->Height : pHandle->Height;
-	return DrawGraphInternalF(xf, yf, (float)w, (float)h, GrHandle, TransFlag,
+	return DrawGraphInternalFH(pHandle, xf, yf, (float)w, (float)h, GrHandle, TransFlag,
 		ReverseXFlag != 0, ReverseYFlag != 0, w * 0.5f, h * 0.5f, (float)ExRate, (float)ExRate, (float)Angle, pSrc);
 }
 
@@ -233,7 +257,7 @@ static int DrawRotaBaseF(float xf, float yf, float cxf, float cyf, double exX, d
 	{
 		if (exX == 1.0 && exY == 1.0)
 		{
-			return DrawGraphInternalF(xf - cxf, yf - cyf, (float)w, (float)h, GrHandle, TransFlag,
+			return DrawGraphInternalFH(pHandle, xf - cxf, yf - cyf, (float)w, (float)h, GrHandle, TransFlag,
 				flipX, flipY, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, pSrc);
 		}
 		float x1 = xf - cxf * (float)exX;
@@ -244,7 +268,7 @@ static int DrawRotaBaseF(float xf, float yf, float cxf, float cyf, double exX, d
 		if (flipY) std::swap(y1, y2);
 		return DrawExtendRegionF(x1, y1, x2, y2, GrHandle, TransFlag, pSrc);
 	}
-	return DrawGraphInternalF(xf, yf, (float)w, (float)h, GrHandle, TransFlag,
+	return DrawGraphInternalFH(pHandle, xf, yf, (float)w, (float)h, GrHandle, TransFlag,
 		flipX, flipY, cxf, cyf, (float)exX, (float)exY, (float)angle, pSrc);
 }
 
@@ -291,7 +315,7 @@ int DrawGraph(int x, int y, int GrHandle, int TransFlag)
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
 	const GraphicHandleData& handle = *pHandle;
-	return DrawGraphInternal(x, y, handle.Width, handle.Height, GrHandle, TransFlag);
+	return DrawGraphInternalFH(pHandle, (float)x, (float)y, (float)handle.Width, (float)handle.Height, GrHandle, TransFlag);
 }
 
 // 画像の等倍描画( 座標指定が float 版 )
@@ -300,7 +324,7 @@ int DrawGraphF(float xf, float yf, int GrHandle, int TransFlag)
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
 	const GraphicHandleData& handle = *pHandle;
-	return DrawGraphInternalF(xf, yf, (float)handle.Width, (float)handle.Height, GrHandle, TransFlag);
+	return DrawGraphInternalFH(pHandle, xf, yf, (float)handle.Width, (float)handle.Height, GrHandle, TransFlag);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -379,7 +403,8 @@ static int DrawRectGraphInternalF(float DestX, float DestY, int SrcX, int SrcY, 
 
 	const int drawWidth = Width - clipLeft - clipRight;
 	const int drawHeight = Height - clipTop - clipBottom;
-	if (drawWidth <= 0 || drawHeight <= 0) return 0; // 画像と重ならないので、何も描かない
+	// 画像と重ならないので、何も描かない
+	if (drawWidth <= 0 || drawHeight <= 0) return 0;
 
 	const bool flipX = ReverseXFlag != 0;
 	const bool flipY = ReverseYFlag != 0;
@@ -455,14 +480,14 @@ int DrawBlendGraphPos(int x, int y, int GrHandle, int TransFlag, int bx, int by,
 
 // ------------------------------------------------------------------------------------------------
 // 画像の自由変形描画の本体( 頂点は、左上、右上、右下、左下の順 )
-//   向かい合う辺が、どちらも 1px 未満の差で平行( 平行四辺形 )なら、三角形2枚で描く。
-//   それ以外は、7x7 マスの格子に分けて描く( 本家の 8x8 頂点の格子と同じ )。
-//   SrcRect が NULL なら画像全体。あれば { SrcX, SrcY, Width, Height }( 画像の中の矩形 )だけを、4 つの頂点へ貼る。
-//   矩形が画像からはみ出すときは、はみ出す分を切り、頂点も、切った分に合わせて( 四角形の中で比例して )寄せる。
-//   矩形の幅か高さが 0 以下、画像と重ならない：-1
 // ------------------------------------------------------------------------------------------------
 int GraphicImage_DrawModi(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int GrHandle, int TransFlag, const int* SrcRect)
 {
+	// 向かい合う辺が、どちらも 1px 未満の差で平行( 平行四辺形 )なら、三角形2枚で描く。
+	// それ以外は、7x7 マスの格子に分けて描く( 本家の 8x8 頂点の格子と同じ )。
+	// SrcRect が NULL なら画像全体。あれば { SrcX, SrcY, Width, Height }( 画像の中の矩形 )だけを、4 つの頂点へ貼る。
+	// 矩形が画像からはみ出すときは、はみ出す分を切り、頂点も、切った分に合わせて( 四角形の中で比例して )寄せる。
+	// 矩形の幅か高さが 0 以下、画像と重ならない：-1
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
 
@@ -543,11 +568,11 @@ int DrawRectModiGraph(int x1, int y1, int x2, int y2, int x3, int y3, int x4, in
 
 // ------------------------------------------------------------------------------------------------
 // チップを並べたマップの描画
-//   チップの大きさは、ChipGrHandle[ 0 ] の画像の大きさ。MapData が -1 のマスは描かない。ChipTypeNum は使わない( 本家と同じ )
-//   途中のチップの画像が無効なら、そこで -1 を返す( それまでに描いた分は残る )
 // ------------------------------------------------------------------------------------------------
 int DrawChipMap(int Sx, int Sy, int XNum, int YNum, const int* MapData, int ChipTypeNum, int MapDataPitch, const int* ChipGrHandle, int TransFlag)
 {
+	// チップの大きさは、ChipGrHandle[ 0 ] の画像の大きさ。MapData が -1 のマスは描かない。ChipTypeNum は使わない( 本家と同じ )
+	// 途中のチップの画像が無効なら、そこで -1 を返す( それまでに描いた分は残る )
 	(void)ChipTypeNum;
 	if (ChipGrHandle == nullptr || MapData == nullptr) return -1;
 	const GraphicHandleData* pFirst = GraphicImage_Find(ChipGrHandle[0]);
@@ -623,12 +648,12 @@ static void ImageRestoreDrawArea(bool full, const RECT& backup)
 
 // ------------------------------------------------------------------------------------------------
 // 画像をタイル状に描画
-//   描画範囲を (x1,y1)-(x2,y2) に絞って( 元の描画範囲とは重ねない。本家と同じ )、
-//   範囲の中心を軸に回した格子( Num x Num 枚 )を、DrawModiGraphF で並べる。本家の計算をそのまま使う
-//   ( 横に進む量の縦成分に、画像の高さを使うのも、ExtRate が 0 以下のとき、進む量には補正前の値を使うのも、本家のまま )
 // ------------------------------------------------------------------------------------------------
 int DrawTile(int x1, int y1, int x2, int y2, int Tx, int Ty, double ExtRate, double Angle, int GrHandle, int TransFlag)
 {
+	// 描画範囲を (x1,y1)-(x2,y2) に絞って( 元の描画範囲とは重ねない。本家と同じ )、
+	// 範囲の中心を軸に回した格子( Num x Num 枚 )を、DrawModiGraphF で並べる。本家の計算をそのまま使う
+	// ( 横に進む量の縦成分に、画像の高さを使うのも、ExtRate が 0 以下のとき、進む量には補正前の値を使うのも、本家のまま )
 	const GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
 	if (x1 == x2 || y1 == y2) return 0;
@@ -704,13 +729,13 @@ int DrawTile(int x1, int y1, int x2, int y2, int Tx, int Ty, double ExtRate, dou
 
 // ================================================================================================
 // 画像描画の続き：float 版、高速版( Fast )、矩形指定版( Rect )
-//   Fast 系：本家は、座標計算を簡略にした版。こちらは、描き方が同じなので、通常版と同じ処理を使う
-//   Rect 系：本家は、切り取った画像を作って描く。切り取れない( 範囲が画像の外、画像なし )ときも、戻り値は 0
 // ================================================================================================
 
 // ---- 拡大・反転 ----
 int DrawExtendGraphF(float x1f, float y1f, float x2f, float y2f, int GrHandle, int TransFlag)
 {
+	// Fast 系：本家は、座標計算を簡略にした版。こちらは、描き方が同じなので、通常版と同じ処理を使う
+	// Rect 系：本家は、切り取った画像を作って描く。切り取れない( 範囲が画像の外、画像なし )ときも、戻り値は 0
 	return DrawExtendRegionF(x1f, y1f, x2f, y2f, GrHandle, TransFlag, nullptr);
 }
 
@@ -826,7 +851,8 @@ int DrawRectExtendGraph(int DestX1, int DestY1, int DestX2, int DestY2, int SrcX
 		right = (std::min)(right, (int)backup.right);
 		bottom = (std::min)(bottom, (int)backup.bottom);
 	}
-	if (left >= right || top >= bottom) return 0; // 描ける範囲が無い
+	// 描ける範囲が無い
+	if (left >= right || top >= bottom) return 0;
 
 	SetDrawArea(left, top, right, bottom);
 	const int result = DrawExtendGraph(x1, y1, x2, y2, GraphHandle, TransFlag);
@@ -926,3 +952,7 @@ int DrawRectRotaGraphFast3F(float x, float y, int SrcX, int SrcY, int Width, int
 {
 	return RectRotaBaseF(x, y, SrcX, SrcY, Width, Height, cxf, cyf, ExtRateX, ExtRateY, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
 }
+
+
+
+

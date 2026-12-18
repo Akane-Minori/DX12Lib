@@ -1,4 +1,4 @@
-﻿#include "graphic_internal.h"
+#include "graphic_internal.h"
 #include "primitive/primitive_internal.h"
 #include "image/image_internal.h"
 #include "filter/filter_internal.h"
@@ -20,12 +20,14 @@
 Microsoft::WRL::ComPtr<ID3D12Device> g_pDevice;
 Microsoft::WRL::ComPtr<ID3D12CommandQueue> g_pQueue;
 Microsoft::WRL::ComPtr<IDXGISwapChain3> g_pSwapChain;
+UINT g_SwapChainFlags = 0;
 Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> g_pHeapRTV;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pColorBuffer[FrameCount];
 Microsoft::WRL::ComPtr<ID3D12CommandAllocator> g_pCmdAllocator[FrameCount];
 Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> g_pCmdList;
 Microsoft::WRL::ComPtr<ID3D12Fence> g_pFence;
-UINT64 g_FenceValue = 0;    // 最後に Signal したフェンスの値(1つのフェンスに対して、単調に増やす)
+// 最後に Signal したフェンスの値(1つのフェンスに対して、単調に増やす)
+UINT64 g_FenceValue = 0;
 HANDLE g_FenceEvent = nullptr;
 UINT g_FrameIndex = 0;
 int g_CurrentTargetWidth = DEFAULT_SCREEN_SIZE_X;
@@ -166,13 +168,15 @@ D3D12_RENDER_TARGET_BLEND_DESC Graphic_MakeBlendDesc(int Blend)
 		d.SrcBlendAlpha = D3D12_BLEND_ZERO;      d.DestBlendAlpha = D3D12_BLEND_ONE;
 		break;
 	default:
-		break;  // RenderBlend_None：ブレンドしない
+		// RenderBlend_None：ブレンドしない
+		break;
 	}
 	return d;
 }
 D3D12_GPU_DESCRIPTOR_HANDLE g_BatchImageSrv = {};
 D3D12_GPU_DESCRIPTOR_HANDLE g_BatchBlendSrv = {};
 UINT g_BatchImageVertexCount = 6;
+bool g_BatchImageSimple = false;
 
 
 
@@ -180,21 +184,36 @@ UINT g_BatchImageVertexCount = 6;
 // ------------------------------------------------------------------------------------------------
 // Direct3D12の初期化
 // ------------------------------------------------------------------------------------------------
+// 裏画面( ゲーム画面の大きさ )を作って、RTV に登録する。状態 PRESENT は COMMON と同じ値
+bool Graphic_CreateColorBuffers()
+{
+	UINT incrementSize = g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+	D3D12_CPU_DESCRIPTOR_HANDLE handle = g_pHeapRTV->GetCPUDescriptorHandleForHeapStart();
+
+	for (UINT i = 0; i < FrameCount; ++i) {
+		D3D12_HEAP_PROPERTIES heapProps = {};
+		heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
+		D3D12_RESOURCE_DESC resDesc = {};
+		resDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+		resDesc.Width = (UINT64)g_WindowWidth;
+		resDesc.Height = (UINT)g_WindowHeight;
+		resDesc.DepthOrArraySize = 1;
+		resDesc.MipLevels = 1;
+		resDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+		resDesc.SampleDesc.Count = 1;
+		resDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+		const HRESULT hr = g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &resDesc,
+			D3D12_RESOURCE_STATE_PRESENT, nullptr, IID_PPV_ARGS(&g_pColorBuffer[i]));
+		if (FAILED(hr)) return false;
+
+		g_pDevice->CreateRenderTargetView(g_pColorBuffer[i].Get(), nullptr, handle);
+		handle.ptr += incrementSize;
+	}
+	return true;
+}
+
 int DirectX_Init()
 {
-
-#ifdef _DEBUG
-	// デバッグレイヤーを有効にする( 描画の間違いが、出力タブに D3D12 ERROR として出る )
-	// 入っていない PC では失敗するが、そのまま続ける。デバイス作成より前に呼ぶ必要がある
-	{
-		Microsoft::WRL::ComPtr<ID3D12Debug> pDebug;
-		if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&pDebug))))
-		{
-			pDebug->EnableDebugLayer();
-		}
-	}
-#endif
-
 	// デバイス作成
 	HRESULT hr = D3D12CreateDevice(
 		nullptr,
@@ -238,9 +257,20 @@ int DirectX_Init()
 		desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 		desc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
 
+		// 垂直同期を待たない設定( SetWaitVSyncFlag( FALSE ) )のために、ティアリングを許可する( 使えない環境では付けない )
+		{
+			Microsoft::WRL::ComPtr<IDXGIFactory5> pFactory5;
+			BOOL allowTearing = FALSE;
+			if (SUCCEEDED(pFactory.As(&pFactory5)) &&
+				SUCCEEDED(pFactory5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allowTearing, sizeof(allowTearing))) && allowTearing)
+				g_SwapChainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+		}
+		desc.Flags = g_SwapChainFlags;
+
 		Microsoft::WRL::ComPtr<IDXGISwapChain1> pSwapChain1;
 		hr = pFactory->CreateSwapChainForHwnd(
-			g_pQueue.Get(),   // スワップチェーンはコマンドキューに紐付ける
+			// スワップチェーンはコマンドキューに紐付ける
+			g_pQueue.Get(),
 			g_MainWindowHandle,
 			&desc,
 			nullptr,
@@ -269,31 +299,7 @@ int DirectX_Init()
 	}
 
 	// 各バッファをRTVとして登録
-	{
-		UINT incrementSize = g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-		D3D12_CPU_DESCRIPTOR_HANDLE handle = g_pHeapRTV->GetCPUDescriptorHandleForHeapStart();
-
-		for (UINT i = 0; i < FrameCount; ++i) {
-			// 裏画面( ゲーム画面の大きさ )。状態 PRESENT は COMMON と同じ値
-			D3D12_HEAP_PROPERTIES heapProps = {};
-			heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
-			D3D12_RESOURCE_DESC resDesc = {};
-			resDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-			resDesc.Width = (UINT64)g_WindowWidth;
-			resDesc.Height = (UINT)g_WindowHeight;
-			resDesc.DepthOrArraySize = 1;
-			resDesc.MipLevels = 1;
-			resDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-			resDesc.SampleDesc.Count = 1;
-			resDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-			hr = g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &resDesc,
-				D3D12_RESOURCE_STATE_PRESENT, nullptr, IID_PPV_ARGS(&g_pColorBuffer[i]));
-			if (FAILED(hr)) return -1;
-
-			g_pDevice->CreateRenderTargetView(g_pColorBuffer[i].Get(), nullptr, handle);
-			handle.ptr += incrementSize;
-		}
-	}
+	if (!Graphic_CreateColorBuffers()) return -1;
 
 	SYSTEM_INFO sysInfo;
 	GetSystemInfo(&sysInfo);
@@ -318,7 +324,8 @@ int DirectX_Init()
 			0,
 			D3D12_COMMAND_LIST_TYPE_DIRECT,
 			g_pCmdAllocator[0].Get(),
-			nullptr,                  // 初期PSO(まだ無いのでnullptr)
+			// 初期PSO(まだ無いのでnullptr)
+			nullptr,
 			IID_PPV_ARGS(&g_pCmdList)
 		);
 		if (FAILED(hr)) return -1;
@@ -353,6 +360,8 @@ int DirectX_Init()
 
 void DirectX_End()
 {
+	// GPU が実行中のフレームがあれば、終わるのを待ってから、リソースを解放する
+	Screen_WaitPendingFrame();
 	GraphicMask_End();
 	GraphicText_End();
 	GraphicFilter_End();
@@ -390,24 +399,42 @@ static void LogFrameBufferOverflow(const char* Message)
 // ------------------------------------------------------------------------------------------------
 unsigned int g_GraphicFrameSerial = 1;
 
+// 今のフレームが使う頂点バッファの番号。バッファは FrameSlotCount 個ぶんの大きさで作ってあり、番号ごとに別の領域を使う
+UINT g_FrameSlot = 0;
+
+// 今の番号の領域の先頭に、書き込み位置を戻す
+static void ResetFrameBufferPositions()
+{
+	g_TriangleVBUsed = g_FrameSlot * MaxFrameTriangleVertexCount;
+	g_LineVBUsed = g_FrameSlot * MaxFrameLineVertexCount;
+	g_ImageInstanceVBUsed = g_FrameSlot * MaxFrameImageInstanceCount;
+	g_PolyVBUsed = g_FrameSlot * MaxFramePolyVertexCount;
+	g_FrameBufferOverflowLogged = false;
+}
+
+// GPU がすべて完了しているときに呼ぶ( 今の番号の領域を、先頭から使い直す )
 void Graphic_ResetFrameBuffers()
 {
 	g_GraphicFrameSerial++;
-	g_TriangleVBUsed = 0;
-	g_LineVBUsed = 0;
-	g_ImageInstanceVBUsed = 0;
-	g_PolyVBUsed = 0;
-	g_FrameBufferOverflowLogged = false;
+	ResetFrameBufferPositions();
 	GraphicMaskDraw_ResetFrame();
+}
+
+// GPU が前のフレームを実行している間に、次のフレームへ進む( 前のフレームの領域は、まだ GPU が読んでいるので、別の番号の領域を使う )
+void Graphic_AdvanceFrame()
+{
+	g_GraphicFrameSerial++;
+	g_FrameSlot = (g_FrameSlot + 1) % FrameSlotCount;
+	ResetFrameBufferPositions();
 }
 
 // ------------------------------------------------------------------------------------------------
 // 今溜めているバッチを実際に発行する
-// ( 書き込み位置は、1フレームの間だけずらしていく。同じバッファの先頭に書き直すと、
-//   まだ実行されていない前のバッチの頂点まで書き換わってしまう )
 // ------------------------------------------------------------------------------------------------
 void FlushCurrentBatch()
 {
+	// ( 書き込み位置は、1フレームの間だけずらしていく。同じバッファの先頭に書き直すと、
+	//   まだ実行されていない前のバッチの頂点まで書き換わってしまう )
 	// マスクが有効なら、マスクを使って出す( 前処理、描画、後処理は、mask_draw.cpp。描画の本体は、下の Graphic_FlushBatchNoMask )
 	if (g_BatchKind != BatchKind::None && GraphicMask_IsValid()) GraphicMaskDraw_FlushBatch();
 	else Graphic_FlushBatchNoMask();
@@ -422,7 +449,7 @@ void Graphic_FlushBatchNoMask()
 		if (!g_TriangleVertices.empty())
 		{
 			const UINT count = (UINT)g_TriangleVertices.size();
-			if (g_TriangleVBUsed + count > MaxFrameTriangleVertexCount)
+			if (g_TriangleVBUsed + count > (g_FrameSlot + 1) * MaxFrameTriangleVertexCount)
 			{
 				LogFrameBufferOverflow("Draw batch dropped: per-frame triangle buffer is full\n");
 				g_TriangleVertices.clear();
@@ -463,7 +490,7 @@ void Graphic_FlushBatchNoMask()
 		if (!g_LineVertices.empty())
 		{
 			const UINT count = (UINT)g_LineVertices.size();
-			if (g_LineVBUsed + count > MaxFrameLineVertexCount)
+			if (g_LineVBUsed + count > (g_FrameSlot + 1) * MaxFrameLineVertexCount)
 			{
 				LogFrameBufferOverflow("Draw batch dropped: per-frame line buffer is full\n");
 				g_LineVertices.clear();
@@ -501,22 +528,17 @@ void Graphic_FlushBatchNoMask()
 		break;
 
 	case BatchKind::Image:
-		if (!g_ImageInstances.empty())
+		if (g_ImageInstanceCount != 0)
 		{
-			const UINT count = (UINT)g_ImageInstances.size();
-			if (g_ImageInstanceVBUsed + count > MaxFrameImageInstanceCount)
+			const UINT count = g_ImageInstanceCount;
+			if (g_ImageInstanceVBUsed + count > (g_FrameSlot + 1) * MaxFrameImageInstanceCount)
 			{
 				LogFrameBufferOverflow("Draw batch dropped: per-frame image buffer is full\n");
-				g_ImageInstances.clear();
+				g_ImageInstanceCount = 0;
 				break;
 			}
 			const UINT64 offsetBytes = sizeof(ImageInstanceData) * (UINT64)g_ImageInstanceVBUsed;
 			const UINT sizeBytes = (UINT)(sizeof(ImageInstanceData) * count);
-
-			void* mapped = nullptr;
-			g_pImageInstanceVB->Map(0, nullptr, &mapped);
-			memcpy((char*)mapped + offsetBytes, g_ImageInstances.data(), sizeBytes);
-			g_pImageInstanceVB->Unmap(0, nullptr);
 
 			D3D12_VERTEX_BUFFER_VIEW vbv = {};
 			vbv.BufferLocation = g_pImageInstanceVB->GetGPUVirtualAddress() + offsetBytes;
@@ -529,7 +551,8 @@ void Graphic_FlushBatchNoMask()
 			DrawSetting_GetZBuffer(&zSetting);
 			const unsigned long long zKey = DrawSetting_GetZKey2D();
 			const bool useDepth = zKey != 0 && Screen_BindTargetWithDepth();
-			g_pCmdList->SetPipelineState(GraphicImage_GetPSO(g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat()));
+			g_pCmdList->SetPipelineState(GraphicImage_GetPSO(g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat(),
+				g_BatchImageSimple && g_BatchAlphaTest == 0));
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
 
@@ -546,7 +569,7 @@ void Graphic_FlushBatchNoMask()
 			g_pCmdList->DrawInstanced(g_BatchImageVertexCount, count, 0, 0);
 			if (useDepth) Screen_RestoreBoundTarget();
 			g_ImageInstanceVBUsed += count;
-			g_ImageInstances.clear();
+			g_ImageInstanceCount = 0;
 		}
 		break;
 
@@ -554,7 +577,7 @@ void Graphic_FlushBatchNoMask()
 		if (!g_PolyVertices.empty())
 		{
 			const UINT count = (UINT)g_PolyVertices.size();
-			if (g_PolyVBUsed + count > MaxFramePolyVertexCount)
+			if (g_PolyVBUsed + count > (g_FrameSlot + 1) * MaxFramePolyVertexCount)
 			{
 				LogFrameBufferOverflow("Draw batch dropped: per-frame polygon buffer is full\n");
 				g_PolyVertices.clear();
@@ -591,7 +614,8 @@ void Graphic_FlushBatchNoMask()
 			ID3D12DescriptorHeap* heaps[] = { GraphicImage_GetSrvHeap() };
 			g_pCmdList->SetDescriptorHeaps(1, heaps);
 			g_pCmdList->SetGraphicsRootDescriptorTable(1, g_BatchPolySrv);
-			g_pCmdList->SetGraphicsRootDescriptorTable(2, g_BatchPolySrv); // ブレンド画像は使わない( 何か入れておく必要がある )
+			// ブレンド画像は使わない( 何か入れておく必要がある )
+			g_pCmdList->SetGraphicsRootDescriptorTable(2, g_BatchPolySrv);
 
 			g_pCmdList->DrawInstanced(count, 1, 0, 0);
 			if (useDepth) Screen_RestoreBoundTarget();
@@ -606,5 +630,9 @@ void Graphic_FlushBatchNoMask()
 
 	g_BatchKind = BatchKind::None;
 }
+
+
+
+
 
 

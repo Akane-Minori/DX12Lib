@@ -2,9 +2,12 @@
 #include <windows.h>
 
 // 描画先画面指定用定義
-#define DX_SCREEN_FRONT 0xfffffffc // フロントバッファ(未対応、指定するとエラーになります)
-#define DX_SCREEN_BACK 0xfffffffe // バックバッファ(通常はこれを指定します)
-#define DX_SCREEN_WORK 0xfffffffd // ワークバッファ(未対応、指定するとエラーになります)
+// フロントバッファ(未対応、指定するとエラーになります)
+#define DX_SCREEN_FRONT 0xfffffffc
+// バックバッファ(通常はこれを指定します)
+#define DX_SCREEN_BACK 0xfffffffe
+// ワークバッファ(未対応、指定するとエラーになります)
+#define DX_SCREEN_WORK 0xfffffffd
 #define DX_SCREEN_TEMPFRONT 0xfffffff0
 #define DX_SCREEN_OTHER 0xfffffffa
 
@@ -17,6 +20,11 @@ int ScreenCopy(void);
 int SetWaitVSyncFlag(int Flag);
 // ScreenFlip で、垂直同期を待つかを取得する
 int GetWaitVSyncFlag(void);
+
+// ScreenFlip で画像を転送する先のウインドウを設定する( NULL か、メインウインドウのハンドルで解除 )
+// メインウインドウ以外を指定すると、メインウインドウには写さず、転送先の左上に( ゲーム画面の大きさ × SetWindowSizeExtendRate × ScaleX、ScaleY )の大きさで写す
+// 転送先が無効なウインドウなら -1( 設定は変えない )。DX12Lib_Init の前も -1。成功は 0
+int SetScreenFlipTargetWindow(HWND TargetWindow, double ScaleX = 1.0, double ScaleY = 1.0);
 
 
 // 描画先画面を設定する
@@ -98,5 +106,6 @@ int SaveDrawValidGraphToBMP(int GrHandle, int x1, int y1, int x2, int y2, const 
 int SaveDrawValidGraphToBMPWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength);
 int SaveDrawValidGraphToDDS(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName);
 int SaveDrawValidGraphToDDSWithStrLen(int GrHandle, int x1, int y1, int x2, int y2, const char* FileName, size_t FileNameLength);
+
 
 

@@ -1,37 +1,61 @@
 ﻿#pragma once
 
 // ブレンドモード定数(DxLib互換の一部のみ、必要に応じて追加)
-#define DX_BLENDMODE_NOBLEND 0  // 通常(不透明)
-#define DX_BLENDMODE_ALPHA   1  // 半透明合成
-#define DX_BLENDMODE_ADD 2       // 加算ブレンド
-#define DX_BLENDMODE_SUB 3       // 減算ブレンド
-#define DX_BLENDMODE_MUL 4       // 乗算ブレンド
-#define DX_BLENDMODE_DESTCOLOR 8 // カラーは更新されない( ZBuffer への描画で使う )
-#define DX_BLENDMODE_CUSTOM 32   // カスタムブレンドモード( SetDrawCustomBlendMode が設定する )
+// 通常(不透明)
+#define DX_BLENDMODE_NOBLEND 0
+// 半透明合成
+#define DX_BLENDMODE_ALPHA   1
+// 加算ブレンド
+#define DX_BLENDMODE_ADD 2
+// 減算ブレンド
+#define DX_BLENDMODE_SUB 3
+// 乗算ブレンド
+#define DX_BLENDMODE_MUL 4
+// カラーは更新されない( ZBuffer への描画で使う )
+#define DX_BLENDMODE_DESTCOLOR 8
+// カスタムブレンドモード( SetDrawCustomBlendMode が設定する )
+#define DX_BLENDMODE_CUSTOM 32
 
 // カスタムブレンドモード用のブレンド要素タイプ( 本家の値 )
-#define DX_BLEND_ZERO           (0)  // 0
-#define DX_BLEND_ONE            (1)  // 1
-#define DX_BLEND_SRC_COLOR      (2)  // Cs
-#define DX_BLEND_INV_SRC_COLOR  (3)  // 1 - Cs
-#define DX_BLEND_SRC_ALPHA      (4)  // As
-#define DX_BLEND_INV_SRC_ALPHA  (5)  // 1 - As
-#define DX_BLEND_DEST_COLOR     (6)  // Cd
-#define DX_BLEND_INV_DEST_COLOR (7)  // 1 - Cd
-#define DX_BLEND_DEST_ALPHA     (8)  // Ad
-#define DX_BLEND_INV_DEST_ALPHA (9)  // 1 - Ad
-#define DX_BLEND_SRC_ALPHA_SAT  (10) // min( As, 1 - Ad )
+// 0
+#define DX_BLEND_ZERO           (0)
+// 1
+#define DX_BLEND_ONE            (1)
+// Cs
+#define DX_BLEND_SRC_COLOR      (2)
+// 1 - Cs
+#define DX_BLEND_INV_SRC_COLOR  (3)
+// As
+#define DX_BLEND_SRC_ALPHA      (4)
+// 1 - As
+#define DX_BLEND_INV_SRC_ALPHA  (5)
+// Cd
+#define DX_BLEND_DEST_COLOR     (6)
+// 1 - Cd
+#define DX_BLEND_INV_DEST_COLOR (7)
+// Ad
+#define DX_BLEND_DEST_ALPHA     (8)
+// 1 - Ad
+#define DX_BLEND_INV_DEST_ALPHA (9)
+// min( As, 1 - Ad )
+#define DX_BLEND_SRC_ALPHA_SAT  (10)
 #define DX_BLEND_NUM            (11)
 
 // カスタムブレンドモード用のブレンド処理タイプ( 本家の値 )
-#define DX_BLENDOP_ADD          (0) // 加算
-#define DX_BLENDOP_SUBTRACT     (1) // Src - Dest
-#define DX_BLENDOP_REV_SUBTRACT (2) // Dest - Src
-#define DX_BLENDOP_MIX          (3) // 小さい方( D3D の MIN )
-#define DX_BLENDOP_MAX          (4) // 大きい方
+// 加算
+#define DX_BLENDOP_ADD          (0)
+// Src - Dest
+#define DX_BLENDOP_SUBTRACT     (1)
+// Dest - Src
+#define DX_BLENDOP_REV_SUBTRACT (2)
+// 小さい方( D3D の MIN )
+#define DX_BLENDOP_MIX          (3)
+// 大きい方
+#define DX_BLENDOP_MAX          (4)
 #define DX_BLENDOP_NUM          (5)
 
-#define DX_NONE_GRAPH 0xfffffffb // グラフィックなしハンドル
+// グラフィックなしハンドル
+#define DX_NONE_GRAPH 0xfffffffb
 
 // 現在のブレンドモードを設定する(以後のDrawGraph等に影響。NOBLEND、ALPHA、ADD、SUB、MUL、DESTCOLOR に対応。それ以外の値は保存するだけで、ブレンドしない。BlendParam は 0〜255 に丸める。常に 0 を返す)
 int SetDrawBlendMode(int BlendMode, int BlendParam);
@@ -44,14 +68,22 @@ int GetDrawCustomBlendMode(int* BlendEnable, int* SrcBlendRGB, int* DestBlendRGB
 
 // 比較の種類( 本家の値 )
 #ifndef DX_CMP_NEVER
-#define DX_CMP_NEVER        1  // FALSE
-#define DX_CMP_LESS         2  // Src < Dest
-#define DX_CMP_EQUAL        3  // Src == Dest
-#define DX_CMP_LESSEQUAL    4  // Src <= Dest
-#define DX_CMP_GREATER      5  // Src > Dest
-#define DX_CMP_NOTEQUAL     6  // Src != Dest
-#define DX_CMP_GREATEREQUAL 7  // Src >= Dest
-#define DX_CMP_ALWAYS       8  // TRUE
+// FALSE
+#define DX_CMP_NEVER        1
+// Src < Dest
+#define DX_CMP_LESS         2
+// Src == Dest
+#define DX_CMP_EQUAL        3
+// Src <= Dest
+#define DX_CMP_LESSEQUAL    4
+// Src > Dest
+#define DX_CMP_GREATER      5
+// Src != Dest
+#define DX_CMP_NOTEQUAL     6
+// Src >= Dest
+#define DX_CMP_GREATEREQUAL 7
+// TRUE
+#define DX_CMP_ALWAYS       8
 #endif
 
 // 描画時のアルファテストを設定する( TestMode：DX_CMP_GREATER 等( -1：テストしない( 既定 ) )、TestParam：描く画素のα( 0〜255 )と比べる値。
@@ -59,6 +91,12 @@ int GetDrawCustomBlendMode(int* BlendEnable, int* SrcBlendRGB, int* DestBlendRGB
 int SetDrawAlphaTest(int TestMode, int TestParam);
 // 描画時のアルファテストの設定を取得する( NULL の引数は飛ばす。常に 0 を返す )
 int GetDrawAlphaTest(int* TestMode, int* TestParam);
+
+// 描画する画像の RGB 成分を無視するかどうかを設定する( TRUE：無視する( 画像の色を白として扱い、αだけを使う )  FALSE：無視しない( 既定 )。
+// 画像・ポリゴンの描画( DrawGraph、DrawPolygon 系など )に効く。値は渡されたまま持つ。常に 0 を返す )
+int SetIgnoreDrawGraphColor(int EnableFlag);
+// 描画する画像の RGB 成分を無視するかどうかを取得する( SetIgnoreDrawGraphColor で渡した値 )
+int GetIgnoreDrawGraphColor(void);
 
 // 色コード( 0xRRGGBB )を取得する( 各値は 0〜255 に丸める )
 unsigned int GetColor(int Red, int Green, int Blue);
@@ -71,10 +109,14 @@ int SetDrawArea(int x1, int y1, int x2, int y2);
 
 // ---- Zバッファ ----
 // Zバッファの設定( 2D描画と3D描画の両方に反映する。前と同じ値なら何もしない )
-int SetUseZBufferFlag(int Flag);      // Zバッファを有効にするか( 既定 FALSE )
-int SetWriteZBufferFlag(int Flag);    // Zバッファに書き込むか( 既定 FALSE )
-int SetZBufferCmpType(int CmpType);   // Z値の比較モード( DX_CMP_* 。既定 DX_CMP_LESSEQUAL )
-int SetZBias(int Bias);               // Zバイアス( 既定 0 )
+// Zバッファを有効にするか( 既定 FALSE )
+int SetUseZBufferFlag(int Flag);
+// Zバッファに書き込むか( 既定 FALSE )
+int SetWriteZBufferFlag(int Flag);
+// Z値の比較モード( DX_CMP_* 。既定 DX_CMP_LESSEQUAL )
+int SetZBufferCmpType(int CmpType);
+// Zバイアス( 既定 0 )
+int SetZBias(int Bias);
 // 3D描画だけに反映する版
 int SetUseZBuffer3D(int Flag);
 int SetWriteZBuffer3D(int Flag);
@@ -86,25 +128,37 @@ int SetDrawZ(float Z);
 int SetUseReversedZ(int Flag);
 
 // ToZBuffer 系関数の WriteZMode
-#define DX_ZWRITE_MASK  (0) // 書き込めないようにマスクする
-#define DX_ZWRITE_CLEAR (1) // 書き込めるようにマスクをクリアする
+// 書き込めないようにマスクする
+#define DX_ZWRITE_MASK  (0)
+// 書き込めるようにマスクをクリアする
+#define DX_ZWRITE_CLEAR (1)
 
 // 描画モード( 画像を描くときの補間方法 )
-#define DX_DRAWMODE_NEAREST     (0) // ネアレストネイバー法( 既定 )
-#define DX_DRAWMODE_BILINEAR    (1) // バイリニア法
-#define DX_DRAWMODE_ANISOTROPIC (2) // 異方性フィルタリング法
-#define DX_DRAWMODE_OTHER       (3) // それ以外
-#define DX_DRAWMODE_NUM         (4) // 描画モードの数
+// ネアレストネイバー法( 既定 )
+#define DX_DRAWMODE_NEAREST     (0)
+// バイリニア法
+#define DX_DRAWMODE_BILINEAR    (1)
+// 異方性フィルタリング法
+#define DX_DRAWMODE_ANISOTROPIC (2)
+// それ以外
+#define DX_DRAWMODE_OTHER       (3)
+// 描画モードの数
+#define DX_DRAWMODE_NUM         (4)
 
 // ブレンド画像の種類( SetBlendGraphParam の BlendType )
-#define DX_BLENDGRAPHTYPE_NORMAL (0) // 通常合成( 追加の引数：合成の割合 0〜255 )
-#define DX_BLENDGRAPHTYPE_WIPE   (1) // ワイプ( 追加の引数：境界位置 BorderParam 0〜255、境界幅 BorderRange 0〜255 )
-#define DX_BLENDGRAPHTYPE_ALPHA  (2) // ブレンド画像のα値を、描く画像のα値に掛ける
+// 通常合成( 追加の引数：合成の割合 0〜255 )
+#define DX_BLENDGRAPHTYPE_NORMAL (0)
+// ワイプ( 追加の引数：境界位置 BorderParam 0〜255、境界幅 BorderRange 0〜255 )
+#define DX_BLENDGRAPHTYPE_WIPE   (1)
+// ブレンド画像のα値を、描く画像のα値に掛ける
+#define DX_BLENDGRAPHTYPE_ALPHA  (2)
 #define DX_BLENDGRAPHTYPE_NUM    (3)
 
 // ブレンド画像の座標モード( SetBlendGraphPositionMode )
-#define DX_BLENDGRAPH_POSMODE_DRAWGRAPH (0) // 描く画像の左上を基準にする
-#define DX_BLENDGRAPH_POSMODE_SCREEN    (1) // 画面の左上を基準にする
+// 描く画像の左上を基準にする
+#define DX_BLENDGRAPH_POSMODE_DRAWGRAPH (0)
+// 画面の左上を基準にする
+#define DX_BLENDGRAPH_POSMODE_SCREEN    (1)
 #define DX_BLENDGRAPH_POSMODE_NUM       (2)
 
 // 以降に描く画像と、ブレンド画像を合成する( BlendGraph を -1 にすると解除。BlendType の後ろの引数は、種類ごとに決まる )
@@ -127,5 +181,6 @@ int GetDrawBlendMode(int* BlendMode, int* BlendParam);
 int GetDrawBright(int* Red, int* Green, int* Blue);
 int GetDrawMode(void);
 int GetBackgroundColor(int* Red, int* Green, int* Blue, int* Alpha);
+
 
 

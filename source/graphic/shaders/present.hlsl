@@ -7,7 +7,8 @@ SamplerState g_Point : register(s1);
 
 cbuffer PresentConstants : register(b0)
 {
-	int Nearest; // ( 0：バイリニア  それ以外：最近点 )
+	// ( 0：バイリニア  それ以外：最近点 )
+	int Nearest;
 };
 
 struct VSOut
@@ -30,3 +31,4 @@ float4 PSMain(VSOut In) : SV_TARGET0
 	float3 color = Nearest != 0 ? g_Screen.Sample(g_Point, In.uv).rgb : g_Screen.Sample(g_Linear, In.uv).rgb;
 	return float4(color, 1.0f);
 }
+

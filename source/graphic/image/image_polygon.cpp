@@ -27,8 +27,10 @@ static ID3D12Resource* g_BatchPolyTexture = nullptr;
 // ------------------------------------------------------------------------------------------------
 // 描画設定(PSO)：画像描画と同じルートシグネチャを使う。頂点の入力だけが違う
 // ------------------------------------------------------------------------------------------------
-static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_PolyPsoCache[RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount]; // [ブレンドの種類][形式][サンプル数]
-static std::map<std::tuple<int, int, int, unsigned long long, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PolyZPsoCache;     // Zバッファを使う PSO
+// [ブレンドの種類][形式][サンプル数]
+static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_PolyPsoCache[RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount];
+// Zバッファを使う PSO
+static std::map<std::tuple<int, int, int, unsigned long long, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PolyZPsoCache;
 
 static const D3D12_INPUT_ELEMENT_DESC g_PolyInputLayout[] = {
 	{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT,    0, 0,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
@@ -96,7 +98,7 @@ static bool PolyEnsureVertexBuffer()
 	heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
 	D3D12_RESOURCE_DESC bufDesc = {};
 	bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-	bufDesc.Width = sizeof(PolyVertex) * (UINT64)MaxFramePolyVertexCount;
+	bufDesc.Width = sizeof(PolyVertex) * (UINT64)MaxFramePolyVertexCount * FrameSlotCount;
 	bufDesc.Height = 1;
 	bufDesc.DepthOrArraySize = 1;
 	bufDesc.MipLevels = 1;
@@ -108,12 +110,12 @@ static bool PolyEnsureVertexBuffer()
 
 // ------------------------------------------------------------------------------------------------
 // 描く画像の用意
-//   画像なし( DX_NONE_GRAPH )は、白い 1x1 の画像( 最初に使うときに作る。InitGraph などで消えたら、作り直す )
 // ------------------------------------------------------------------------------------------------
 static int g_PolyWhiteHandle = -1;
 
 bool GraphicPoly_HasWhiteImage()
 {
+	// 画像なし( DX_NONE_GRAPH )は、白い 1x1 の画像( 最初に使うときに作る。InitGraph などで消えたら、作り直す )
 	return GraphicImage_Find(g_PolyWhiteHandle) != nullptr;
 }
 
@@ -137,8 +139,10 @@ static GraphicHandleData* PolyFindImage(int GrHandle)
 static void PolyPush(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool transFlag, const PolyVertex* verts, size_t count)
 {
 	const int blend = DrawSetting_GetRenderBlend(transFlag);
-	const int alphaTest = DrawSetting_GetAlphaTestKey();
-	const size_t Chunk = 30000; // 3 の倍数。1回に積む数( バッチの途中で、三角形が切れないようにする )
+	// アルファテスト + 画像の RGB を無視するか
+	const int alphaTest = DrawSetting_GetTextureKey();
+	// 3 の倍数。1回に積む数( バッチの途中で、三角形が切れないようにする )
+	const size_t Chunk = 30000;
 
 	for (size_t i = 0; i < count; i += Chunk)
 	{
@@ -185,7 +189,8 @@ static bool PolyBuildTriangleIndices(int PrimitiveType, int VertexNum, std::vect
 		for (int i = 0; i + 2 < VertexNum; i++)
 		{
 			if (i % 2 == 0) { out.push_back(i); out.push_back(i + 1); out.push_back(i + 2); }
-			else            { out.push_back(i + 1); out.push_back(i); out.push_back(i + 2); } // 奇数番目は、向きをそろえる
+			// 奇数番目は、向きをそろえる
+			else            { out.push_back(i + 1); out.push_back(i); out.push_back(i + 2); }
 		}
 	}
 	else if (PrimitiveType == DX_PRIMTYPE_TRIANGLEFAN)
@@ -212,11 +217,11 @@ static int PolySubmit(const std::vector<PolyVertex>& src, const unsigned int* tr
 
 // ------------------------------------------------------------------------------------------------
 // DrawPolygonBase( VERTEX 版 )
-//   画像の指定があるときは、無効なら -1。UVScaling が真なら、UV を「画像の中の位置」として、テクスチャ全体に対する値に直す。
-//   Z 値は、SetDrawZ の値。明るさと α は、頂点の色に掛ける。点と線の種類は、まだ使えない( -1 )
 // ------------------------------------------------------------------------------------------------
 int DrawPolygonBase(const VERTEX* VertexArray, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag, int UVScaling)
 {
+	// 画像の指定があるときは、無効なら -1。UVScaling が真なら、UV を「画像の中の位置」として、テクスチャ全体に対する値に直す。
+	// Z 値は、SetDrawZ の値。明るさと α は、頂点の色に掛ける。点と線の種類は、まだ使えない( -1 )
 	if (VertexArray == nullptr || VertexNum < 0) return -1;
 	GraphicHandleData* pImage = PolyFindImage(GrHandle);
 	if (pImage == nullptr) return -1;
@@ -262,7 +267,7 @@ int DrawPolygon(const VERTEX* VertexArray, int PolygonNum, int GrHandle, int Tra
 // ------------------------------------------------------------------------------------------------
 // VERTEX2D 版( DrawPrimitive2D と同じ処理 )：Z 値は pos.z、UV はテクスチャ全体に対する値のまま。明るさと α は、頂点の色に掛ける
 // ------------------------------------------------------------------------------------------------
-static int PolyDraw2D(const VERTEX2D* VertexArray, int VertexNum, const void* IndexArray, bool Index32, int IndexNum, int PrimitiveType, int GrHandle, int TransFlag)
+int PolyDraw2D(const VERTEX2D* VertexArray, int VertexNum, const void* IndexArray, bool Index32, int IndexNum, int PrimitiveType, int GrHandle, int TransFlag)
 {
 	if (VertexArray == nullptr || VertexNum < 0) return -1;
 	GraphicHandleData* pImage = PolyFindImage(GrHandle);
@@ -310,11 +315,6 @@ int DrawPolygon2D(const VERTEX2D* VertexArray, int PolygonNum, int GrHandle, int
 	return PolyDraw2D(VertexArray, PolygonNum * 3, nullptr, false, 0, DX_PRIMTYPE_TRIANGLELIST, GrHandle, TransFlag);
 }
 
-int DrawPrimitive2D(const VERTEX2D* VertexArray, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag)
-{
-	return PolyDraw2D(VertexArray, VertexNum, nullptr, false, 0, PrimitiveType, GrHandle, TransFlag);
-}
-
 int DrawPolygonIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned short* IndexArray, int PolygonNum, int GrHandle, int TransFlag)
 {
 	if (IndexArray == nullptr) return -1;
@@ -329,9 +329,6 @@ int DrawPolygon32bitIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const 
 
 // ------------------------------------------------------------------------------------------------
 // 円グラフ的な描画( DrawCircleGauge )
-//   画像の中心を CenterX, CenterY に置き、StartPercent から Percent までの扇形だけを描く( 0% が真上、時計回り )。
-//   90 度ごとに三角形に分けて、DrawPolygon で描く( 最大 12 個 )。描画範囲は、ゲージの四角に絞る( 元の描画範囲とは重ねる )。
-//   整数版と F 版の違いは、四角の余白だけ( 整数版：Scale が 1 なら 0、それ以外 1。F 版：2 )
 // ------------------------------------------------------------------------------------------------
 static const double kGaugePi = 3.14159265358979323846;
 static const float kGaugePiF = 3.1415926535897932384626433832795f;
@@ -339,6 +336,9 @@ static const float kGaugePiF = 3.1415926535897932384626433832795f;
 // 描画範囲を元に戻す( full：描画先全体のままだった )
 static void GaugeRestoreDrawArea(bool full, const RECT& backup)
 {
+	// 画像の中心を CenterX, CenterY に置き、StartPercent から Percent までの扇形だけを描く( 0% が真上、時計回り )。
+	// 90 度ごとに三角形に分けて、DrawPolygon で描く( 最大 12 個 )。描画範囲は、ゲージの四角に絞る( 元の描画範囲とは重ねる )。
+	// 整数版と F 版の違いは、四角の余白だけ( 整数版：Scale が 1 なら 0、それ以外 1。F 版：2 )
 	if (full)
 	{
 		FlushCurrentBatch();
@@ -419,7 +419,8 @@ static int GaugeDraw(float CenterXF, float CenterYF, int CenterXI, int CenterYI,
 		if (rect.top < backup.top) rect.top = backup.top;
 		if (rect.right > backup.right) rect.right = backup.right;
 		if (rect.bottom > backup.bottom) rect.bottom = backup.bottom;
-		if (rect.left >= rect.right || rect.top >= rect.bottom) return 0; // 重なりが無い
+		// 重なりが無い
+		if (rect.left >= rect.right || rect.top >= rect.bottom) return 0;
 	}
 	SetDrawArea(rect.left, rect.top, rect.right, rect.bottom);
 
@@ -452,6 +453,8 @@ int DrawCircleGaugeF(float CenterX, float CenterY, double Percent, int GrHandle,
 {
 	return GaugeDraw(CenterX, CenterY, (int)CenterX, (int)CenterY, Percent, GrHandle, StartPercent, Scale, ReverseX, ReverseY, true);
 }
+
+
 
 
 

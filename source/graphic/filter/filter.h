@@ -1,29 +1,52 @@
 ﻿#pragma once
 
 // フィルター( GraphFilter 系 )の種類
-#define DX_GRAPH_FILTER_MONO                (0)  // モノトーン
-#define DX_GRAPH_FILTER_GAUSS               (1)  // ガウス
-#define DX_GRAPH_FILTER_DOWN_SCALE          (2)  // 縮小
-#define DX_GRAPH_FILTER_BRIGHT_CLIP         (3)  // 明るさクリップ
-#define DX_GRAPH_FILTER_BRIGHT_SCALE        (4)  // 指定の明るさ領域を拡大
-#define DX_GRAPH_FILTER_HSB                 (5)  // 色相・彩度・明度
-#define DX_GRAPH_FILTER_INVERT              (6)  // 階調の反転
-#define DX_GRAPH_FILTER_LEVEL               (7)  // レベル補正
-#define DX_GRAPH_FILTER_TWO_COLOR           (8)  // 2階調化
-#define DX_GRAPH_FILTER_GRADIENT_MAP        (9)  // グラデーションマップ
-#define DX_GRAPH_FILTER_REPLACEMENT         (10) // 色の置換
-#define DX_GRAPH_FILTER_BILATERAL_BLUR      (11) // バイラテラルブラー
-#define DX_GRAPH_FILTER_PREMUL_ALPHA        (12) // 通常のαチャンネル付き画像 → 乗算済みアルファ画像
-#define DX_GRAPH_FILTER_INTERP_ALPHA        (13) // 乗算済みアルファ画像 → 通常のαチャンネル付き画像
-#define DX_GRAPH_FILTER_YUV_TO_RGB          (14) // YUV → RGB
-#define DX_GRAPH_FILTER_Y2UV1_TO_RGB        (15) // YUV → RGB( UV が Y より小さい画像 )
-#define DX_GRAPH_FILTER_YUV_TO_RGB_RRA      (16) // YUV → RGB( 右側半分の R をαとして扱う )
-#define DX_GRAPH_FILTER_Y2UV1_TO_RGB_RRA    (17) // Y2UV1 の RRA 版
-#define DX_GRAPH_FILTER_BICUBIC_SCALE       (18) // バイキュービックの拡大縮小
-#define DX_GRAPH_FILTER_LANCZOS3_SCALE      (19) // Lanczos-3 の拡大縮小
-#define DX_GRAPH_FILTER_SSAO                (20) // SSAO( 未対応。深度画像が必要なため、3D の実装後 )
-#define DX_GRAPH_FILTER_FLOAT_COLOR_SCALE   (21) // float 型の色のスケーリング
-#define DX_GRAPH_FILTER_PMA_BRIGHT_CLIP     (22) // 乗算済みアルファ画像用 ( 22〜30 )
+// モノトーン
+#define DX_GRAPH_FILTER_MONO                (0)
+// ガウス
+#define DX_GRAPH_FILTER_GAUSS               (1)
+// 縮小
+#define DX_GRAPH_FILTER_DOWN_SCALE          (2)
+// 明るさクリップ
+#define DX_GRAPH_FILTER_BRIGHT_CLIP         (3)
+// 指定の明るさ領域を拡大
+#define DX_GRAPH_FILTER_BRIGHT_SCALE        (4)
+// 色相・彩度・明度
+#define DX_GRAPH_FILTER_HSB                 (5)
+// 階調の反転
+#define DX_GRAPH_FILTER_INVERT              (6)
+// レベル補正
+#define DX_GRAPH_FILTER_LEVEL               (7)
+// 2階調化
+#define DX_GRAPH_FILTER_TWO_COLOR           (8)
+// グラデーションマップ
+#define DX_GRAPH_FILTER_GRADIENT_MAP        (9)
+// 色の置換
+#define DX_GRAPH_FILTER_REPLACEMENT         (10)
+// バイラテラルブラー
+#define DX_GRAPH_FILTER_BILATERAL_BLUR      (11)
+// 通常のαチャンネル付き画像 → 乗算済みアルファ画像
+#define DX_GRAPH_FILTER_PREMUL_ALPHA        (12)
+// 乗算済みアルファ画像 → 通常のαチャンネル付き画像
+#define DX_GRAPH_FILTER_INTERP_ALPHA        (13)
+// YUV → RGB
+#define DX_GRAPH_FILTER_YUV_TO_RGB          (14)
+// YUV → RGB( UV が Y より小さい画像 )
+#define DX_GRAPH_FILTER_Y2UV1_TO_RGB        (15)
+// YUV → RGB( 右側半分の R をαとして扱う )
+#define DX_GRAPH_FILTER_YUV_TO_RGB_RRA      (16)
+// Y2UV1 の RRA 版
+#define DX_GRAPH_FILTER_Y2UV1_TO_RGB_RRA    (17)
+// バイキュービックの拡大縮小
+#define DX_GRAPH_FILTER_BICUBIC_SCALE       (18)
+// Lanczos-3 の拡大縮小
+#define DX_GRAPH_FILTER_LANCZOS3_SCALE      (19)
+// SSAO( 未対応。深度画像が必要なため、3D の実装後 )
+#define DX_GRAPH_FILTER_SSAO                (20)
+// float 型の色のスケーリング
+#define DX_GRAPH_FILTER_FLOAT_COLOR_SCALE   (21)
+// 乗算済みアルファ画像用 ( 22〜30 )
+#define DX_GRAPH_FILTER_PMA_BRIGHT_CLIP     (22)
 #define DX_GRAPH_FILTER_PMA_BRIGHT_SCALE    (23)
 #define DX_GRAPH_FILTER_PMA_HSB             (24)
 #define DX_GRAPH_FILTER_PMA_INVERT          (25)
@@ -35,24 +58,42 @@
 #define DX_GRAPH_FILTER_NUM                 (31)
 
 // ブレンド( GraphBlend 系 )の種類
-#define DX_GRAPH_BLEND_NORMAL               (0)  // 通常
-#define DX_GRAPH_BLEND_RGBA_SELECT_MIX      (1)  // RGBA の要素を選択して合成
-#define DX_GRAPH_BLEND_MULTIPLE             (2)  // 乗算
-#define DX_GRAPH_BLEND_DIFFERENCE           (3)  // 減算
-#define DX_GRAPH_BLEND_ADD                  (4)  // 加算
-#define DX_GRAPH_BLEND_SCREEN               (5)  // スクリーン
-#define DX_GRAPH_BLEND_OVERLAY              (6)  // オーバーレイ
-#define DX_GRAPH_BLEND_DODGE                (7)  // 覆い焼き
-#define DX_GRAPH_BLEND_BURN                 (8)  // 焼き込み
-#define DX_GRAPH_BLEND_DARKEN               (9)  // 比較(暗)
-#define DX_GRAPH_BLEND_LIGHTEN              (10) // 比較(明)
-#define DX_GRAPH_BLEND_SOFTLIGHT            (11) // ソフトライト
-#define DX_GRAPH_BLEND_HARDLIGHT            (12) // ハードライト
-#define DX_GRAPH_BLEND_EXCLUSION            (13) // 除外
-#define DX_GRAPH_BLEND_NORMAL_ALPHACH       (14) // αチャンネル付き画像の通常合成
-#define DX_GRAPH_BLEND_ADD_ALPHACH          (15) // αチャンネル付き画像の加算合成
-#define DX_GRAPH_BLEND_MULTIPLE_A_ONLY      (16) // アルファチャンネルのみの乗算
-#define DX_GRAPH_BLEND_PMA_NORMAL           (17) // 乗算済みアルファ画像用 ( 17〜33、35 )
+// 通常
+#define DX_GRAPH_BLEND_NORMAL               (0)
+// RGBA の要素を選択して合成
+#define DX_GRAPH_BLEND_RGBA_SELECT_MIX      (1)
+// 乗算
+#define DX_GRAPH_BLEND_MULTIPLE             (2)
+// 減算
+#define DX_GRAPH_BLEND_DIFFERENCE           (3)
+// 加算
+#define DX_GRAPH_BLEND_ADD                  (4)
+// スクリーン
+#define DX_GRAPH_BLEND_SCREEN               (5)
+// オーバーレイ
+#define DX_GRAPH_BLEND_OVERLAY              (6)
+// 覆い焼き
+#define DX_GRAPH_BLEND_DODGE                (7)
+// 焼き込み
+#define DX_GRAPH_BLEND_BURN                 (8)
+// 比較(暗)
+#define DX_GRAPH_BLEND_DARKEN               (9)
+// 比較(明)
+#define DX_GRAPH_BLEND_LIGHTEN              (10)
+// ソフトライト
+#define DX_GRAPH_BLEND_SOFTLIGHT            (11)
+// ハードライト
+#define DX_GRAPH_BLEND_HARDLIGHT            (12)
+// 除外
+#define DX_GRAPH_BLEND_EXCLUSION            (13)
+// αチャンネル付き画像の通常合成
+#define DX_GRAPH_BLEND_NORMAL_ALPHACH       (14)
+// αチャンネル付き画像の加算合成
+#define DX_GRAPH_BLEND_ADD_ALPHACH          (15)
+// アルファチャンネルのみの乗算
+#define DX_GRAPH_BLEND_MULTIPLE_A_ONLY      (16)
+// 乗算済みアルファ画像用 ( 17〜33、35 )
+#define DX_GRAPH_BLEND_PMA_NORMAL           (17)
 #define DX_GRAPH_BLEND_PMA_RGBA_SELECT_MIX  (18)
 #define DX_GRAPH_BLEND_PMA_MULTIPLE         (19)
 #define DX_GRAPH_BLEND_PMA_DIFFERENCE       (20)
@@ -69,7 +110,8 @@
 #define DX_GRAPH_BLEND_PMA_NORMAL_ALPHACH   (31)
 #define DX_GRAPH_BLEND_PMA_ADD_ALPHACH      (32)
 #define DX_GRAPH_BLEND_PMA_MULTIPLE_A_ONLY  (33)
-#define DX_GRAPH_BLEND_MASK                 (34) // マスク( 元画像のαを優先 )
+// マスク( 元画像のαを優先 )
+#define DX_GRAPH_BLEND_MASK                 (34)
 #define DX_GRAPH_BLEND_PMA_MASK             (35)
 #define DX_GRAPH_BLEND_NUM                  (36)
 
@@ -93,10 +135,12 @@
 
 // 明るさクリップ( DX_GRAPH_FILTER_BRIGHT_CLIP )の、比較の種類( 本家の値 )
 #ifndef DX_CMP_LESS
-#define DX_CMP_LESS    2 // 基準より小さい部分
+// 基準より小さい部分
+#define DX_CMP_LESS    2
 #endif
 #ifndef DX_CMP_GREATER
-#define DX_CMP_GREATER 5 // 基準より大きい部分
+// 基準より大きい部分
+#define DX_CMP_GREATER 5
 #endif
 
 // 画像にフィルター処理を行う( 戻り値 0:成功 -1:失敗 )
@@ -115,3 +159,4 @@ int GraphBlendRectBlt2(int SrcGrHandle, int BlendGrHandle, int DestGrHandle, int
 int SetGraphFilterBltBlendMode(int BlendMode);
 // GraphBlend で、元画像とブレンド画像の大きさが違うときの拡大縮小( TRUE:バイリニア( 既定 ) FALSE:ネアレスト )
 int SetGraphBlendScalingFilterMode(int IsBilinearFilter);
+

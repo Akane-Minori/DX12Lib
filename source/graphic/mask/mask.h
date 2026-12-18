@@ -4,25 +4,32 @@
 
 // ------------------------------------------------------------------------------------------------
 // マスク
-//   マスクデータ     ：8bit の画像( MakeMask / LoadMask などで作る )
-//   マスク画面       ：画面と同じ大きさの 8bit のバッファ( CreateMaskScreen で作る )
-//   この段階では、マスク画面の中身を作って書き換えるところまで。描画への効果は、まだ無い
 // ------------------------------------------------------------------------------------------------
+// マスクデータ     ：8bit の画像( MakeMask / LoadMask などで作る )
+// マスク画面       ：画面と同じ大きさの 8bit のバッファ( CreateMaskScreen で作る )
+// この段階では、マスク画面の中身を作って書き換えるところまで。描画への効果は、まだ無い
 
 // マスクの透過色の指定( DrawMask などの TransMode )
-#define DX_MASKTRANS_WHITE 0 // マスク画像の白い部分を透過色とする( マスク画面と AND )
-#define DX_MASKTRANS_BLACK 1 // マスク画像の黒い部分を透過色とする( マスク画面と OR )
-#define DX_MASKTRANS_NONE  2 // 透過色なし( そのまま書き込む )
+// マスク画像の白い部分を透過色とする( マスク画面と AND )
+#define DX_MASKTRANS_WHITE 0
+// マスク画像の黒い部分を透過色とする( マスク画面と OR )
+#define DX_MASKTRANS_BLACK 1
+// 透過色なし( そのまま書き込む )
+#define DX_MASKTRANS_NONE  2
 
 // マスク画面を作成する( 画面と同じ大きさ。既にあれば、大きいほうに合わせて作り直す。作ったあと、マスクは有効になる )
 int CreateMaskScreen(void);
 // マスク画面を削除する
 int DeleteMaskScreen(void);
 // マスク画面として使うグラフィックの、マスクの値に使うチャンネル( SetMaskScreenGraphUseChannel )
-#define DX_MASKGRAPH_CH_A (0) // アルファ( 既定 )
-#define DX_MASKGRAPH_CH_R (1) // 赤
-#define DX_MASKGRAPH_CH_G (2) // 緑
-#define DX_MASKGRAPH_CH_B (3) // 青
+// アルファ( 既定 )
+#define DX_MASKGRAPH_CH_A (0)
+// 赤
+#define DX_MASKGRAPH_CH_R (1)
+// 緑
+#define DX_MASKGRAPH_CH_G (2)
+// 青
+#define DX_MASKGRAPH_CH_B (3)
 
 // マスク画面を指定の値で塗りつぶす( Flag  TRUE:0xff  FALSE:0。描画先の高さの分だけ )
 int FillMaskScreen(int Flag);
@@ -70,4 +77,5 @@ int DrawFillMask(int x1, int y1, int x2, int y2, int MaskHandle);
 int DrawMaskToDirectData(int x, int y, int Width, int Height, const void* MaskData, int TransMode);
 // メモリ上のデータを、マスク画面の指定の範囲に、タイル状に並べて埋める
 int DrawFillMaskToDirectData(int x1, int y1, int x2, int y2, int Width, int Height, const void* MaskData);
+
 

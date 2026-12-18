@@ -25,17 +25,22 @@ namespace
     {
         int Kinds[INPUT_JOYPAD_AXIS_MAX];
         int Num;
-        int IsOver;         // 数が多すぎて入らなかった
+        // 数が多すぎて入らなかった
+        int IsOver;
     };
 
     struct SearchData
     {
         IDirectInput8W* DirectInput;
-        const char*     Name;           // GLFW の名前（UTF-8）
-        const char*     Guid;           // GLFW の GUID
+        // GLFW の名前（UTF-8）
+        const char*     Name;
+        // GLFW の GUID
+        const char*     Guid;
         AxisList        Found;
-        int             FoundNum;       // 一致した装置の数
-        int             IsFailed;       // 調べられないか、構成の違う装置が一致した
+        // 一致した装置の数
+        int             FoundNum;
+        // 調べられないか、構成の違う装置が一致した
+        int             IsFailed;
     };
 }
 
@@ -51,7 +56,8 @@ static BOOL CALLBACK AxisObjectCallback(const DIDEVICEOBJECTINSTANCEW* Object, v
     else if (IsEqualGUID(Object->guidType, GUID_RyAxis)) Kind = INPUT_JOYPAD_AXIS_RY;
     else if (IsEqualGUID(Object->guidType, GUID_RzAxis)) Kind = INPUT_JOYPAD_AXIS_RZ;
     else if (IsEqualGUID(Object->guidType, GUID_Slider)) Kind = INPUT_JOYPAD_AXIS_SLIDER;
-    else return DIENUM_CONTINUE;        // GLFW も、他の種類の軸は数えない
+    // GLFW も、他の種類の軸は数えない
+    else return DIENUM_CONTINUE;
 
     if (List->Num >= INPUT_JOYPAD_AXIS_MAX)
     {
@@ -74,7 +80,8 @@ static int IsSameDevice(const DIDEVICEINSTANCEW* Instance, const char* Name, con
     // 製品の ID がある装置は、GLFW と同じ形の GUID を作って比べる
     if (std::memcmp(&Instance->guidProduct.Data4[2], "PIDVID", 6) == 0)
     {
-        const unsigned long Id = Instance->guidProduct.Data1;    // 下位がベンダ ID、上位が製品 ID
+        // 下位がベンダ ID、上位が製品 ID
+        const unsigned long Id = Instance->guidProduct.Data1;
         char ProductGuid[33];
         std::snprintf(ProductGuid, sizeof(ProductGuid), "03000000%02x%02x0000%02x%02x000000000000",
                       (unsigned int)(Id & 0xff), (unsigned int)((Id >> 8) & 0xff),
@@ -204,3 +211,4 @@ void Input_SetXInputVibration(int, unsigned short, unsigned short)
 }
 
 #endif
+

@@ -163,15 +163,15 @@ bool TextGlyph_IsImageChar(const FontHandleData* Font, unsigned int CharCode)
 
 // ------------------------------------------------------------------------------------------------
 // 描画に使う文字の情報( 本家の GetFontCacheChar_Inline )
-//   1. Font のキャッシュから探す。無ければ追加する
-//   2. 追加できなければ、代替フォントを登録順に試す( 代替フォントの、更に代替フォントも )
-//        無効になっているハンドルは外して、最初からやり直す
-//        見つかったら、描画位置のずれ = 代替側のずれ + 登録時の DrawX、DrawY
-//   UseFont は、本家と同じく、呼ぶたびに最初に Font にする。失敗のときは、最後に試したフォントが残る
-//   EnableImage が真のときは、1 の前に、画像に置き換えた文字( 本家の GraphHandleFontImage )を探す。代替フォントの階層ごとに探す
 // ------------------------------------------------------------------------------------------------
 bool TextGlyph_Resolve(FontHandleData* Font, unsigned int CharCode, bool EnableImage, FontHandleData** UseFont, int* DrawOffsetX, int* DrawOffsetY, FontGlyph* Glyph)
 {
+	// 1. Font のキャッシュから探す。無ければ追加する
+	// 2. 追加できなければ、代替フォントを登録順に試す( 代替フォントの、更に代替フォントも )
+	//      無効になっているハンドルは外して、最初からやり直す
+	//      見つかったら、描画位置のずれ = 代替側のずれ + 登録時の DrawX、DrawY
+	// UseFont は、本家と同じく、呼ぶたびに最初に Font にする。失敗のときは、最後に試したフォントが残る
+	// EnableImage が真のときは、1 の前に、画像に置き換えた文字( 本家の GraphHandleFontImage )を探す。代替フォントの階層ごとに探す
 	*UseFont = Font;
 	*DrawOffsetX = 0;
 	*DrawOffsetY = 0;
@@ -278,9 +278,11 @@ void TextGlyph_CharShift(const FontHandleData* Font, const FontHandleData* UseFo
 // ------------------------------------------------------------------------------------------------
 void TextGlyph_MarkUsed(FontGlyphCache* Cache, const FontGlyph& Glyph)
 {
-	if (Glyph.IsImage) return;   // 画像に置き換えた文字は、キャッシュのマスを使わない
+	// 画像に置き換えた文字は、キャッシュのマスを使わない
+	if (Glyph.IsImage) return;
 	if (Glyph.SizeX == 0 && Glyph.SizeY == 0) return;
 	const int index = Glyph.GraphIndexX * Cache->LengthCharNum + Glyph.GraphIndexY;
 	if (index < 0 || index >= (int)Cache->Slots.size()) return;
 	Cache->Slots[(size_t)index].UsedFrame = g_GraphicFrameSerial;
 }
+

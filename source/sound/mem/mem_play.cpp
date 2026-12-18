@@ -26,7 +26,8 @@
 // 再生が終わったら削除するハンドルのリスト（本家の PlayFinishDeleteSoundListFirst）。sound.cpp と mem_handle.cpp も使う（sound_internal.h で宣言）
 std::vector<int> g_PlayFinishDeleteList;
 std::mutex g_PlayFinishDeleteListMutex;
-int g_PlayWavSoundHandle = -1;   // PlaySoundFile 専用のサウンドハンドル（本家の PlayWavSoundHandle）
+// PlaySoundFile 専用のサウンドハンドル（本家の PlayWavSoundHandle）
+int g_PlayWavSoundHandle = -1;
 
 
 // ------------------------------------------------------------------------------------------------
@@ -231,7 +232,8 @@ int SetPlayFinishDeleteSoundMem(int DeleteFlag, int SoundHandle)
     SoundHandleData* data = Sound_Check(SoundHandle);
     if (data == nullptr) return -1;
 
-    if (data->PlayFinishDeleteFlag == DeleteFlag) return 0;     // 今までと同じなら何もしない（本家と同じ）
+    // 今までと同じなら何もしない（本家と同じ）
+    if (data->PlayFinishDeleteFlag == DeleteFlag) return 0;
     data->PlayFinishDeleteFlag = DeleteFlag;
 
     std::lock_guard<std::mutex> lock(g_PlayFinishDeleteListMutex);
@@ -265,9 +267,11 @@ int Sound_ProcessPlayFinishDelete()
     }
     for (size_t i = 0; i < list.size(); i++)
     {
-        if (CheckSoundMem(list[i]) == 0) DeleteSoundMem(list[i]);   // 削除すると、リストからも外れる
+        // 削除すると、リストからも外れる
+        if (CheckSoundMem(list[i]) == 0) DeleteSoundMem(list[i]);
     }
-    Music_Process();    // MIDI の周期的処理（本家の ProcessMusicMem）
+    // MIDI の周期的処理（本家の ProcessMusicMem）
+    Music_Process();
     return 0;
 }
 
@@ -289,3 +293,4 @@ int PlaySoundDXWithStrLen(const char* FileName, size_t FileNameLength, int PlayT
     if (Sound_CopyWithStrLen(FileName, FileNameLength, &name) != 0) return -1;
     return PlaySoundDX(name.c_str(), PlayType);
 }
+

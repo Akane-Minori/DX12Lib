@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <GLFW/glfw3.h>
 
 
@@ -35,6 +35,11 @@ void Window_ScreenToClientPos(int ScreenX, int ScreenY, double* ClientX, double*
 // ウインドウ関係の設定を読む( テスト用 )
 // SetUseDisplayIndex で設定したディスプレイの番号( 設定していなければ -1 )
 int Window_GetUseDisplayIndex(void);
+// SetGraphMode で画面の大きさが変わったとき：ウインドウと裏画面を新しい大きさにする
+void Window_ApplyGraphMode(void);
 // SetChangeScreenModeGraphicsSystemResetFlag の設定( TRUE:リセットする )
 int Window_GetChangeScreenModeResetFlag(void);
+// SetWindowSizeExtendRate の値( ゲーム画面に対するウインドウの大きさの比率 )
+void Window_GetExtendRate(double* ExRateX, double* ExRateY);
+
 

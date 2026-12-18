@@ -6,6 +6,7 @@
 
 // ------------------------------------------------------------------------------------------------
 // 休止・再開できるスレッド
+// ------------------------------------------------------------------------------------------------
 // 本家 DxThread の Thread_Create / Thread_Suspend / Thread_Resume を std::thread で再現する
 //
 // ・SuspendableThread_Start で作られたスレッドは、関数を実行する前に、まず自分で休止する
@@ -13,7 +14,6 @@
 // ・SuspendableThread_Resume は、休止中のスレッドなら再開して 1、休止していなければ 0 を返す
 // ・SuspendableThread を破棄する前に、必ず SuspendableThread_Join を呼ぶこと
 //   （スレッドが動いたまま std::thread が破棄されると、プログラムが異常終了する）
-// ------------------------------------------------------------------------------------------------
 
 // スレッドの優先度
 enum SuspendableThreadPriority
@@ -27,10 +27,14 @@ struct SuspendableThread
 {
     std::thread Thread;
     std::mutex Mutex;
-    std::condition_variable SuspendedCondition;     // 休止に入ったことを知らせる
-    std::condition_variable ResumeCondition;        // 再開を知らせる
-    bool Suspended = false;                         // 休止中か（Suspend の中にいる間だけ true）
-    bool ResumeRequested = false;                   // 再開が要求されたか
+    // 休止に入ったことを知らせる
+    std::condition_variable SuspendedCondition;
+    // 再開を知らせる
+    std::condition_variable ResumeCondition;
+    // 休止中か（Suspend の中にいる間だけ true）
+    bool Suspended = false;
+    // 再開が要求されたか
+    bool ResumeRequested = false;
 };
 
 // スレッドを作る。新しいスレッドが最初の休止に入ってから戻る
@@ -58,3 +62,4 @@ std::thread::id SuspendableThread_GetId(SuspendableThread* Thread);
 
 // 優先度を設定する。Windows 以外では何もしない
 void SuspendableThread_SetPriority(SuspendableThread* Thread, SuspendableThreadPriority Priority);
+

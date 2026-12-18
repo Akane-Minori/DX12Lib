@@ -17,11 +17,11 @@
 
 // ------------------------------------------------------------------------------------------------
 // サウンドハンドル
-//   1つのハンドルが BufferNum 個の ma_sound を持つ（同じファイルを重ねて鳴らすため）。
-//   同じファイルのデータは miniaudio のリソースマネージャが共有するので、メモリは増えない。
 // ------------------------------------------------------------------------------------------------
 HandleTable* Sound_GetTable()
 {
+	// 1つのハンドルが BufferNum 個の ma_sound を持つ（同じファイルを重ねて鳴らすため）。
+	// 同じファイルのデータは miniaudio のリソースマネージャが共有するので、メモリは増えない。
     return HandleManager_GetTable(DX_HANDLETYPE_SOUND);
 }
 
@@ -87,3 +87,4 @@ int Sound_IsBufferPlaying(SoundHandleData* data, int Index)
 {
     return ma_sound_is_playing(&data->Sounds[Index]) ? 1 : 0;
 }
+

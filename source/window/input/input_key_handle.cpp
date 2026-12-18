@@ -4,11 +4,14 @@
 // 入力の編集は input_key_handle_edit.cpp。描画は、まだ無い。
 #include "input.h"
 #include "input_internal.h"
-#include "../../graphic/draw_setting/draw_setting.h"    // GetColor
+// GetColor
+#include "../../graphic/draw_setting/draw_setting.h"
 #include "../../system/charcode/charcode.h"
 #include "../../system/clock.h"
-#include "../../system/system.h"                // TRUE, FALSE
-#include "../../system/handle/handle_internal.h"        // ハンドル値の形
+// TRUE, FALSE
+#include "../../system/system.h"
+// ハンドル値の形
+#include "../../system/handle/handle_internal.h"
 
 #include <climits>
 #include <cmath>
@@ -17,12 +20,16 @@
 #include <string>
 #include <vector>
 
-#define KEYINPUT_MAX_NUM            256     // 同時に持てるハンドルの数
-#define KEYINPUT_HANDLETYPE         9       // 本家の DX_HANDLETYPE_KEYINPUT
-#define KEYINPUT_CURSOR_BRINK_WAIT  500     // カーソル点滅の間隔（ミリ秒）
+// 同時に持てるハンドルの数
+#define KEYINPUT_MAX_NUM            256
+// 本家の DX_HANDLETYPE_KEYINPUT
+#define KEYINPUT_HANDLETYPE         9
+// カーソル点滅の間隔（ミリ秒）
+#define KEYINPUT_CURSOR_BRINK_WAIT  500
 
 static InputKeyInputData g_KeyInput[KEYINPUT_MAX_NUM];
-static int g_KeyInputID = 0;                // 次のハンドルの照合 ID
+// 次のハンドルの照合 ID
+static int g_KeyInputID = 0;
 static InputKeyInputSetting g_Setting = { {}, {}, 0, 0, 0, 0, 0, -1 };
 // IME を使うか。本家は初期化で消さない（InitializeInputCharBuf が引き継ぐ）ので、g_Setting とは別に持つ
 static int g_IMEUseFlag = FALSE;
@@ -391,7 +398,8 @@ int MakeKeyInput(size_t MaxStrLength, int CancelValidFlag, int SingleCharOnlyFla
     while (Index < KEYINPUT_MAX_NUM && g_KeyInput[Index].UseFlag) Index++;
     if (Index == KEYINPUT_MAX_NUM) return -1;
 
-    unsigned short* Buffer = (unsigned short*)std::calloc(MaxStrLength + 2, sizeof(unsigned short));    // +1 は、削除の処理が読む分
+    // +1 は、削除の処理が読む分
+    unsigned short* Buffer = (unsigned short*)std::calloc(MaxStrLength + 2, sizeof(unsigned short));
     if (Buffer == nullptr) return -1;
 
     InputKeyInputData* Input = &g_KeyInput[Index];
@@ -770,7 +778,8 @@ int SetKeyInputStringColor(unsigned long long NmlStr, unsigned long long NmlCur,
     else g_Setting.Color[DX_KEYINPSTRCOLOR_SELECT_STR_EDGE] = GetColor(128, 128, 128);
 
     if (IMEStr != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_STR, IMEStr);
-    if (IMEStrE != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_STR_EDGE, IMEStrE);   // 縁を使うようにもなる
+    // 縁を使うようにもなる
+    if (IMEStrE != NoChange) SetColorValue(DX_KEYINPSTRCOLOR_IME_STR_EDGE, IMEStrE);
     return 0;
 }
 
@@ -779,15 +788,24 @@ int ResetKeyInputStringColor2(int TargetColor)
     // 本家の既定の色（DX_KEYINPSTRCOLOR_* の順。赤、緑、青）
     static const unsigned char Table[DX_KEYINPSTRCOLOR_NUM][3] =
     {
-        { 255, 255, 255 }, {   0,   0,   0 }, { 255, 255, 255 },    // 入力文字列、縁、カーソル
-        {   0,   0,   0 }, { 128, 128, 128 }, { 255, 255, 255 },    // 選択部分
-        {   0,   0,   0 }, {   0,   0,   0 }, { 255, 255,   0 },    // IME の文字列、縁、周り
-        {   0, 255, 255 }, { 255, 255, 255 },                       // IME のカーソル、下線
-        {   0,   0,   0 }, {   0,   0,   0 }, { 255,   0,   0 },    // IME の選択対象
-        { 255, 255, 255 }, {   0,   0,   0 },                       // 変換候補ウインドウの文字列
-        { 255,   0,   0 }, {   0,   0,   0 }, {   0,   0,   0 },    // 同、選択している文字列
-        { 255, 255,   0 }, {   0,   0,   0 },                       // 同、縁と下地
-        { 255, 255,  20 }, {   0,   0,   0 },                       // 入力モードの文字列
+        // 入力文字列、縁、カーソル
+        { 255, 255, 255 }, {   0,   0,   0 }, { 255, 255, 255 },
+        // 選択部分
+        {   0,   0,   0 }, { 128, 128, 128 }, { 255, 255, 255 },
+        // IME の文字列、縁、周り
+        {   0,   0,   0 }, {   0,   0,   0 }, { 255, 255,   0 },
+        // IME のカーソル、下線
+        {   0, 255, 255 }, { 255, 255, 255 },
+        // IME の選択対象
+        {   0,   0,   0 }, {   0,   0,   0 }, { 255,   0,   0 },
+        // 変換候補ウインドウの文字列
+        { 255, 255, 255 }, {   0,   0,   0 },
+        // 同、選択している文字列
+        { 255,   0,   0 }, {   0,   0,   0 }, {   0,   0,   0 },
+        // 同、縁と下地
+        { 255, 255,   0 }, {   0,   0,   0 },
+        // 入力モードの文字列
+        { 255, 255,  20 }, {   0,   0,   0 },
     };
     if (TargetColor < 0 || TargetColor >= DX_KEYINPSTRCOLOR_NUM) return -1;
 
@@ -825,4 +843,5 @@ int SetIMEInputStringMaxLength(int Length)
     g_Setting.IMEInputMaxLength = Length;
     return 0;
 }
+
 

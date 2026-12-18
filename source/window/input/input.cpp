@@ -9,7 +9,8 @@
 // 状態（すべてメインスレッドで使う。GLFW のコールバックも glfwPollEvents を呼んだスレッドで動く）
 // ------------------------------------------------------------------------------------------------
 #define MOUSEINPUT_LOG_NUM 64
-#define MOUSE_WHEEL_UNIT   120      // 1ノッチの量（Windows の WHEEL_DELTA と同じ）
+// 1ノッチの量（Windows の WHEEL_DELTA と同じ）
+#define MOUSE_WHEEL_UNIT   120
 
 struct MouseLogData
 {
@@ -25,14 +26,19 @@ static int          g_HasBackend = 0;
 
 static MouseLogData g_MouseLog[MOUSEINPUT_LOG_NUM];
 static int          g_MouseLogNum = 0;
-static MouseLogData g_MouseLogPrev[3];          // 左・右・中の直近のログ
+// 左・右・中の直近のログ
+static MouseLogData g_MouseLogPrev[3];
 static int          g_MouseLogPrevEnable[3];
-static MouseLogData g_MouseDownLog[MOUSEINPUT_LOG_NUM];     // GetMouseInputLog 用（押した情報だけ）
+// GetMouseInputLog 用（押した情報だけ）
+static MouseLogData g_MouseDownLog[MOUSEINPUT_LOG_NUM];
 static int          g_MouseDownLogNum = 0;
-static int          g_WheelZ = 0;               // 垂直ホイールの移動量
-static int          g_WheelHZ = 0;              // 水平ホイールの移動量
+// 垂直ホイールの移動量
+static int          g_WheelZ = 0;
+// 水平ホイールの移動量
+static int          g_WheelHZ = 0;
 static int          g_MouseDispFlag = 1;
-static int          g_MouseDispIgnoreMenuFlag = 0;          // 本家と同じく、初期化し直しても残す
+// 本家と同じく、初期化し直しても残す
+static int          g_MouseDispIgnoreMenuFlag = 0;
 
 void Input_SetBackend(const InputBackend* Backend)
 {
@@ -289,7 +295,8 @@ int SetMouseDispIgnoreMenuFlag(int IgnoreMenuFlag)
 {
     if (g_MouseDispIgnoreMenuFlag == IgnoreMenuFlag) return 0;
     g_MouseDispIgnoreMenuFlag = IgnoreMenuFlag;
-    SetMouseDispFlag(g_MouseDispFlag);      // 状態を反映（メニューが無いので、このフラグで表示は変わらない）
+    // 状態を反映（メニューが無いので、このフラグで表示は変わらない）
+    SetMouseDispFlag(g_MouseDispFlag);
     return 0;
 }
 
@@ -352,8 +359,10 @@ static int ButtonToIndex(int Button)
 static void StockMouseLog(int Button, int ClickX, int ClickY, int LogType)
 {
     const int Index = ButtonToIndex(Button);
-    if (Index < 0) return;                                  // 左・右・中以外は履歴に入れない
-    if (g_MouseLogNum >= MOUSEINPUT_LOG_NUM) return;        // 満杯なら捨てる
+    // 左・右・中以外は履歴に入れない
+    if (Index < 0) return;
+    // 満杯なら捨てる
+    if (g_MouseLogNum >= MOUSEINPUT_LOG_NUM) return;
 
     // 同じボタン・同じ種類の最新のログがダミーだったら、直近情報だけ更新して終わる
     // （本家はここで、ログ数を増やさずに書き込んでいる。同じ動作にしてある）
@@ -393,8 +402,10 @@ static void StockMouseLog(int Button, int ClickX, int ClickY, int LogType)
 
 static void StockMouseDownLog(int Button, int ClickX, int ClickY)
 {
-    if (ButtonToIndex(Button) < 0) return;                      // 左・右・中以外は履歴に入れない
-    if (g_MouseDownLogNum >= MOUSEINPUT_LOG_NUM) return;        // 満杯なら捨てる
+    // 左・右・中以外は履歴に入れない
+    if (ButtonToIndex(Button) < 0) return;
+    // 満杯なら捨てる
+    if (g_MouseDownLogNum >= MOUSEINPUT_LOG_NUM) return;
     MouseLogData* M = &g_MouseDownLog[g_MouseDownLogNum];
     M->ClickX = ClickX; M->ClickY = ClickY; M->Button = Button; M->LogType = MOUSE_INPUT_LOG_DOWN; M->IsDummy = 0;
     g_MouseDownLogNum++;
@@ -461,6 +472,7 @@ int GetMouseInputLog2(int* Button, int* ClickX, int* ClickY, int* LogType, int L
     }
     return 0;
 }
+
 
 
 

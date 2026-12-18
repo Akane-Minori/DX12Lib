@@ -37,62 +37,91 @@ extern unsigned int g_GraphicFrameSerial;
 // 文字の絵の種類( 本家の DX_FONT_SRCIMAGETYPE_* のうち、段階2bで使うもの )
 enum GlyphImageType
 {
-	GLYPH_IMAGE_1BIT = 0,           // 1画素 1bit( 通常のフォント。行の先頭は 4 バイト境界 )
-	GLYPH_IMAGE_8BIT_MAX64 = 1,     // 1画素 1バイト、濃さ 0〜64( アンチエイリアス )
-	GLYPH_IMAGE_8BIT_ON_OFF = 2,    // 1画素 1バイト、0 か 0 以外( TextOut 方式 )
-	GLYPH_IMAGE_8BIT_MAX255 = 3,    // 1画素 1バイト、濃さ 0〜255( 縮小方式の 16×16 )
+	// 1画素 1bit( 通常のフォント。行の先頭は 4 バイト境界 )
+	GLYPH_IMAGE_1BIT = 0,
+	// 1画素 1バイト、濃さ 0〜64( アンチエイリアス )
+	GLYPH_IMAGE_8BIT_MAX64 = 1,
+	// 1画素 1バイト、0 か 0 以外( TextOut 方式 )
+	GLYPH_IMAGE_8BIT_ON_OFF = 2,
+	// 1画素 1バイト、濃さ 0〜255( 縮小方式の 16×16 )
+	GLYPH_IMAGE_8BIT_MAX255 = 3,
 };
 
 // 環境依存の部分が作った、文字1つの絵( 本家の FontCacheCharImageBltToHandle に渡すもの )
 struct GlyphImage
 {
-	int AddX;                       // 送り幅( 縮小倍率で割り、縁の分を足した後の値 )
-	bool HasImage;                  // 絵があるか( スペースなどは false )
-	int Type;                       // GlyphImageType
-	int SizeX;                      // 絵の幅
-	int SizeY;                      // 絵の高さ
-	int Pitch;                      // 絵の1行のバイト数
-	int DrawX;                      // 描画位置のずれ( 左 )
-	int DrawY;                      // 描画位置のずれ( 上 )
+	// 送り幅( 縮小倍率で割り、縁の分を足した後の値 )
+	int AddX;
+	// 絵があるか( スペースなどは false )
+	bool HasImage;
+	// GlyphImageType
+	int Type;
+	// 絵の幅
+	int SizeX;
+	// 絵の高さ
+	int SizeY;
+	// 絵の1行のバイト数
+	int Pitch;
+	// 描画位置のずれ( 左 )
+	int DrawX;
+	// 描画位置のずれ( 上 )
+	int DrawY;
 	std::vector<unsigned char> Data;
 };
 
 // ------------------------------------------------------------------------------------------------
 // Windows( GDI )に依存する部分( 本家の DxFontWin.cpp の CreateFontToHandle_PF など )
-//   Windows 以外では、何もしないで失敗( -1 )を返す( この領域の機能は、Windows 専用 )
 // ------------------------------------------------------------------------------------------------
 #ifdef _WIN32
 
 // 環境依存の情報( FontHandleData::PF )
 struct FontPlatformData
 {
-	HDC DC;                         // フォントを選んだままにしておくデバイスコンテキスト
-	HFONT Font;                     // フォント
-	HFONT OldFont;                  // DC に元々選ばれていたフォント
-	int TmAscent;                   // TEXTMETRIC の tmAscent( 文字の絵の上位置の計算に使う )
-	HBITMAP Dib;                    // TextOut 方式で、文字を描く 8bit の画像( 最初に使うときに作る )
-	HBITMAP OldBitmap;              // DC に元々選ばれていた画像
-	unsigned char* DibBits;         // Dib の画素
-	int DibSize;                    // Dib の幅と高さ
-	GLYPHSET* Glyphset;             // フォントが持っている文字の範囲( GetFontUnicodeRanges の結果。取得できなければ nullptr )
+	// フォントを選んだままにしておくデバイスコンテキスト
+	HDC DC;
+	// フォント
+	HFONT Font;
+	// DC に元々選ばれていたフォント
+	HFONT OldFont;
+	// TEXTMETRIC の tmAscent( 文字の絵の上位置の計算に使う )
+	int TmAscent;
+	// TextOut 方式で、文字を描く 8bit の画像( 最初に使うときに作る )
+	HBITMAP Dib;
+	// DC に元々選ばれていた画像
+	HBITMAP OldBitmap;
+	// Dib の画素
+	unsigned char* DibBits;
+	// Dib の幅と高さ
+	int DibSize;
+	// フォントが持っている文字の範囲( GetFontUnicodeRanges の結果。取得できなければ nullptr )
+	GLYPHSET* Glyphset;
 };
 
 // DX_CHARSET_* → GDI の文字セット( 本家の CharSetTable )
 static const BYTE g_CharSetTable[DX_CHARSET_NUM] =
 {
-	DEFAULT_CHARSET,        // DX_CHARSET_DEFAULT
-	SHIFTJIS_CHARSET,       // DX_CHARSET_SHFTJIS
-	HANGUL_CHARSET,         // DX_CHARSET_HANGEUL
-	CHINESEBIG5_CHARSET,    // DX_CHARSET_BIG5
-	GB2312_CHARSET,         // DX_CHARSET_GB2312
-	ANSI_CHARSET,           // DX_CHARSET_WINDOWS_1252
-	ANSI_CHARSET,           // DX_CHARSET_ISO_IEC_8859_15
-	DEFAULT_CHARSET,        // DX_CHARSET_UTF8
+	// DX_CHARSET_DEFAULT
+	DEFAULT_CHARSET,
+	// DX_CHARSET_SHFTJIS
+	SHIFTJIS_CHARSET,
+	// DX_CHARSET_HANGEUL
+	HANGUL_CHARSET,
+	// DX_CHARSET_BIG5
+	CHINESEBIG5_CHARSET,
+	// DX_CHARSET_GB2312
+	GB2312_CHARSET,
+	// DX_CHARSET_WINDOWS_1252
+	ANSI_CHARSET,
+	// DX_CHARSET_ISO_IEC_8859_15
+	ANSI_CHARSET,
+	// DX_CHARSET_UTF8
+	DEFAULT_CHARSET,
 };
 
 // DX_CHARSET_* → GDI の文字セット( 範囲外は DEFAULT_CHARSET。本家は範囲外を見ない )
 int GraphicText_GetWinCharSet(int CharSet)
 {
+	// Windows 以外では、何もしないで失敗( -1 )を返す( この領域の機能は、Windows 専用 )
 	if (CharSet < 0 || CharSet >= DX_CHARSET_NUM) return DEFAULT_CHARSET;
 	return g_CharSetTable[CharSet];
 }
@@ -136,7 +165,8 @@ static int CALLBACK FindFontProc(const LOGFONTW* LogFont, const TEXTMETRICW*, DW
 	if (std::wcscmp(LogFont->lfFaceName, data->Name) == 0)
 	{
 		data->Found = true;
-		return 0;   // 見つかったので、列挙を止める
+		// 見つかったので、列挙を止める
+		return 0;
 	}
 	return 1;
 }
@@ -387,10 +417,10 @@ ERR:
 
 // ------------------------------------------------------------------------------------------------
 // TextOut 方式で、文字を描くための 8bit の画像を用意する( 本家の SetupFontCache_PF と Timing0 )
-//   幅と高さは MaxWidth。文字色は白、背景は黒( 塗りつぶし )。256 階調のグレーのパレット
 // ------------------------------------------------------------------------------------------------
 static bool EnsureTextOutDib(FontHandleData* Font, FontPlatformData* pf)
 {
+	// 幅と高さは MaxWidth。文字色は白、背景は黒( 塗りつぶし )。256 階調のグレーのパレット
 	if (pf->Dib != nullptr) return true;
 
 	struct
@@ -401,7 +431,8 @@ static bool EnsureTextOutDib(FontHandleData* Font, FontPlatformData* pf)
 	std::memset(&info, 0, sizeof(info));
 	info.Header.biSize = sizeof(BITMAPINFOHEADER);
 	info.Header.biWidth = Font->MaxWidth;
-	info.Header.biHeight = -Font->MaxWidth;    // 上から下へ並べる
+	// 上から下へ並べる
+	info.Header.biHeight = -Font->MaxWidth;
 	info.Header.biPlanes = 1;
 	info.Header.biBitCount = 8;
 	info.Header.biCompression = BI_RGB;
@@ -429,15 +460,15 @@ static bool EnsureTextOutDib(FontHandleData* Font, FontPlatformData* pf)
 
 // ------------------------------------------------------------------------------------------------
 // 文字1つの情報と絵( 本家の FontCacheCharAddToHandle_Timing1_PF )
-//   GetGlyphOutline が使えるフォント：送り幅は gmCellIncX を縮小倍率で割って四捨五入し、縁つきは縁の2倍を足す
-//     通常は GGO_BITMAP( 1bit )、アンチエイリアスは GGO_GRAY8_BITMAP( 65 階調 )
-//     絵の上位置 = tmAscent - gmptGlyphOrigin.y
-//   TextOut 方式のフォント：送り幅は GetTextExtentPoint32 の幅。絵は 8bit( 0 か 0 以外 )
-//   縮小方式( 4×4、8×8、16×16 )：倍率の大きさで GGO_BITMAP( 1bit )を取り、倍率四方の画素ごとに、立っている画素を数えて縮める
-//     ( 4×4 は 数 × 4、8×8 は 数 で 0〜64、16×16 は 数( 255 まで )で 0〜255 )。縮めた絵の大きさと位置は、本家の式
 // ------------------------------------------------------------------------------------------------
 static int TextPlatform_GetGlyph(FontHandleData* Font, unsigned int CharCode, GlyphImage* Out)
 {
+	// GetGlyphOutline が使えるフォント：送り幅は gmCellIncX を縮小倍率で割って四捨五入し、縁つきは縁の2倍を足す
+	//   通常は GGO_BITMAP( 1bit )、アンチエイリアスは GGO_GRAY8_BITMAP( 65 階調 )
+	//   絵の上位置 = tmAscent - gmptGlyphOrigin.y
+	// TextOut 方式のフォント：送り幅は GetTextExtentPoint32 の幅。絵は 8bit( 0 か 0 以外 )
+	// 縮小方式( 4×4、8×8、16×16 )：倍率の大きさで GGO_BITMAP( 1bit )を取り、倍率四方の画素ごとに、立っている画素を数えて縮める
+	//   ( 4×4 は 数 × 4、8×8 は 数 で 0〜64、16×16 は 数( 255 まで )で 0〜255 )。縮めた絵の大きさと位置は、本家の式
 	Out->AddX = 0;
 	Out->HasImage = false;
 	Out->Type = GLYPH_IMAGE_1BIT;
@@ -581,8 +612,10 @@ static int TextPlatform_GetGlyph(FontHandleData* Font, unsigned int CharCode, Gl
 					}
 				}
 				int v = count;
-				if (scale == 4) v = count << 2;               // 0〜16 → 0〜64
-				else if (scale == 16 && v > 255) v = 255;     // 0〜256 → 0〜255
+				// 0〜16 → 0〜64
+				if (scale == 4) v = count << 2;
+				// 0〜256 → 0〜255
+				else if (scale == 16 && v > 255) v = 255;
 				scaled[(size_t)oy * sizeX + ox] = (unsigned char)v;
 			}
 		}
@@ -613,14 +646,16 @@ static int TextPlatform_UpdateRegion(int GrHandle, int X, int Y, int Width, int 
 	return GraphicImage_UpdateRegion(GrHandle, X, Y, Width, Height, Rgba, SrcPitch);
 }
 
-#else   // _WIN32
+// _WIN32
+#else
 
 static int TextPlatform_Create(FontHandleData*) { return -1; }
 static void TextPlatform_Destroy(FontHandleData*) {}
 static int TextPlatform_GetGlyph(FontHandleData*, unsigned int, GlyphImage*) { return -1; }
 static int TextPlatform_UpdateRegion(int, int, int, int, int, const unsigned char*, int) { return -1; }
 
-#endif  // _WIN32
+// _WIN32
+#endif
 
 
 
@@ -695,11 +730,11 @@ void TextGlyph_Cleanup(FontHandleData* Font)
 
 // ------------------------------------------------------------------------------------------------
 // キャッシュの大きさと、入る文字の数を決める( 本家の SetupFontCache のテクスチャ使用時 )
-//   8x8 から始めて、縦と横を交互に 2 倍にしていく。次のどれかで止める：
-//     入る文字数が 2024 以上( 2024 にする )、面積が画面の 85% 以上で 10 文字以上入る、最大の大きさ( 8192 )に達した
 // ------------------------------------------------------------------------------------------------
 bool SetupCacheLayout(FontHandleData* Font, FontGlyphCache* Cache)
 {
+	// 8x8 から始めて、縦と横を交互に 2 倍にしていく。次のどれかで止める：
+	//   入る文字数が 2024 以上( 2024 にする )、面積が画面の 85% 以上で 10 文字以上入る、最大の大きさ( 8192 )に達した
 	if (Cache->LayoutReady) return true;
 	const int maxWidth = Font->MaxWidth;
 	if (maxWidth <= 0) return false;
@@ -714,7 +749,8 @@ bool SetupCacheLayout(FontHandleData* Font, FontGlyphCache* Cache)
 
 	const int maxSizeW = 8192;
 	const int maxSizeH = 8192;
-	const int maxCharNum = 2024;    // 本家の FONT_CACHE_MAXNUM
+	// 本家の FONT_CACHE_MAXNUM
+	const int maxCharNum = 2024;
 
 	int cx = 8, cy = 8;
 	int charNum = 0;
@@ -809,19 +845,22 @@ static inline void PutPixel(unsigned char* Dest, int R, int G, int B, int A)
 // 縁の形( 本家の _FontEdgePattern。縁の太さ 2〜4 )。太さ 1 は、テクスチャ方式では 3x3 の全部( 8 近傍 )
 static const unsigned char g_FontEdgePattern[4][9][9] =
 {
-	{	// 1( 使わない。テクスチャ方式は、3x3 の全部 )
+	// 1( 使わない。テクスチャ方式は、3x3 の全部 )
+	{
 		{0,1,0},
 		{1,1,1},
 		{0,1,0},
 	},
-	{	// 2
+	// 2
+	{
 		{0,1,1,1,0},
 		{1,1,1,1,1},
 		{1,1,1,1,1},
 		{1,1,1,1,1},
 		{0,1,1,1,0},
 	},
-	{	// 3
+	// 3
+	{
 		{0,0,0,1,0,0,0},
 		{0,1,1,1,1,1,0},
 		{0,1,1,1,1,1,0},
@@ -830,7 +869,8 @@ static const unsigned char g_FontEdgePattern[4][9][9] =
 		{0,1,1,1,1,1,0},
 		{0,0,0,1,0,0,0},
 	},
-	{	// 4
+	// 4
+	{
 		{0,0,1,1,1,1,1,0,0},
 		{0,1,1,1,1,1,1,1,0},
 		{1,1,1,1,1,1,1,1,1},
@@ -1063,10 +1103,10 @@ static void WriteGlyphCell(FontHandleData* Font, FontGlyphCache* Cache, const Fo
 
 // ------------------------------------------------------------------------------------------------
 // 文字の情報( キャッシュに無ければ、環境依存の部分に聞いて、マスに入れる )
-//   テクスチャが用意できないときは、送り幅だけ返す( キャッシュには入れない )
 // ------------------------------------------------------------------------------------------------
 bool TextGlyph_Get(FontHandleData* Font, unsigned int CharCode, FontGlyph* Glyph)
 {
+	// テクスチャが用意できないときは、送り幅だけ返す( キャッシュには入れない )
 	FontGlyphCache* cache = Font->GlyphCache;
 	if (cache == nullptr) return false;
 
@@ -1175,4 +1215,5 @@ int TextGlyph_GetCacheGraph(FontHandleData* Font)
 	if (Font->GlyphCache == nullptr) return -1;
 	return Font->GlyphCache->Graph;
 }
+
 

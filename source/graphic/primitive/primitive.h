@@ -10,23 +10,32 @@
 // 点・線・四角の集合を描くためのデータ( 本家と同じ並び。color は 0xRRGGBB、pal は 0〜255 のα )
 typedef struct tagPOINTDATA
 {
-	int          x, y;		// 座標
-	unsigned int color;		// 色
-	int          pal;		// パラメータ
+	// 座標
+	int          x, y;
+	// 色
+	unsigned int color;
+	// パラメータ
+	int          pal;
 } POINTDATA, *LPPOINTDATA;
 
 typedef struct tagLINEDATA
 {
-	int          x1, y1, x2, y2;	// 座標
-	unsigned int color;				// 色
-	int          pal;				// パラメータ
+	// 座標
+	int          x1, y1, x2, y2;
+	// 色
+	unsigned int color;
+	// パラメータ
+	int          pal;
 } LINEDATA, *LPLINEDATA;
 
 typedef struct tagRECTDATA
 {
-	int          x1, y1, x2, y2;	// 座標
-	unsigned int color;				// 色
-	int          pal;				// パラメータ
+	// 座標
+	int          x1, y1, x2, y2;
+	// 色
+	unsigned int color;
+	// パラメータ
+	int          pal;
 } RECTDATA, *LPRECTDATA;
 
 // DxLib互換の図形描画関数
@@ -62,3 +71,4 @@ int DrawTriangleAA(float x1, float y1, float x2, float y2, float x3, float y3, u
 
 // 指定座標の色を取得する( 0xff000000 | R<<16 | G<<8 | B。範囲外・失敗は 0xffffffff )
 unsigned int GetPixel(int x, int y);
+

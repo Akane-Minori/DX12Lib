@@ -1,4 +1,4 @@
-﻿#include "image_internal.h"
+#include "image_internal.h"
 #include "../graphic_internal.h" 
 #include "../screen/screen.h"
 #include <graphic/screen/screen_internal.h>
@@ -9,13 +9,17 @@
 
 
 Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;
-static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_ImagePsoCache[RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount]; // [ブレンドの種類][形式][サンプル数]
+// [ブレンドの種類][形式][サンプル数]
+static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_ImagePsoCache[RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount];
+// 軽いシェーダー版( アルファブレンド、Zバッファなし )
+static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_ImageSimplePsoCache[ScreenFormat_Count][GraphicSampleIndexCount];
 // Zバッファを使う PSO( 設定の組み合わせが多いので、使うときに作って、map に入れる )。キー：[ブレンドの種類][形式][サンプル数][ZKey][Zバッファの形式]
 static std::map<std::tuple<int, int, int, unsigned long long, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_ImageZPsoCache;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pImageInstanceVB;
 UINT g_ImageInstanceVBUsed = 0;
 
-std::vector<ImageInstanceData> g_ImageInstances;
+ImageInstanceData* g_pImageInstanceMapped = nullptr;
+UINT g_ImageInstanceCount = 0;
 
 
 
@@ -23,11 +27,11 @@ std::vector<ImageInstanceData> g_ImageInstances;
 
 // ------------------------------------------------------------------------------------------------
 // 画像描画用のルートシグネチャ・PSO・インスタンスバッファを作る
-// ( 頂点自体はSV_VertexIDで4隅を生成し、位置・回転・拡縮等は「1枚描くごとに1つ進む」
-//   インスタンスデータとして渡す。回転計算は全て頂点シェーダー側(GPU)で行う )
 // ------------------------------------------------------------------------------------------------
 static int CreateImageRootSignatureAndPSO()
 {
+	// ( 頂点自体はSV_VertexIDで4隅を生成し、位置・回転・拡縮等は「1枚描くごとに1つ進む」
+	//   インスタンスデータとして渡す。回転計算は全て頂点シェーダー側(GPU)で行う )
 	// ルート定数(b0): ScreenSize(2個、NDC変換に使う)
 	D3D12_ROOT_PARAMETER rootParams[5] = {};
 	rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -113,7 +117,7 @@ static int CreateImageRootSignatureAndPSO()
 
 	D3D12_RESOURCE_DESC bufDesc = {};
 	bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-	bufDesc.Width = sizeof(ImageInstanceData) * MaxFrameImageInstanceCount;
+	bufDesc.Width = (UINT64)sizeof(ImageInstanceData) * MaxFrameImageInstanceCount * FrameSlotCount;
 	bufDesc.Height = 1;
 	bufDesc.DepthOrArraySize = 1;
 	bufDesc.MipLevels = 1;
@@ -123,6 +127,13 @@ static int CreateImageRootSignatureAndPSO()
 	HRESULT hr3 = g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufDesc,
 		D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&g_pImageInstanceVB));
 	if (FAILED(hr3)) return -1;
+
+	// アップロードヒープは、Map したままにできる( バッファの解放で、Map も解ける )。CPU からは読まない
+	const D3D12_RANGE noRead = { 0, 0 };
+	void* mapped = nullptr;
+	if (FAILED(g_pImageInstanceVB->Map(0, &noRead, &mapped))) return -1;
+	g_pImageInstanceMapped = (ImageInstanceData*)mapped;
+	g_ImageInstanceCount = 0;
 
 	return 0;
 }
@@ -146,6 +157,8 @@ static int GraphicHandle_Terminate(HandleInfo* Info)
 
 	// 画面は、記録中のコマンドリストが参照している場合があるので、GPU が使い終わってから解放する
 	if (data->IsScreen && g_pQueue != nullptr && g_pFence != nullptr) Screen_SyncGpu();
+	// GPU が実行中のフレームが、この画像を使っているかもしれないので、そのフレームが終わってから解放する
+	else if (g_pQueue != nullptr && g_pFence != nullptr) Screen_WaitPendingFrame();
 
 	data->Texture.Reset();
 	data->MsTexture.Reset();
@@ -197,7 +210,8 @@ int GraphicImage_Init()
 
 	if (CreateImageRootSignatureAndPSO() != 0)
 	{
-		HandleTable_Terminate(GraphicImage_GetTable()); // 失敗時は GraphicImage_End が呼ばれないので、ここで閉じる
+		// 失敗時は GraphicImage_End が呼ばれないので、ここで閉じる
+		HandleTable_Terminate(GraphicImage_GetTable());
 		return -1;
 	}
 
@@ -229,12 +243,14 @@ static const D3D12_INPUT_ELEMENT_DESC g_ImageInputLayout[] = {
 	{ "TEXCOORD", 7, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 112, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
 };
 
-ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat)
+ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat, bool Simple)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
 	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count + Graphic_GetCustomBlendCount()) return nullptr;
 	if (DepthFormat < 0 || DepthFormat > 2) return nullptr;
-	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = (ZKey == 0 && Blend < RenderBlend_Count)
+	const bool useSimple = Simple && ZKey == 0 && Blend == RenderBlend_Alpha;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = useSimple ? g_ImageSimplePsoCache[Format][sampleIndex]
+		: (ZKey == 0 && Blend < RenderBlend_Count)
 		? g_ImagePsoCache[Blend][Format][sampleIndex]
 		: g_ImageZPsoCache[std::make_tuple(Blend, (int)Format, sampleIndex, ZKey, DepthFormat)];
 	if (slot) return slot.Get();
@@ -242,7 +258,8 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
 	psoDesc.pRootSignature = g_pImageRootSignature.Get();
 	psoDesc.VS = { g_ImageVS, sizeof(g_ImageVS) };
-	psoDesc.PS = { g_ImagePS, sizeof(g_ImagePS) };
+	if (useSimple) psoDesc.PS = { g_ImageSimplePS, sizeof(g_ImageSimplePS) };
+	else psoDesc.PS = { g_ImagePS, sizeof(g_ImagePS) };
 	psoDesc.InputLayout = { g_ImageInputLayout, _countof(g_ImageInputLayout) };
 	psoDesc.SampleMask = UINT_MAX;
 	psoDesc.NumRenderTargets = 1;
@@ -263,7 +280,8 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 		psoDesc.DSVFormat = Screen_DepthFormatOf(DepthFormat);
 		psoDesc.DepthStencilState.DepthEnable = TRUE;
 		psoDesc.DepthStencilState.DepthWriteMask = write ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-		psoDesc.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)cmpType; // DX_CMP_* と D3D12_COMPARISON_FUNC は、同じ番号( 1：NEVER 〜 8：ALWAYS )
+		// DX_CMP_* と D3D12_COMPARISON_FUNC は、同じ番号( 1：NEVER 〜 8：ALWAYS )
+		psoDesc.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)cmpType;
 		psoDesc.RasterizerState.DepthBias = bias;
 		psoDesc.RasterizerState.DepthBiasClamp = 0.0f;
 		psoDesc.RasterizerState.SlopeScaledDepthBias = 0.0f;
@@ -279,6 +297,10 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 	}
 	return slot.Get();
 }
+
+
+
+
 
 
 

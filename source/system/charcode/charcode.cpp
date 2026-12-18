@@ -2,12 +2,42 @@
 #include "charcode_internal.h"
 #include <string.h>
 #include <string>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 // ------------------------------------------------------------------------------------------------
 // 設定値
-// ( 本家は使うときに初期化するが、ここでは静的変数の初期値で済ませる )
 // ------------------------------------------------------------------------------------------------
-static int g_UseCharCodeFormat = DX_CHARCODEFORMAT_UTF8;
+
+// 文字列の引数の既定の文字コード形式
+// Windows は、本家と同じく GetOEMCP で決める( 日本語環境は Shift-JIS。該当なしも Shift-JIS )
+// Windows 以外は UTF-8( 本家と同じ )
+static int GetDefaultCharCodeFormat(void)
+{
+	// ( 本家は使うときに初期化するが、ここでは静的変数の初期値で済ませる )
+#ifdef _WIN32
+	switch (GetOEMCP())
+	{
+	case DX_CHARCODEFORMAT_UHC:            return DX_CHARCODEFORMAT_UHC;
+	case DX_CHARCODEFORMAT_BIG5:           return DX_CHARCODEFORMAT_BIG5;
+	case DX_CHARCODEFORMAT_GB2312:         return DX_CHARCODEFORMAT_GB2312;
+	case DX_CHARCODEFORMAT_WINDOWS_1252:   return DX_CHARCODEFORMAT_WINDOWS_1252;
+	case DX_CHARCODEFORMAT_ISO_IEC_8859_15: return DX_CHARCODEFORMAT_ISO_IEC_8859_15;
+	default:                               return DX_CHARCODEFORMAT_SHIFTJIS;
+	}
+#else
+	return DX_CHARCODEFORMAT_UTF8;
+#endif
+}
+
+static int g_UseCharCodeFormat = GetDefaultCharCodeFormat();
 static int g_Use_wchar_t_CharCodeFormat = sizeof(wchar_t) > 2 ? DX_CHARCODEFORMAT_UTF32LE : DX_CHARCODEFORMAT_UTF16LE;
 
 // ------------------------------------------------------------------------------------------------
@@ -117,12 +147,12 @@ int ConvertStringCharCodeFormat(int SrcCharCodeFormat, const void* SrcString, in
 
 // ------------------------------------------------------------------------------------------------
 // 本家の ConvString_<元>_TO_<先>( 表を使わない組 )
-//   元：UTF-8、UTF-16LE、UTF-16BE、UTF-32LE、UTF-32BE  先：ASCII、UTF-8、UTF-16LE、UTF-16BE、UTF-32LE、UTF-32BE
-//   1文字ずつ Unicode を経由する。先で表せない文字、バッファに入らない文字は、書かずに飛ばす。
-//   元がヌル文字、または UTF-8 の不正な先頭バイトのときは、そこで変換を打ち切る( 本家のまま )
 // ------------------------------------------------------------------------------------------------
 static bool IsDirectSrcFormat(int Fmt)
 {
+	// 元：UTF-8、UTF-16LE、UTF-16BE、UTF-32LE、UTF-32BE  先：ASCII、UTF-8、UTF-16LE、UTF-16BE、UTF-32LE、UTF-32BE
+	// 1文字ずつ Unicode を経由する。先で表せない文字、バッファに入らない文字は、書かずに飛ばす。
+	// 元がヌル文字、または UTF-8 の不正な先頭バイトのときは、そこで変換を打ち切る( 本家のまま )
 	return Fmt == DX_CHARCODEFORMAT_SHIFTJIS || Fmt == DX_CHARCODEFORMAT_UTF8 || Fmt == DX_CHARCODEFORMAT_UTF16LE || Fmt == DX_CHARCODEFORMAT_UTF16BE ||
 		Fmt == DX_CHARCODEFORMAT_UTF32LE || Fmt == DX_CHARCODEFORMAT_UTF32BE;
 }
@@ -230,7 +260,8 @@ static bool SrcCodeUnicode(int Fmt, const unsigned char*& S, unsigned int& U, si
 		I++;
 		return U != 0;
 
-	default:	// DX_CHARCODEFORMAT_UTF32BE
+	// DX_CHARCODEFORMAT_UTF32BE
+	default:
 		U = ((unsigned int)S[0] << 24) | ((unsigned int)S[1] << 16) | ((unsigned int)S[2] << 8) | (unsigned int)S[3];
 		S += 4;
 		I++;
@@ -330,7 +361,8 @@ static void DestCodeUnicode(int Fmt, unsigned char*& D, unsigned int Code, size_
 		else if (Code <= 0x1fffff) n = 4;
 		else if (Code <= 0x3ffffff) n = 5;
 		else if (Code <= 0x7fffffff) n = 6;
-		else return;	// 表せない文字は、何も書かない
+		// 表せない文字は、何も書かない
+		else return;
 		if (D != nullptr)
 		{
 			if (BufferBytes - Size < (size_t)n + 1) return;
@@ -367,7 +399,8 @@ static void DestCodeUnicode(int Fmt, unsigned char*& D, unsigned int Code, size_
 		Size += 4;
 		return;
 
-	default:	// DX_CHARCODEFORMAT_UTF32BE
+	// DX_CHARCODEFORMAT_UTF32BE
+	default:
 		if (D != nullptr)
 		{
 			if (BufferBytes - Size < 4 + 4) return;
@@ -423,11 +456,11 @@ static int ConvStringUnicode(const char* Src, int SrcStrLength, int SrcFmt, char
 
 // ------------------------------------------------------------------------------------------------
 // 本家の GetCharCode_inline
-//   １文字の文字コードと、文字のバイト数を取得する。ヌル文字、不正な文字は 0 を返す
-//   I に、読んだ分を足す( 単位は本家のまま。UTF-16、UTF-32 はコード単位、それ以外はバイト )
 // ------------------------------------------------------------------------------------------------
 unsigned int GetCharCodeInline(const char* CharCode, int Fmt, int* CharBytes, size_t& I)
 {
+	// １文字の文字コードと、文字のバイト数を取得する。ヌル文字、不正な文字は 0 を返す
+	// I に、読んだ分を足す( 単位は本家のまま。UTF-16、UTF-32 はコード単位、それ以外はバイト )
 	const unsigned char* p = (const unsigned char*)CharCode;
 	unsigned int destCode = 0;
 
@@ -564,11 +597,11 @@ unsigned int GetCharCodeInline(const char* CharCode, int Fmt, int* CharBytes, si
 
 // ------------------------------------------------------------------------------------------------
 // 本家の PutCharCode_BufferBytes_inline
-//   文字コードを、指定の形式の文字にして書く( ヌル文字は足さない )。戻り値：書いたバイト数( 0：書けない )
-//   Dest が nullptr のときは、書かずに、バイト数だけ返す
 // ------------------------------------------------------------------------------------------------
 size_t PutCharCodeBufferBytes(unsigned int Code, int Fmt, char* Dest, size_t DestBufferBytes)
 {
+	// 文字コードを、指定の形式の文字にして書く( ヌル文字は足さない )。戻り値：書いたバイト数( 0：書けない )
+	// Dest が nullptr のときは、書かずに、バイト数だけ返す
 	unsigned char* d = (unsigned char*)Dest;
 
 	switch (Fmt)
@@ -743,10 +776,10 @@ size_t PutCharCodeBufferBytes(unsigned int Code, int Fmt, char* Dest, size_t Des
 
 // ------------------------------------------------------------------------------------------------
 // 本家の ConvCharCode_inline
-//   文字コードを、指定の形式の文字コードにする。先に無い文字は 0
 // ------------------------------------------------------------------------------------------------
 unsigned int ConvCharCodeInline(unsigned int SrcCharCode, int SrcFmt, int DestFmt)
 {
+	// 文字コードを、指定の形式の文字コードにする。先に無い文字は 0
 	if (SrcFmt == DestFmt)
 	{
 		return SrcCharCode;
@@ -820,10 +853,10 @@ unsigned int ConvCharCodeInline(unsigned int SrcCharCode, int SrcFmt, int DestFm
 
 // ------------------------------------------------------------------------------------------------
 // 同じ形式どうしの変換( 本家の ConvString の、単純な文字列コピー )
-//   コード単位ごとにコピーする。バッファに入る分で止め、ヌル文字を足す。戻り値：ヌル文字を含むバイト数
 // ------------------------------------------------------------------------------------------------
 static int ConvStringCopy(const char* Src, int SrcStrLength, int Unit, char* Dest, size_t BufferBytes)
 {
+	// コード単位ごとにコピーする。バッファに入る分で止め、ヌル文字を足す。戻り値：ヌル文字を含むバイト数
 	if (Dest != nullptr && BufferBytes < (size_t)Unit)
 	{
 		return 0;
@@ -870,10 +903,10 @@ static int ConvStringCopy(const char* Src, int SrcStrLength, int Unit, char* Des
 
 // ------------------------------------------------------------------------------------------------
 // 共通の変換( 本家の ConvString の、組ごとの関数が無いときの処理 )
-//   元の文字を 1 文字ずつ得て、先の形式の文字コードにして書く。先に無い文字、バッファに入らない文字は、書かずに飛ばす
 // ------------------------------------------------------------------------------------------------
 static int ConvStringGeneric(const char* Src, int SrcStrLength, int SrcFmt, char* Dest, size_t BufferBytes, int DestFmt)
 {
+	// 元の文字を 1 文字ずつ得て、先の形式の文字コードにして書く。先に無い文字、バッファに入らない文字は、書かずに飛ばす
 	const unsigned char* srcStr = (const unsigned char*)Src;
 	unsigned char* destStr = (unsigned char*)Dest;
 	size_t destSize = 0;
@@ -957,13 +990,14 @@ int ConvString(const char* Src, int SrcStrLength, int SrcCharCodeFormat, char* D
 }
 
 // ------------------------------------------------------------------------------------------------
-// 文字数と位置( 本家の GetStringPoint など。本家は、文字を 1 文字ずつ GetCharCode で読み、0 で止まる )
-//   文字の長さは、GetCharBytes( 設定中の文字コード形式 )で求める
-//   String が NULL なら、0( WithStrLen 版は -1 )。本家は、NULL を考えていない
+// 文字数と位置
 // ------------------------------------------------------------------------------------------------
 // 文字列の終わり( コード単位が全て 0 )か
 static bool IsEndOfString(int CharCodeFormat, const char* P)
 {
+	// 文字数と位置( 本家の GetStringPoint など。本家は、文字を 1 文字ずつ GetCharCode で読み、0 で止まる )
+	//   文字の長さは、GetCharBytes( 設定中の文字コード形式 )で求める
+	//   String が NULL なら、0( WithStrLen 版は -1 )。本家は、NULL を考えていない
 	const int unit = GetUnitSize(CharCodeFormat);
 	if (unit < 1) return P[0] == 0;
 	for (int i = 0; i < unit; i++)
@@ -1044,3 +1078,4 @@ int GetStringPoint2WithStrLen(const char* String, size_t StringLength, int Point
 	if (!CopyWithStrLen(String, StringLength, &copy)) return -1;
 	return GetStringPoint2(copy.c_str(), Point);
 }
+

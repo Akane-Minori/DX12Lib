@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <d3d12.h>
 #include <vector>
 #include <wrl/client.h>
@@ -7,10 +7,13 @@
 #include "../../system/handle/handle_internal.h"
 
 #include "../graphic_internal.h"
+#include "image.h"
 #include "image_vs.h"
 #include "image_ps.h"
+#include "image_simple_ps.h"
 
-const UINT MaxImageInstanceCount = 8192; // 1回のバッチで連続描画できる画像の上限(仮)
+// 1回のバッチで連続描画できる画像の上限( 1024 個 = 128KB。大きいと、積む領域が CPU キャッシュから溢れて、積むのが遅くなる )
+const UINT MaxImageInstanceCount = 1024;
 
 // 1フレーム分のバッファの大きさ(画像の個数)。使い方は primitive_internal.h の MaxFrame~ と同じ
 const UINT MaxFrameImageInstanceCount = 65536;
@@ -18,14 +21,22 @@ const UINT MaxFrameImageInstanceCount = 65536;
 // 画像1枚分の描画パラメータ(インスタンスバッファに積む。回転等の計算はGPU側で行う)
 struct ImageInstanceData
 {
-	float PosX, PosY, SizeX, SizeY;          // instData0
-	float CenterX, CenterY, ExRateX, Angle;  // instData1
-	float FlipX, FlipY, Alpha, ExRateY;      // instData2
-	float UvLeft, UvTop, UvWidth, UvHeight;  // instData3( テクスチャ全体を 0〜1 とした割合 )
-	float BrightRed, BrightGreen, BrightBlue, DrawMode; // instData4( 明るさは 0〜1、DrawMode は DX_DRAWMODE_* の値 )
-	float BlendType, BlendParam0, BlendParam1, IgnoreTexAlpha;          // instData5( BlendType：0 なし、1 通常、2 ワイプ、3 α。IgnoreTexAlpha：1 なら、テクスチャのαを無視する )
-	float BlendOriginX, BlendOriginY, BlendWidth, BlendHeight;         // instData6( ブレンド画像の左上の画面座標と、大きさ(px) )
-	float BlendUvLeft, BlendUvTop, BlendUvWidth, BlendUvHeight;        // instData7( ブレンド画像の、テクスチャ内の矩形。0〜1 )
+	// instData0
+	float PosX, PosY, SizeX, SizeY;
+	// instData1
+	float CenterX, CenterY, ExRateX, Angle;
+	// instData2
+	float FlipX, FlipY, Alpha, ExRateY;
+	// instData3( テクスチャ全体を 0〜1 とした割合 )
+	float UvLeft, UvTop, UvWidth, UvHeight;
+	// instData4( 明るさは 0〜1、DrawMode は DX_DRAWMODE_* の値 )
+	float BrightRed, BrightGreen, BrightBlue, DrawMode;
+	// instData5( BlendType：0 なし、1 通常、2 ワイプ、3 α。IgnoreTexAlpha：1 なら、テクスチャのαを無視する )
+	float BlendType, BlendParam0, BlendParam1, IgnoreTexAlpha;
+	// instData6( ブレンド画像の左上の画面座標と、大きさ(px) )
+	float BlendOriginX, BlendOriginY, BlendWidth, BlendHeight;
+	// instData7( ブレンド画像の、テクスチャ内の矩形。0〜1 )
+	float BlendUvLeft, BlendUvTop, BlendUvWidth, BlendUvHeight;
 };
 
 // 読み込んだ画像1枚分の情報
@@ -33,7 +44,8 @@ struct ImageInstanceData
 //   初期値が 0 でないものは GraphicHandle_Initialize(image_init.cpp)で設定する )
 struct GraphicHandleData
 {
-	HandleInfo Info; // 共通ヘッダ(必ず先頭)
+	// 共通ヘッダ(必ず先頭)
+	HandleInfo Info;
 
 	Microsoft::WRL::ComPtr<ID3D12Resource> Texture;
 	D3D12_GPU_DESCRIPTOR_HANDLE SrvGpuHandle;
@@ -45,28 +57,35 @@ struct GraphicHandleData
 	// ( 派生ハンドルでなければ 0。そのときは Width、Height がテクスチャ全体の大きさ )
 	int TexWidth;
 	int TexHeight;
-	int SrcX; // テクスチャ内での左上の位置(px)。派生ハンドルでなければ 0
+	// テクスチャ内での左上の位置(px)。派生ハンドルでなければ 0
+	int SrcX;
 	int SrcY;
 
 	// MakeScreenで作成した「描画対象にできるグラフィックハンドル」の場合のみ使用
-	ScreenFormat Format; // MakeScreen の画面の形式( それ以外の画像は RGBA8。calloc で 0 のとき RGBA8 )
+	// MakeScreen の画面の形式( それ以外の画像は RGBA8。calloc で 0 のとき RGBA8 )
+	ScreenFormat Format;
 	// マルチサンプルの画面( Samples が 2 以上 )の場合のみ使用。
 	// 描画は MsTexture( マルチサンプル、RTV もこちら )に行い、画像として読むときや GetPixel、コピーの前に、
 	// Texture( 通常のテクスチャ )へ変換( Resolve )する。Texture の状態( CurrentState )は、普段は PIXEL_SHADER_RESOURCE のまま
 	Microsoft::WRL::ComPtr<ID3D12Resource> MsTexture;
-	int Samples;   // 0 か 1:マルチサンプルなし。2、4、8:マルチサンプルの画面
-	bool MsDirty;  // MsTexture に、まだ Texture へ変換していない描画があるか
+	// 0 か 1:マルチサンプルなし。2、4、8:マルチサンプルの画面
+	int Samples;
+	// MsTexture に、まだ Texture へ変換していない描画があるか
+	bool MsDirty;
 	bool IsScreen;
-	bool ScreenHasAlpha; // MakeScreen の UseAlphaChannel( 画面の保存で、αを書くか )
+	// MakeScreen の UseAlphaChannel( 画面の保存で、αを書くか )
+	bool ScreenHasAlpha;
 	D3D12_CPU_DESCRIPTOR_HANDLE ScreenRtvHandle;
-	UINT ScreenRtvIndex; // RTVヒープ内のスロット番号(削除時に g_ScreenRtvUsed へ返却する)
+	// RTVヒープ内のスロット番号(削除時に g_ScreenRtvUsed へ返却する)
+	UINT ScreenRtvIndex;
 	// Zバッファ( 深度バッファ )。使う設定になったとき、または ClearDrawScreenZBuffer で、初めて作る。作ってあるときだけ有効
 	// ( DSV は、画面用 DSV ヒープの「1 + ScreenRtvIndex」番。サンプル数は、画面と同じ )
 	Microsoft::WRL::ComPtr<ID3D12Resource> DepthTexture;
 	// 専用のZバッファを持つか( MakeScreen で、作成設定のとおりに決まる。SetUseGraphZBuffer で変えられる )
 	// 持たない画面は、Zバッファを使うとき、SetDrawZBuffer で指定した画像か、裏画面のものを使う( 本家と同じ )
 	bool ZBufferFlag;
-	int ZBufferFormat; // 専用のZバッファの形式( 0：16ビット、1：24ビット、2：32ビット。calloc で 0 のとき 16 ビット )
+	// 専用のZバッファの形式( 0：16ビット、1：24ビット、2：32ビット。calloc で 0 のとき 16 ビット )
+	int ZBufferFormat;
 	D3D12_RESOURCE_STATES CurrentState;
 };
 
@@ -80,9 +99,11 @@ GraphicHandleData* GraphicImage_Find(int GrHandle);
 // ---- 画像描画用(インスタンシング) ----
 extern Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pImageRootSignature;
 // 画像描画用の描画設定(PSO)を取得する。形式・サンプル数ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
-ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0); // ZKey が 0 以外なら、Zバッファを使う PSO( DrawSetting_GetZKey2D の値 )。DepthFormat は、Zバッファの形式( 0：16ビット、1：24ビット、2：32ビット )
+// ZKey が 0 以外なら、Zバッファを使う PSO( DrawSetting_GetZKey2D の値 )。DepthFormat は、Zバッファの形式( 0：16ビット、1：24ビット、2：32ビット )
+ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0, bool Simple = false);
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pImageInstanceVB;
-extern UINT g_ImageInstanceVBUsed;    // 今フレームで使った個数
+// 今フレームで使った個数
+extern UINT g_ImageInstanceVBUsed;
 
 // SRV用ディスクリプタヒープ(全LoadGraph/MakeScreenで共有、最大枚数は仮で決め打ち)
 extern const UINT MaxTextureCount;
@@ -100,7 +121,10 @@ extern UINT64 g_UploadFenceValue;
 
 
 
-extern std::vector<ImageInstanceData> g_ImageInstances;
+// 画像のインスタンスは、アップロード用バッファ( Map したまま )に直接書く。書き込み専用なので、読み返さない
+extern ImageInstanceData* g_pImageInstanceMapped;
+// 今のバッチに積んだ個数( 書く場所は g_ImageInstanceVBUsed の続き )
+extern UINT g_ImageInstanceCount;
 
 
 
@@ -124,9 +148,12 @@ bool GraphicImage_GetScreenTarget(int GrHandle, ID3D12Resource** ppResource,
 void GraphicImage_TransitionScreenToRenderTarget(int GrHandle);
 // MakeScreenの画面をシェーダーリソース状態に遷移させる(画像として使う直前に呼ぶ)
 void GraphicImage_TransitionScreenToShaderResource(int GrHandle);
+// 検索済みのハンドルデータを渡す版( 描画のたびに呼ばれる。ハンドルの再検索を避ける )
+void GraphicImage_TransitionScreenToShaderResourceP(int GrHandle, GraphicHandleData* pHandle);
 
 // 画像の自由変形描画の本体( 頂点は、左上、右上、右下、左下の順 )。SrcRect が NULL なら画像全体、あれば { SrcX, SrcY, Width, Height }
-int GraphicImage_DrawModi(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int GrHandle, int TransFlag, const int* SrcRect);   // image_draw_rect.cpp
+// image_draw_rect.cpp
+int GraphicImage_DrawModi(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int GrHandle, int TransFlag, const int* SrcRect);
 
 
 // 画像のテクスチャの一部を、RGBA( 1画素 4 バイト、R,G,B,A の順 )の画素で書き換える( 文字のキャッシュ用 )
@@ -134,22 +161,35 @@ int GraphicImage_DrawModi(float x1, float y1, float x2, float y2, float x3, floa
 //   X、Y、Width、Height は画像内の範囲( px )。SrcPitch は、元の画素の1行のバイト数。失敗で -1 )
 int GraphicImage_UpdateRegion(int GrHandle, int X, int Y, int Width, int Height, const unsigned char* Rgba, int SrcPitch);
 
+// 画像を RGBA8 で読み込む( 反転・透過色・ブレンド画像・乗算済みα の処理まで済み )。戻り値は stbi_image_free で解放する。失敗は nullptr
+unsigned char* GraphicImage_LoadPixels(const char* FileName, bool Reverse, const void* FileImage, int FileImageSize, int* pWidth, int* pHeight);
+
 // ---- ポリゴン描画用( DrawPolygon 系。image_polygon.cpp ) ----
 // 頂点1つ分( 頂点バッファにそのまま積む。44 バイト )
 struct PolyVertex
 {
-	float x, y, z;        // 画面の座標( px )と、Z 値
-	float u, v;           // テクスチャ座標( 0〜1。テクスチャ全体に対する値 )
-	float r, g, b, a;     // 頂点の色( 0〜1 )。明るさ( SetDrawBright )と α は、積むときに掛けてある
-	float ignoreTexAlpha; // 1：テクスチャのαを無視する( TransFlag 偽 )
-	float drawMode;       // DX_DRAWMODE_* の値
+	// 画面の座標( px )と、Z 値
+	float x, y, z;
+	// テクスチャ座標( 0〜1。テクスチャ全体に対する値 )
+	float u, v;
+	// 頂点の色( 0〜1 )。明るさ( SetDrawBright )と α は、積むときに掛けてある
+	float r, g, b, a;
+	// 1：テクスチャのαを無視する( TransFlag 偽 )
+	float ignoreTexAlpha;
+	// DX_DRAWMODE_* の値
+	float drawMode;
 };
-const UINT MaxPolyBatchVertexCount = 65535;     // 1回のバッチの上限
-const UINT MaxFramePolyVertexCount = 524288;    // 1フレーム分のバッファの大きさ( 頂点の個数 )
+// 1回のバッチの上限
+const UINT MaxPolyBatchVertexCount = 65535;
+// 1フレーム分のバッファの大きさ( 頂点の個数 )
+const UINT MaxFramePolyVertexCount = 524288;
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pPolyVB;
-extern UINT g_PolyVBUsed;                        // 今フレームで使った個数
-extern std::vector<PolyVertex> g_PolyVertices;   // 今溜めている頂点( 三角形のリスト )
-extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchPolySrv; // 今のバッチの画像の SRV
+// 今フレームで使った個数
+extern UINT g_PolyVBUsed;
+// 今溜めている頂点( 三角形のリスト )
+extern std::vector<PolyVertex> g_PolyVertices;
+// 今のバッチの画像の SRV
+extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchPolySrv;
 // 画像なしの描画に使う白い画像が、今あるか( GetGraphNum で数から除く )
 bool GraphicPoly_HasWhiteImage();
 // LoadPauseGraph の画像を、ウィンドウに出す( 本家の DrawBackGraph )。出せたら 0、画像が無いか出せないなら -1
@@ -180,14 +220,22 @@ void Graphic_PushImageModi(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE
 // 「次に作る画像」に効く作成設定( SetCreate~ 系の関数で保存する。既定値はすべて 0 / FALSE。本家と同じ )
 struct GraphicCreateSetting
 {
-	int ColorBitDepth;          // SetCreateGraphColorBitDepth( 0:既定 )
-	int DrawValidChannelNum;    // SetCreateDrawValidGraphChannelNum( 0 か 4:RGBA、1:R、2:RG )
-	int DrawValidFloatType;     // SetDrawValidFloatTypeGraphCreateFlag( TRUE:浮動小数点型 )
-	int DrawValidMSSamples;     // SetCreateDrawValidGraphMultiSample の Samples( 最大 16 )
-	int DrawValidMSQuality;     // 同 Quality
-	int NotDrawValidCreateZBuffer; // SetDrawValidGraphCreateZBufferFlag( 0：専用のZバッファを作る( 既定 )、1：作らない。本家と同じく、反転して持つ )
-	int DrawValidZBufferBitDepth;  // SetCreateDrawValidGraphZBufferBitDepth( 0：既定( 16 ) )
+	// SetCreateGraphColorBitDepth( 0:既定 )
+	int ColorBitDepth;
+	// SetCreateDrawValidGraphChannelNum( 0 か 4:RGBA、1:R、2:RG )
+	int DrawValidChannelNum;
+	// SetDrawValidFloatTypeGraphCreateFlag( TRUE:浮動小数点型 )
+	int DrawValidFloatType;
+	// SetCreateDrawValidGraphMultiSample の Samples( 最大 16 )
+	int DrawValidMSSamples;
+	// 同 Quality
+	int DrawValidMSQuality;
+	// SetDrawValidGraphCreateZBufferFlag( 0：専用のZバッファを作る( 既定 )、1：作らない。本家と同じく、反転して持つ )
+	int NotDrawValidCreateZBuffer;
+	// SetCreateDrawValidGraphZBufferBitDepth( 0：既定( 16 ) )
+	int DrawValidZBufferBitDepth;
 };
 const GraphicCreateSetting* GraphicImage_GetCreateSetting();
 
-
+// VERTEX2D の配列を描く( DrawPolygon2D 系と DrawPrimitive2D 系の共通の処理。graphic/image/image_polygon.cpp )
+int PolyDraw2D(const VERTEX2D* VertexArray, int VertexNum, const void* IndexArray, bool Index32, int IndexNum, int PrimitiveType, int GrHandle, int TransFlag);

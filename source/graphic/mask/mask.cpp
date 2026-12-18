@@ -26,10 +26,14 @@ static const int MaxMaskNum = 32768;
 struct MaskHandleData
 {
 	HandleInfo Info;
-	unsigned char* SrcData;     // マスクのデータ( 1 画素 1 バイト )
-	int SrcDataPitch;           // 1 行のバイト数( 4 の倍数 )
-	int MaskWidth, MaskHeight;  // マスクの幅と高さ
-	int TransMode;              // 透過色処理モード( 作成時は DX_MASKTRANS_BLACK )
+	// マスクのデータ( 1 画素 1 バイト )
+	unsigned char* SrcData;
+	// 1 行のバイト数( 4 の倍数 )
+	int SrcDataPitch;
+	// マスクの幅と高さ
+	int MaskWidth, MaskHeight;
+	// 透過色処理モード( 作成時は DX_MASKTRANS_BLACK )
+	int TransMode;
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -38,16 +42,26 @@ struct MaskHandleData
 struct MaskState
 {
 	int InitializeFlag;
-	unsigned char* MaskBuffer;                  // マスク画面のバッファ( 無ければ NULL )
-	int MaskBufferPitch;                        // 1 行のバイト数( 4 の倍数 )
-	int MaskBufferSizeX, MaskBufferSizeY;       // マスク画面の大きさ
-	int CreateMaskFlag;                         // マスク画面が作られているか
-	int MaskUseFlag;                            // マスクを使うか
-	int MaskValidFlag;                          // MaskUseFlag && CreateMaskFlag
-	int MaskReverseEffectFlag;                  // 反転効果( 0 でない：マスク値が 255 の画素だけ描く )
-	int MaskScreenGraphHandle;                  // マスクの値の代わりに使うグラフィック( 画面 )。0：使わない
-	int MaskScreenGraphHandleUseChannel;        // そのグラフィックの、使うチャンネル( 既定は DX_MASKGRAPH_CH_A = 0 )
-	RECT DirtyRect;                            // マスク画像( GPU 側 )へ、まだ転送していない範囲
+	// マスク画面のバッファ( 無ければ NULL )
+	unsigned char* MaskBuffer;
+	// 1 行のバイト数( 4 の倍数 )
+	int MaskBufferPitch;
+	// マスク画面の大きさ
+	int MaskBufferSizeX, MaskBufferSizeY;
+	// マスク画面が作られているか
+	int CreateMaskFlag;
+	// マスクを使うか
+	int MaskUseFlag;
+	// MaskUseFlag && CreateMaskFlag
+	int MaskValidFlag;
+	// 反転効果( 0 でない：マスク値が 255 の画素だけ描く )
+	int MaskReverseEffectFlag;
+	// マスクの値の代わりに使うグラフィック( 画面 )。0：使わない
+	int MaskScreenGraphHandle;
+	// そのグラフィックの、使うチャンネル( 既定は DX_MASKGRAPH_CH_A = 0 )
+	int MaskScreenGraphHandleUseChannel;
+	// マスク画像( GPU 側 )へ、まだ転送していない範囲
+	RECT DirtyRect;
 	int HasDirty;
 };
 static MaskState g_Mask = {};
@@ -375,7 +389,8 @@ int SetMaskScreenGraph(int GraphHandle)
 
 	if (GraphHandle == -1)
 	{
-		GraphHandle = 0; // 解除
+		// 解除
+		GraphHandle = 0;
 	}
 	else
 	{
@@ -421,14 +436,14 @@ int FillMaskScreen(int Flag)
 
 // ------------------------------------------------------------------------------------------------
 // マスクデータ
-//   作る関数( MakeMask / LoadMask / LoadDivMask )は、SetUseASyncLoadFlag( TRUE ) のとき、非同期で作る。
-//   作り方は、サウンドと同じ( ジョブを登録して、すぐにハンドルを返す。完了前の公開関数は、完了まで待つ )
 // ------------------------------------------------------------------------------------------------
 // 画像から、マスクデータ( Mask )の中身を作る。各画素の青の値が、マスクの値になる
 //   Pixels：RGBA8、幅 ImageWidth。( OffsetX, OffsetY ) から、Width x Height の分を使う
 static int Mask_CreateFromPixels(MaskHandleData* Mask, int Width, int Height, const unsigned char* Pixels, int ImageWidth,
 	int OffsetX, int OffsetY)
 {
+	// 作る関数( MakeMask / LoadMask / LoadDivMask )は、SetUseASyncLoadFlag( TRUE ) のとき、非同期で作る。
+	// 作り方は、サウンドと同じ( ジョブを登録して、すぐにハンドルを返す。完了前の公開関数は、完了まで待つ )
 	if (Mask_CreateSurface(&Mask->SrcData, &Mask->SrcDataPitch, Width, Height) < 0) return -1;
 	Mask->MaskWidth = Width;
 	Mask->MaskHeight = Height;
@@ -658,7 +673,8 @@ static int Mask_LoadDivMask_UseGParam(const MaskImageSource& Source, int AllNum,
 	int* HandleArray, int ASyncLoadFlag)
 {
 	if (g_Mask.InitializeFlag == FALSE) return -1;
-	if (AllNum <= 0) return -1; // 本家は 0 だけ弾く( 負の値は、本家では異常終了する )
+	// 本家は 0 だけ弾く( 負の値は、本家では異常終了する )
+	if (AllNum <= 0) return -1;
 
 	HandleTable* table = Mask_GetTable();
 
@@ -894,3 +910,4 @@ int GetMaskScreenData(int x1, int y1, int x2, int y2, int MaskHandle)
 	}
 	return 0;
 }
+

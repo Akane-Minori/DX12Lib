@@ -69,6 +69,7 @@ compile_hlsl("${SHADER_DIR}/primitive.hlsl" VSMain vs_5_0 g_PrimitiveVS "${SHADE
 compile_hlsl("${SHADER_DIR}/primitive.hlsl" PSMain ps_5_0 g_PrimitivePS "${SHADER_GEN_DIR}/primitive_ps.h")
 compile_hlsl("${SHADER_DIR}/image.hlsl"     VSMain vs_5_0 g_ImageVS     "${SHADER_GEN_DIR}/image_vs.h")
 compile_hlsl("${SHADER_DIR}/image.hlsl"     PSMain ps_5_0 g_ImagePS     "${SHADER_GEN_DIR}/image_ps.h")
+compile_hlsl("${SHADER_DIR}/image.hlsl"     PSSimple ps_5_0 g_ImageSimplePS "${SHADER_GEN_DIR}/image_simple_ps.h")
 compile_hlsl("${SHADER_DIR}/filter.hlsl"    VSMain vs_5_0 g_FilterVS    "${SHADER_GEN_DIR}/filter_vs.h")
 compile_hlsl("${SHADER_DIR}/filter.hlsl"    PSMain ps_5_0 g_FilterPS    "${SHADER_GEN_DIR}/filter_ps.h")
 compile_hlsl("${SHADER_DIR}/mask.hlsl"      VSMain vs_5_0 g_MaskVS      "${SHADER_GEN_DIR}/mask_vs.h")
@@ -83,6 +84,7 @@ add_custom_target(CompileShaders DEPENDS
     "${SHADER_GEN_DIR}/present_vs.h"   "${SHADER_GEN_DIR}/present_ps.h"
     "${SHADER_GEN_DIR}/primitive_vs.h" "${SHADER_GEN_DIR}/primitive_ps.h"
     "${SHADER_GEN_DIR}/image_vs.h"     "${SHADER_GEN_DIR}/image_ps.h"
+    "${SHADER_GEN_DIR}/image_simple_ps.h"
     "${SHADER_GEN_DIR}/filter_vs.h"    "${SHADER_GEN_DIR}/filter_ps.h"
     "${SHADER_GEN_DIR}/mask_vs.h"      "${SHADER_GEN_DIR}/mask_ps.h"
     "${SHADER_GEN_DIR}/polygon_vs.h"   "${SHADER_GEN_DIR}/polygon_ps.h"
@@ -117,6 +119,7 @@ add_library(DX12Library STATIC
     "source/graphic/primitive/primitive_zbuffer.cpp"
     "source/graphic/primitive/primitive_init.cpp"
     "source/graphic/image/image_load.cpp"
+    "source/graphic/image/image_reload.cpp"
     "source/graphic/image/image_draw.cpp"
     "source/graphic/image/image_zbuffer.cpp"
     "source/graphic/image/image_init.cpp"
@@ -131,6 +134,7 @@ add_library(DX12Library STATIC
     "source/graphic/text/text_draw.cpp"
     "source/graphic/text/text_draw_transform.cpp"
     "source/graphic/draw_setting/draw_setting.cpp"
+    "source/graphic/3d/3d.cpp"
     "source/graphic/screen/screen.cpp"
     "source/graphic/screen/screen_base.cpp"
     "source/graphic/screen/screen_present.cpp"
@@ -198,4 +202,3 @@ add_executable(DX12LibTest101 "source/main101.cpp")
 target_link_libraries(DX12LibTest101 PRIVATE DX12Library Threads::Threads)
 # main101.cpp は image_internal.h を include する( image_vs.h などの、シェーダーから作ったヘッダーが要る )
 target_include_directories(DX12LibTest101 PRIVATE "${SHADER_GEN_DIR}")
-

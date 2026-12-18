@@ -6,14 +6,20 @@
 #include <cmath>
 #include <cstring>
 
-#define JOYPAD_MAX_NUM          16      // 扱うパッドの最大数（本家の MAX_JOYPAD_NUM）
-#define JOYPAD_GUID_LENGTH      32      // GUID の文字数
+// 扱うパッドの最大数（本家の MAX_JOYPAD_NUM）
+#define JOYPAD_MAX_NUM          16
+// GUID の文字数
+#define JOYPAD_GUID_LENGTH      32
 
-#define XINPUT_BUTTON_NUM       16      // XInput のパッドのボタンの数（本家と同じ）
+// XInput のパッドのボタンの数（本家と同じ）
+#define XINPUT_BUTTON_NUM       16
 
-#define DIRINPUT_MAX            1000    // 方向入力の最大値
-#define JOYPAD_AXIS_NUM         8       // X、Y、Z、Rx、Ry、Rz、スライダー 2 つ
-#define JOYPAD_STICK_AXIS_NUM   6       // そのうち、スティックの軸の数
+// 方向入力の最大値
+#define DIRINPUT_MAX            1000
+// X、Y、Z、Rx、Ry、Rz、スライダー 2 つ
+#define JOYPAD_AXIS_NUM         8
+// そのうち、スティックの軸の数
+#define JOYPAD_STICK_AXIS_NUM   6
 #define JOYPAD_BUTTON_MAX       32
 #define JOYPAD_POV_MAX          4
 #define JOYPAD_POV_CENTER       0xffffffffu
@@ -21,8 +27,10 @@
 // デッドゾーン（整数の値は 65536 が 1.0）。本家の既定値は 0.35
 #define PAD_DEFAULT_DEADZONE_D  0.35
 #define PAD_DEFAULT_DEADZONE    ((unsigned int)(PAD_DEFAULT_DEADZONE_D * 65536))
-#define XINPUT_GLFW_AXIS_NUM    6       // GLFW が XInput のパッドで返す軸の数
-#define XINPUT_GLFW_BUTTON_NUM  10      // GLFW が XInput のパッドで返すボタンの数
+// GLFW が XInput のパッドで返す軸の数
+#define XINPUT_GLFW_AXIS_NUM    6
+// GLFW が XInput のパッドで返すボタンの数
+#define XINPUT_GLFW_BUTTON_NUM  10
 
 // GLFW のハットのビット（GLFW_HAT_* と同じ値）
 #define HAT_BIT_UP              1
@@ -49,32 +57,47 @@ static const int g_XInputButtonTable[XINPUT_GLFW_BUTTON_NUM] =
 struct JoypadEffect
 {
     int PlayFlag;
-    int Power;                                  // 0 ～ JOYPAD_FFNOMINALMAX
-    int Time;                                   // 振動する時間（負なら無限）
-    int CompTime;                               // 経過した時間
-    int BackTime;                               // 前回調べた時刻
-    int PrevSetTime;                            // 装置に設定した時刻（[0] だけを使う）
-    int SetPower;                               // 装置に設定した強さ
+    // 0 ～ JOYPAD_FFNOMINALMAX
+    int Power;
+    // 振動する時間（負なら無限）
+    int Time;
+    // 経過した時間
+    int CompTime;
+    // 前回調べた時刻
+    int BackTime;
+    // 装置に設定した時刻（[0] だけを使う）
+    int PrevSetTime;
+    // 装置に設定した強さ
+    int SetPower;
 };
 
 struct JoypadData
 {
-    int          Id;                            // 装置側の番号
+    // 装置側の番号
+    int          Id;
     int          IsXInput;
     char         Guid[JOYPAD_GUID_LENGTH + 1];
     int          ButtonNum;
-    int          HasRead;                       // 1 回でも読み取ったか
-    unsigned int ReadTime;                      // 最後に読み取った時刻
+    // 1 回でも読み取ったか
+    int          HasRead;
+    // 最後に読み取った時刻
+    unsigned int ReadTime;
     XINPUT_STATE XInputState;
-    unsigned int    DeadZone;                   // 65536 が 1.0
-    double          DeadZoneD;                  // 設定された値（取得用）
-    int             UserChangeDeadZone;         // 個別に変更したか
-    int             AxisKindNum;                // 軸の種類が分かる軸の数（分からなければ 0）
+    // 65536 が 1.0
+    unsigned int    DeadZone;
+    // 設定された値（取得用）
+    double          DeadZoneD;
+    // 個別に変更したか
+    int             UserChangeDeadZone;
+    // 軸の種類が分かる軸の数（分からなければ 0）
+    int             AxisKindNum;
     int             AxisKinds[INPUT_JOYPAD_AXIS_MAX];
     DINPUT_JOYSTATE State;
     JoypadEffect    Effect[JOYPAD_MOTOR_NUM];
-    int             EnableSetVibState;          // SetLeft、SetRight が有効か
-    unsigned short  SetLeft;                    // 装置に送った値
+    // SetLeft、SetRight が有効か
+    int             EnableSetVibState;
+    // 装置に送った値
+    unsigned short  SetLeft;
     unsigned short  SetRight;
 };
 
@@ -83,7 +106,8 @@ static int                g_HasJoypadBackend = 0;
 static JoypadData         g_Pad[JOYPAD_MAX_NUM];
 static int                g_PadNum = 0;
 static int                g_ConnectionChanged = 0;
-static int                g_NoUseVibration = 0;     // 再セットアップしても残す
+// 再セットアップしても残す
+static int                g_NoUseVibration = 0;
 
 // デッドゾーンの全体の既定値。再セットアップや読み取り口の解除では消さない
 static int          g_DefaultDeadZoneEnable = 0;
@@ -469,7 +493,8 @@ static void ReadOtherState(const JoypadData& Pad, DINPUT_JOYSTATE* State)
     int SliderNum = 0;
     for (int i = 0; i < AxisNum; i++)
     {
-        int Index = i;      // Dest の番号
+        // Dest の番号
+        int Index = i;
         if (HasKinds)
         {
             Index = Pad.AxisKinds[i];
@@ -479,7 +504,8 @@ static void ReadOtherState(const JoypadData& Pad, DINPUT_JOYSTATE* State)
                 SliderNum++;
             }
         }
-        if (Index < 0 || Index >= JOYPAD_AXIS_NUM) continue;    // 本家と同じく、スライダーは 2 つまで
+        // 本家と同じく、スライダーは 2 つまで
+        if (Index < 0 || Index >= JOYPAD_AXIS_NUM) continue;
 
         const int Raw = ToRawAxis(Axes[i]);
         *Dest[Index] = Index < JOYPAD_STICK_AXIS_NUM ? ConvertStickAxis(Raw, DeadZone, ValidRange) : Raw;
@@ -509,7 +535,8 @@ static void UpdatePadState(JoypadData* Pad)
     }
     else
     {
-        CenterPOV(&Pad->State);     // 本家と同じく、他の変換後の値は残す
+        // 本家と同じく、他の変換後の値は残す
+        CenterPOV(&Pad->State);
     }
 }
 
@@ -632,7 +659,8 @@ static void InitKeyMap(void)
         }
     }
 
-    static const int DirectionKeys[4][2] =      // 下、左、右、上
+    // 下、左、右、上
+    static const int DirectionKeys[4][2] =
     {
         { KEY_INPUT_NUMPAD2, KEY_INPUT_DOWN },  { KEY_INPUT_NUMPAD4, KEY_INPUT_LEFT },
         { KEY_INPUT_NUMPAD6, KEY_INPUT_RIGHT }, { KEY_INPUT_NUMPAD8, KEY_INPUT_UP },
@@ -954,3 +982,4 @@ void Input_ProcessJoypadVibration(void)
     }
     RefreshEffectPlayState(0);
 }
+

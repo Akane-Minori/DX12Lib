@@ -22,11 +22,16 @@
 // 列挙の途中経過( 本家の ENUMFONTDATA )
 struct FontListData
 {
-	int JapanOnlyFlag;                  // 1：日本語のフォントだけ、0：すべて
-	int CheckOnly;                      // 1：名前を集めず、あるかどうかだけ調べる( 本家の FontBuffer が NULL )
-	int BufferNum;                      // 集める個数の上限( 0：上限なし )
-	int Valid;                          // 存在したか
-	std::vector<std::wstring> Names;    // 集めた名前( 本家の FontBuffer )
+	// 1：日本語のフォントだけ、0：すべて
+	int JapanOnlyFlag;
+	// 1：名前を集めず、あるかどうかだけ調べる( 本家の FontBuffer が NULL )
+	int CheckOnly;
+	// 集める個数の上限( 0：上限なし )
+	int BufferNum;
+	// 存在したか
+	int Valid;
+	// 集めた名前( 本家の FontBuffer )
+	std::vector<std::wstring> Names;
 };
 
 // 同じ名前が以前に無ければ、名前を集める。個数の上限に達したら false( 列挙を止める )
@@ -89,7 +94,8 @@ static void ListSystemFonts(FontListData* Data, int IsEx, int CharSet, const wch
 	LOGFONTW logFont;
 	std::memset(&logFont, 0, sizeof(logFont));
 	logFont.lfCharSet = IsEx ? (BYTE)GraphicText_GetWinCharSet(CharSet) : (BYTE)DEFAULT_CHARSET;
-	if (Name != nullptr) std::wcsncpy(logFont.lfFaceName, Name, 31);   // 本家は 31 文字まで
+	// 本家は 31 文字まで
+	if (Name != nullptr) std::wcsncpy(logFont.lfFaceName, Name, 31);
 	logFont.lfPitchAndFamily = 0;
 
 	HDC dc = GetDC(nullptr);
@@ -182,3 +188,4 @@ int CheckFontNameWithStrLen(const char* FontName, size_t FontNameLength, int Cha
 	std::free(name);
 	return result;
 }
+

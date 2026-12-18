@@ -1,4 +1,4 @@
-#include "../sound.h"
+﻿#include "../sound.h"
 #include "../sound_internal.h"
 #include "../../system/system.h"
 #include "../../system/handle/handle_internal.h"
@@ -18,13 +18,13 @@
 
 // ------------------------------------------------------------------------------------------------
 // 音ファイルをメモリに読みこむ
-//   本家の LoadSoundMemBase_Static / LoadSoundMemBase_UseGParam に当たる。
-//   ( LOADSOUND_GPARAM に当たる、作成時の設定( 3D・ピッチ等 )は、対応する関数を作るときに足す )
 // ------------------------------------------------------------------------------------------------
 
 // ハンドルの中身を読みこむ（同期でも、非同期のワーカーからでも呼ぶ）。成功で 0、失敗で -1
 static int LoadSoundMem_Static(int SoundHandle, const char* FileName, int BufferNum)
 {
+	// 本家の LoadSoundMemBase_Static / LoadSoundMemBase_UseGParam に当たる。
+	// ( LOADSOUND_GPARAM に当たる、作成時の設定( 3D・ピッチ等 )は、対応する関数を作るときに足す )
     if (g_EngineInitialized == 0) return -1;
 
     if (BufferNum < 1) BufferNum = 1;
@@ -43,7 +43,8 @@ static int LoadSoundMem_Static(int SoundHandle, const char* FileName, int Buffer
     {
         if (ma_sound_init_from_file(&g_SoundEngine, FileName, MA_SOUND_FLAG_DECODE, NULL, NULL, &data->Sounds[i]) != MA_SUCCESS)
         {
-            return -1;  // 作りかけの分は、ハンドルを削除するときに SoundHandle_Terminate が片付ける
+            // 作りかけの分は、ハンドルを削除するときに SoundHandle_Terminate が片付ける
+            return -1;
         }
         data->InitializedNum = i + 1;
     }
@@ -55,7 +56,8 @@ static int LoadSoundMem_Static(int SoundHandle, const char* FileName, int Buffer
 //   ASyncThread   : 非同期のワーカーから呼んでいるか（内部用。公開関数からは FALSE）
 int LoadSoundMemBase_UseGParam(const char* FileName, int BufferNum, int UnionHandle, int ASyncLoadFlag, int ASyncThread)
 {
-    (void)UnionHandle; // 未対応
+    // 未対応
+    (void)UnionHandle;
     if (g_EngineInitialized == 0 || FileName == nullptr) return -1;
 
     HandleTable* table = Sound_GetTable();
@@ -153,13 +155,14 @@ int LoadBGM(const char* FileName)
 
 // ------------------------------------------------------------------------------------------------
 // 音データを共有するハンドルを作る
-//   本家は、元の音データを共有して、新しい再生用バッファを作る。こちらは、元の ma_sound を複製する。
 // ------------------------------------------------------------------------------------------------
 int DuplicateSoundMem(int SrcSoundHandle, int BufferNum)
 {
+	// 本家は、元の音データを共有して、新しい再生用バッファを作る。こちらは、元の ma_sound を複製する。
     SoundHandleData* src = Sound_Check(SrcSoundHandle);
     if (src == nullptr) return -1;
-    if (src->IsStream != 0) return -1;      // ストリーム再生用のハンドルは複製できない（本家と同じ）
+    // ストリーム再生用のハンドルは複製できない（本家と同じ）
+    if (src->IsStream != 0) return -1;
 
     if (BufferNum > MAX_BUFFER_NUM) BufferNum = MAX_BUFFER_NUM;
     if (BufferNum < 1) return -1;
@@ -198,10 +201,10 @@ int DuplicateSoundMem(int SrcSoundHandle, int BufferNum)
 
 // ------------------------------------------------------------------------------------------------
 // 文字列の長さを渡す版（WithStrLen）
-//   本家と同じく、長さ分だけを切り出して、終わりに 0 を付けた複製を作り、本体を呼ぶ。文字列が NULL なら -1
 // ------------------------------------------------------------------------------------------------
 int Sound_CopyWithStrLen(const char* Str, size_t Length, std::string* Out)
 {
+	// 本家と同じく、長さ分だけを切り出して、終わりに 0 を付けた複製を作り、本体を呼ぶ。文字列が NULL なら -1
     if (Str == nullptr) return -1;
     Out->assign(Str, Length);
     return 0;
@@ -305,4 +308,5 @@ int LoadSoundMem2(const char* FileName1, const char* FileName2)
     }
     return soundHandle;
 }
+
 

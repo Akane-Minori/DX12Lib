@@ -1,4 +1,4 @@
-#include "sound.h"
+﻿#include "sound.h"
 
 // miniaudio の実装は、このファイルだけに持たせる
 // sound_internal.h が miniaudio.h を読むので、それより前に定義しておく
@@ -51,6 +51,8 @@ int Sound_Init()
     resourceConfig.decodedFormat = ma_format_f32;
     resourceConfig.decodedChannels = 0;
     resourceConfig.decodedSampleRate = 0;
+    // Ogg Vorbis を読めるようにする
+    resourceConfig.ppCustomDecodingBackendVTables = Sound_GetCustomDecodingBackends(&resourceConfig.customDecodingBackendCount);
     if (ma_resource_manager_init(&resourceConfig, &g_SoundResourceManager) != MA_SUCCESS) {
         return -1;
     }
@@ -104,10 +106,12 @@ int Sound_End()
     // 音のデータは、エンジンより先に消す
     HandleTable_Terminate(Sound_GetTable());
     Sound3D_End();
-    Beep_End();         // ビープ音（エンジンより先に消す）
+    // ビープ音（エンジンより先に消す）
+    Beep_End();
 
     ma_engine_uninit(&g_SoundEngine);
-    ma_resource_manager_uninit(&g_SoundResourceManager);   // エンジンのあとに解放する
+    // エンジンのあとに解放する
+    ma_resource_manager_uninit(&g_SoundResourceManager);
     g_PlayWavSoundHandle = -1;
     g_EngineInitialized = 0;
     return 0;
@@ -119,4 +123,6 @@ void* GetMASoundEngine(void)
     if (g_EngineInitialized == 0) return nullptr;
     return &g_SoundEngine;
 }
+
+
 

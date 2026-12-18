@@ -1,4 +1,4 @@
-﻿#include "primitive_internal.h"
+#include "primitive_internal.h"
 #include "../graphic_internal.h"
 #include "../screen/screen_internal.h"
 #include "../draw_setting/draw_setting.h"
@@ -9,7 +9,8 @@
 
 // ---- 図形描画用 ----
 Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pDrawRootSignature;
-static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_PrimitivePsoCache[2][RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount]; // [線か][ブレンドの種類][形式][サンプル数]
+// [線か][ブレンドの種類][形式][サンプル数]
+static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_PrimitivePsoCache[2][RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount];
 // Zバッファを使う PSO( 設定の組み合わせが多いので、使うときに作って、map に入れる )。キー：[線か][ブレンドの種類][形式][サンプル数][ZKey][Zバッファの形式]
 static std::map<std::tuple<int, int, int, int, unsigned long long, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PrimitiveZPsoCache;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pTriangleVB;
@@ -17,7 +18,7 @@ Microsoft::WRL::ComPtr<ID3D12Resource> g_pLineVB;
 UINT g_TriangleVBUsed = 0;
 UINT g_LineVBUsed = 0;
 
-std::vector<ColorVertex2D> g_TriangleVertices;
+std::vector<ColorVertex2D, NoInitAllocator<ColorVertex2D>> g_TriangleVertices;
 std::vector<ColorVertex2D> g_LineVertices;
 
 
@@ -66,7 +67,7 @@ static int CreateDrawRootSignatureAndPSOs()
 
 	D3D12_RESOURCE_DESC bufDesc = {};
 	bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-	bufDesc.Width = sizeof(ColorVertex2D) * MaxFrameTriangleVertexCount;
+	bufDesc.Width = (UINT64)sizeof(ColorVertex2D) * MaxFrameTriangleVertexCount * FrameSlotCount;
 	bufDesc.Height = 1;
 	bufDesc.DepthOrArraySize = 1;
 	bufDesc.MipLevels = 1;
@@ -77,7 +78,7 @@ static int CreateDrawRootSignatureAndPSOs()
 		D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&g_pTriangleVB));
 	if (FAILED(hr)) return -1;
 
-	bufDesc.Width = sizeof(ColorVertex2D) * MaxFrameLineVertexCount;
+	bufDesc.Width = (UINT64)sizeof(ColorVertex2D) * MaxFrameLineVertexCount * FrameSlotCount;
 	hr = g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufDesc,
 		D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&g_pLineVB));
 	if (FAILED(hr)) return -1;
@@ -137,7 +138,8 @@ ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenForma
 		psoDesc.DSVFormat = Screen_DepthFormatOf(DepthFormat);
 		psoDesc.DepthStencilState.DepthEnable = TRUE;
 		psoDesc.DepthStencilState.DepthWriteMask = write ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-		psoDesc.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)cmpType; // DX_CMP_* と D3D12_COMPARISON_FUNC は、同じ番号( 1：NEVER 〜 8：ALWAYS )
+		// DX_CMP_* と D3D12_COMPARISON_FUNC は、同じ番号( 1：NEVER 〜 8：ALWAYS )
+		psoDesc.DepthStencilState.DepthFunc = (D3D12_COMPARISON_FUNC)cmpType;
 		psoDesc.RasterizerState.DepthBias = bias;
 		psoDesc.RasterizerState.DepthBiasClamp = 0.0f;
 		psoDesc.RasterizerState.SlopeScaledDepthBias = 0.0f;
@@ -154,6 +156,9 @@ ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenForma
 	}
 	return slot.Get();
 }
+
+
+
 
 
 

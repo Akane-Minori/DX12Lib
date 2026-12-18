@@ -12,38 +12,62 @@
 
 
 
-#define DX_DEFAULT_FONT_HANDLE -2// デフォルトフォントを示す値
+// デフォルトフォントを示す値
+#define DX_DEFAULT_FONT_HANDLE -2
 
-#define DEFAULT_FONT_SIZE 16 // フォントのデフォルトのサイズ
-#define DEFAULT_FONT_THICKNESS 6 // フォントのデフォルトの太さ
-#define DEFAULT_FONT_TYPE DX_FONTTYPE_NORMAL // フォントのデフォルトの形態
-#define DEFAULT_FONT_EDGESIZE 1 // フォントのデフォルトの太さ
+// フォントのデフォルトのサイズ
+#define DEFAULT_FONT_SIZE 16
+// フォントのデフォルトの太さ
+#define DEFAULT_FONT_THICKNESS 6
+// フォントのデフォルトの形態
+#define DEFAULT_FONT_TYPE DX_FONTTYPE_NORMAL
+// フォントのデフォルトの太さ
+#define DEFAULT_FONT_EDGESIZE 1
 
 
 
 // フォントのタイプ
-#define DX_FONTTYPE_NORMAL 0x00 // ノーマルフォント
-#define DX_FONTTYPE_EDGE 0x01 // エッジつきフォント
-#define DX_FONTTYPE_ANTIALIASING 0x02 // アンチエイリアスフォント( 標準機能アンチエイリアス )
-#define DX_FONTTYPE_ANTIALIASING_4X4 0x12 // アンチエイリアスフォント( 4x4サンプリング )
-#define DX_FONTTYPE_ANTIALIASING_8X8 0x22 // アンチエイリアスフォント( 8x8サンプリング )
-#define DX_FONTTYPE_ANTIALIASING_16X16 0x32 // アンチエイリアスフォント( 16x16サンプリング )
-#define DX_FONTTYPE_ANTIALIASING_EDGE 0x03 // アンチエイリアス＆エッジ付きフォント( 標準機能アンチエイリアス )
-#define DX_FONTTYPE_ANTIALIASING_EDGE_4X4 0x13 // アンチエイリアス＆エッジ付きフォント( 4x4サンプリング )
-#define DX_FONTTYPE_ANTIALIASING_EDGE_8X8 0x23 // アンチエイリアス＆エッジ付きフォント( 8x8サンプリング )
-#define DX_FONTTYPE_ANTIALIASING_EDGE_16X16 0x33 // アンチエイリアス＆エッジ付きフォント( 16x16サンプリング )
+// ノーマルフォント
+#define DX_FONTTYPE_NORMAL 0x00
+// エッジつきフォント
+#define DX_FONTTYPE_EDGE 0x01
+// アンチエイリアスフォント( 標準機能アンチエイリアス )
+#define DX_FONTTYPE_ANTIALIASING 0x02
+// アンチエイリアスフォント( 4x4サンプリング )
+#define DX_FONTTYPE_ANTIALIASING_4X4 0x12
+// アンチエイリアスフォント( 8x8サンプリング )
+#define DX_FONTTYPE_ANTIALIASING_8X8 0x22
+// アンチエイリアスフォント( 16x16サンプリング )
+#define DX_FONTTYPE_ANTIALIASING_16X16 0x32
+// アンチエイリアス＆エッジ付きフォント( 標準機能アンチエイリアス )
+#define DX_FONTTYPE_ANTIALIASING_EDGE 0x03
+// アンチエイリアス＆エッジ付きフォント( 4x4サンプリング )
+#define DX_FONTTYPE_ANTIALIASING_EDGE_4X4 0x13
+// アンチエイリアス＆エッジ付きフォント( 8x8サンプリング )
+#define DX_FONTTYPE_ANTIALIASING_EDGE_8X8 0x23
+// アンチエイリアス＆エッジ付きフォント( 16x16サンプリング )
+#define DX_FONTTYPE_ANTIALIASING_EDGE_16X16 0x33
 
 
 // 文字セット
-#define DX_CHARSET_DEFAULT 0 // デフォルト文字セット
-#define DX_CHARSET_SHFTJIS 1 // シフトJIS
-#define DX_CHARSET_HANGEUL 2 // ハングル文字セット
-#define DX_CHARSET_BIG5 3 // 繁体文字セット
-#define DX_CHARSET_GB2312 4 // 簡体文字セット
-#define DX_CHARSET_WINDOWS_1252 5 // 欧文(ラテン文字の文字コード)
-#define DX_CHARSET_ISO_IEC_8859_15 6 // 欧文(ラテン文字の文字コード)
-#define DX_CHARSET_UTF8 7 // UTF-8
-#define DX_CHARSET_NUM 8 // 文字セットの数
+// デフォルト文字セット
+#define DX_CHARSET_DEFAULT 0
+// シフトJIS
+#define DX_CHARSET_SHFTJIS 1
+// ハングル文字セット
+#define DX_CHARSET_HANGEUL 2
+// 繁体文字セット
+#define DX_CHARSET_BIG5 3
+// 簡体文字セット
+#define DX_CHARSET_GB2312 4
+// 欧文(ラテン文字の文字コード)
+#define DX_CHARSET_WINDOWS_1252 5
+// 欧文(ラテン文字の文字コード)
+#define DX_CHARSET_ISO_IEC_8859_15 6
+// UTF-8
+#define DX_CHARSET_UTF8 7
+// 文字セットの数
+#define DX_CHARSET_NUM 8
 
 // 文字コード形式( DX_CHARCODEFORMAT_* )は、charcode.h にある
 
@@ -129,10 +153,14 @@ int GetDrawStringKerningPairInfoToHandleWithStrLen(const char* PairChar, size_t 
 // 描画文字列一文字の情報( 本家の DRAWCHARINFO )
 typedef struct tagDRAWCHARINFO
 {
-	char					Char[14];						// 文字
-	unsigned short			Bytes;							// 文字のバイト数
-	float					DrawX, DrawY;					// 描画位置
-	float					SizeX, SizeY;					// 描画サイズ
+	// 文字
+	char					Char[14];
+	// 文字のバイト数
+	unsigned short			Bytes;
+	// 描画位置
+	float					DrawX, DrawY;
+	// 描画サイズ
+	float					SizeX, SizeY;
 } DRAWCHARINFO, *LPDRAWCHARINFO;
 
 // 文字列の1文字ごとの情報。戻り値は文字数( バッファが足りなくても、数は返る )。フォントが無効なら -1
@@ -232,20 +260,29 @@ int DrawFormatStringMask(int x, int y, int Flag, const char* FormatString, ...);
 int DrawFormatStringMaskToHandle(int x, int y, int Flag, int FontHandle, const char* FormatString, ...);
 
 // フォントの取得・設定( FontHandle が DX_DEFAULT_FONT_HANDLE のときは、既定のフォント )
-int SetFontSpaceToHandle(int Pixel, int FontHandle);                   // 字間
-int SetFontLineSpaceToHandle(int Pixel, int FontHandle);               // 行間( 改行で下がる量 )
+// 字間
+int SetFontSpaceToHandle(int Pixel, int FontHandle);
+// 行間( 改行で下がる量 )
+int SetFontLineSpaceToHandle(int Pixel, int FontHandle);
 int SetFontSpace(int Pixel);
 int SetFontLineSpace(int Pixel);
 int GetFontSpaceToHandle(int FontHandle);
-int GetFontLineSpaceToHandle(int FontHandle);                          // 設定が無ければ、文字の高さ - サイズ補正の分
-int SetFontCharCodeFormatToHandle(int CharCodeFormat, int FontHandle);   // このフォントに渡す文字列の文字コード形式( 本家のまま。文字列は、この形式で読む )
-int SetFontCharCodeFormat(int CharCodeFormat);                           // 既定のフォントに対する SetFontCharCodeFormatToHandle
-int GetFontHandleCharCodeFormat(int FontHandle);                         // このフォントの文字コード形式( -1：無効なハンドル。指定が無ければ、SetUseCharCodeFormat の値 )
+// 設定が無ければ、文字の高さ - サイズ補正の分
+int GetFontLineSpaceToHandle(int FontHandle);
+// このフォントに渡す文字列の文字コード形式( 本家のまま。文字列は、この形式で読む )
+int SetFontCharCodeFormatToHandle(int CharCodeFormat, int FontHandle);
+// 既定のフォントに対する SetFontCharCodeFormatToHandle
+int SetFontCharCodeFormat(int CharCodeFormat);
+// このフォントの文字コード形式( -1：無効なハンドル。指定が無ければ、SetUseCharCodeFormat の値 )
+int GetFontHandleCharCodeFormat(int FontHandle);
 int GetFontSizeToHandle(int FontHandle);
 int GetFontEdgeSizeToHandle(int FontHandle);
-int GetFontMaxWidthToHandle(int FontHandle);                           // 文字1つの最大幅
-int GetFontAscentToHandle(int FontHandle);                             // 描画位置からベースラインまでの高さ
-int GetFontMaxCacheCharNumToHandle(int FontHandle);                    // キャッシュできる文字の数
+// 文字1つの最大幅
+int GetFontMaxWidthToHandle(int FontHandle);
+// 描画位置からベースラインまでの高さ
+int GetFontAscentToHandle(int FontHandle);
+// キャッシュできる文字の数
+int GetFontMaxCacheCharNumToHandle(int FontHandle);
 int GetFontSpace(void);
 int GetFontLineSpace(void);
 int GetFontSize(void);
@@ -254,10 +291,14 @@ int GetFontMaxWidth(void);
 int GetFontAscent(void);
 int GetFontMaxCacheCharNum(void);
 int GetDefaultFontHandle(void);
-int ChangeFontFromHandle(int FontHandle);                              // デフォルトフォントハンドルとして使用するフォントハンドルを変更する( 0 以下で指定なし )
-const char* GetFontNameToHandle(int FontHandle);                       // フォントハンドルのフォント名( SetUseCharCodeFormat の形式。無効なハンドルは NULL )
-const char* GetFontName(void);                                         // デフォルトフォントハンドルのフォント名
-int SetDefaultFontState(const char* FontName, int Size, int Thick, int FontType = -1, int CharSet = -1, int EdgeSize = -1, int Italic = 0);   // デフォルトフォントの設定を一括で変更する
+// デフォルトフォントハンドルとして使用するフォントハンドルを変更する( 0 以下で指定なし )
+int ChangeFontFromHandle(int FontHandle);
+// フォントハンドルのフォント名( SetUseCharCodeFormat の形式。無効なハンドルは NULL )
+const char* GetFontNameToHandle(int FontHandle);
+// デフォルトフォントハンドルのフォント名
+const char* GetFontName(void);
+// デフォルトフォントの設定を一括で変更する
+int SetDefaultFontState(const char* FontName, int Size, int Thick, int FontType = -1, int CharSet = -1, int EdgeSize = -1, int Italic = 0);
 // 名前の長さ指定版( FontNameLength は、SetUseCharCodeFormat の形式のコード単位の数。NULL は、システムの既定のフォント )
 int CreateFontToHandleWithStrLen(const char* FontName, size_t FontNameLength, int Size, int Thick, int FontType = -1, int CharSet = -1, int EdgeSize = -1, int Italic = 0, int Handle = -1);
 int ChangeFontWithStrLen(const char* FontName, size_t FontNameLength, int CharSet = -1);
@@ -283,18 +324,24 @@ int SubFontImageToHandleWithStrLen(int FontHandle, const char* Char, size_t Char
 //   DrawX、DrawY：代替フォントの文字を描く位置のずれ。登録は 16 個まで、登録順に試す。失敗で -1
 int AddSubstitutionFontToHandle(int FontHandle, int SubstitutionFontHandle, int DrawX, int DrawY);
 int SubSubstitutionFontToHandle(int FontHandle, int SubstitutionFontHandle);
-int CheckFontHandleValid(int FontHandle);                              // 有効なら 1、無効なら 0
-int ClearFontCacheToHandle(int FontHandle);                            // キャッシュに入っている文字を全部無効にする
+// 有効なら 1、無効なら 0
+int CheckFontHandleValid(int FontHandle);
+// キャッシュに入っている文字を全部無効にする
+int ClearFontCacheToHandle(int FontHandle);
 int SetFontCacheCharNum(int CharNum);
 int GetFontCacheCharNum(void);
 int GetFontCacheUsePremulAlphaFlag(void);
-int SetFontUseAdjustSizeFlag(int Flag);                                // 偽にすると、以降に作るフォントのサイズを補正しない
+// 偽にすると、以降に作るフォントのサイズを補正しない
+int SetFontUseAdjustSizeFlag(int Flag);
 int GetFontUseAdjustSizeFlag(void);
-int SetFontOnlyDrawType(int OnlyType);                                 // 0：通常、1：本体のみ、2：縁のみ
+// 0：通常、1：本体のみ、2：縁のみ
+int SetFontOnlyDrawType(int OnlyType);
 int GetFontOnlyDrawType(void);
-int SetFontIgnoreLFFlag(int Flag);                                     // 真にすると、描画と幅の計算で \n を無視する
+// 真にすると、描画と幅の計算で \n を無視する
+int SetFontIgnoreLFFlag(int Flag);
 int GetFontIgnoreLFFlag(void);
-int SetFontLostFlag(int FontHandle, int* LostFlag);                    // フォントを削除したときに、*LostFlag に TRUE を入れる
+// フォントを削除したときに、*LostFlag に TRUE を入れる
+int SetFontLostFlag(int FontHandle, int* LostFlag);
 
 // 描画可能領域に収まるように、折り返しながら文字列を描画( 本家の DrawObtainsString 系 )
 //   AddY = 折り返し( 改行 )で下がる量。SelectStart、SelectEnd = 選択範囲( 文字の位置は UTF-16 の位置。-1 なら選択なし )
@@ -377,9 +424,10 @@ int DrawModiFormatStringFToHandle(float x1, float y1, float x2, float y2, float 
 
 
 // ------------------------------------------------------------------------------------------------
+// Zバッファへ文字列を描く( ToZBuffer 系 )
+// ------------------------------------------------------------------------------------------------
 // Zバッファへ文字列を描く( 本家の ToZBuffer 系 36 個。WriteZMode は DX_ZWRITE_MASK / DX_ZWRITE_CLEAR )
 //   本家と同じ：設定を切り替えて、白( 縁は黒、書式指定版は 0 )で通常の文字描画を行い、設定を戻す。戻り値は常に 0
-// ------------------------------------------------------------------------------------------------
 int DrawStringToZBuffer(int x, int y, const char* String, int WriteZMode);
 int DrawNStringToZBuffer(int x, int y, const char* String, size_t StringLength, int WriteZMode);
 int DrawVStringToZBuffer(int x, int y, const char* String, int WriteZMode);
@@ -416,3 +464,4 @@ int DrawRotaFormatStringToHandleToZBuffer(int x, int y, double ExRateX, double E
 int DrawModiStringToHandleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FontHandle, int WriteZMode, int VerticalFlag, const char* String);
 int DrawModiNStringToHandleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FontHandle, int WriteZMode, int VerticalFlag, const char* String, size_t StringLength);
 int DrawModiFormatStringToHandleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FontHandle, int WriteZMode, int VerticalFlag, const char* FormatString, ...);
+

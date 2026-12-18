@@ -18,9 +18,9 @@
 
 // ------------------------------------------------------------------------------------------------
 // DirectMusic のインターフェイス定義
-//   本家と同じく、自前で定義する（最近の Windows SDK には、dmusici.h がないため）。
-//   本家の D_... の定義を、そのまま写している。vtable の順番が大事なので、使わない関数（NonUse..）も、そのまま残す。
 // ------------------------------------------------------------------------------------------------
+// 本家と同じく、自前で定義する（最近の Windows SDK には、dmusici.h がないため）。
+// 本家の D_... の定義を、そのまま写している。vtable の順番が大事なので、使わない関数（NonUse..）も、そのまま残す。
 class D_IUnknown
 {
 public:
@@ -29,7 +29,8 @@ public:
 	virtual ULONG	__stdcall Release					( void ) = 0 ;
 } ;
 
-class D_IDirectSound ;      // 受け取るだけで、使わない
+// 受け取るだけで、使わない
+class D_IDirectSound ;
 
 typedef long									D_MUSIC_TIME ;
 typedef LONGLONG								D_REFERENCE_TIME ;
@@ -140,66 +141,103 @@ class D_IDirectMusic : public D_IUnknown
 {
 public :
 	virtual HRESULT __stdcall EnumPort					( DWORD dwIndex, D_DMUS_PORTCAPS *pPortCaps ) = 0 ;
-	virtual HRESULT __stdcall NonUse00					( void ) = 0 ;				// CreateMusicBuffer( LPDMUS_BUFFERDESC pBufferDesc, LPDIRECTMUSICBUFFER *ppBuffer, D_IUnknown * pUnkOuter ) = 0 ;
-	virtual HRESULT __stdcall NonUse01					( void ) = 0 ;				// CreatePort( REFCLSID rclsidPort, LPDMUS_PORTPARAMS pPortParams, LPDIRECTMUSICPORT *ppPort, D_IUnknown * pUnkOuter ) = 0 ;
-	virtual HRESULT __stdcall NonUse02					( void ) = 0 ;				// EnumMasterClock( DWORD dwIndex, LPDMUS_CLOCKINFO lpClockInfo ) = 0 ;
-	virtual HRESULT __stdcall NonUse03					( void ) = 0 ;				// GetMasterClock( LPGUID pguidClock, IReferenceClock **ppReferenceClock ) = 0 ;
-	virtual HRESULT __stdcall NonUse04					( void ) = 0 ;				// SetMasterClock( REFGUID rguidClock ) = 0 ;
-	virtual HRESULT __stdcall NonUse05					( void ) = 0 ;				// Activate( BOOL fEnable ) = 0 ;
-	virtual HRESULT __stdcall NonUse06					( void ) = 0 ;				// GetDefaultPort( LPGUID pguidPort ) = 0 ;
-	virtual HRESULT __stdcall NonUse07					( void ) = 0 ;				// SetDirectSound( LPDIRECTSOUND pDirectSound, HWND hWnd ) = 0 ;
+	// CreateMusicBuffer( LPDMUS_BUFFERDESC pBufferDesc, LPDIRECTMUSICBUFFER *ppBuffer, D_IUnknown * pUnkOuter ) = 0 ;
+	virtual HRESULT __stdcall NonUse00					( void ) = 0 ;
+	// CreatePort( REFCLSID rclsidPort, LPDMUS_PORTPARAMS pPortParams, LPDIRECTMUSICPORT *ppPort, D_IUnknown * pUnkOuter ) = 0 ;
+	virtual HRESULT __stdcall NonUse01					( void ) = 0 ;
+	// EnumMasterClock( DWORD dwIndex, LPDMUS_CLOCKINFO lpClockInfo ) = 0 ;
+	virtual HRESULT __stdcall NonUse02					( void ) = 0 ;
+	// GetMasterClock( LPGUID pguidClock, IReferenceClock **ppReferenceClock ) = 0 ;
+	virtual HRESULT __stdcall NonUse03					( void ) = 0 ;
+	// SetMasterClock( REFGUID rguidClock ) = 0 ;
+	virtual HRESULT __stdcall NonUse04					( void ) = 0 ;
+	// Activate( BOOL fEnable ) = 0 ;
+	virtual HRESULT __stdcall NonUse05					( void ) = 0 ;
+	// GetDefaultPort( LPGUID pguidPort ) = 0 ;
+	virtual HRESULT __stdcall NonUse06					( void ) = 0 ;
+	// SetDirectSound( LPDIRECTSOUND pDirectSound, HWND hWnd ) = 0 ;
+	virtual HRESULT __stdcall NonUse07					( void ) = 0 ;
 } ;
 
 class D_IDirectMusic8 : public D_IDirectMusic
 {
 public :
-	virtual HRESULT __stdcall NonUse08					( void ) = 0 ;				// SetExternalMasterClock( IReferenceClock *pClock ) = 0 ;
+	// SetExternalMasterClock( IReferenceClock *pClock ) = 0 ;
+	virtual HRESULT __stdcall NonUse08					( void ) = 0 ;
 } ;
 
 class D_IDirectMusicSegmentState : public D_IUnknown
 {
 public :
-	virtual HRESULT __stdcall NonUse00					( void ) = 0 ;				// GetRepeats( DWORD* pdwRepeats ) = 0 ;
-	virtual HRESULT __stdcall NonUse01					( void ) = 0 ;				// GetSegment( class IDirectMusicSegment** ppSegment ) = 0 ;
-	virtual HRESULT __stdcall NonUse02					( void ) = 0 ;				// GetStartTime( MUSIC_TIME* pmtStart ) = 0 ;
+	// GetRepeats( DWORD* pdwRepeats ) = 0 ;
+	virtual HRESULT __stdcall NonUse00					( void ) = 0 ;
+	// GetSegment( class IDirectMusicSegment** ppSegment ) = 0 ;
+	virtual HRESULT __stdcall NonUse01					( void ) = 0 ;
+	// GetStartTime( MUSIC_TIME* pmtStart ) = 0 ;
+	virtual HRESULT __stdcall NonUse02					( void ) = 0 ;
 	virtual HRESULT __stdcall GetSeek					( D_MUSIC_TIME *pmtSeek ) = 0 ;
-	virtual HRESULT __stdcall NonUse03					( void ) = 0 ;				// GetStartPoint( MUSIC_TIME* pmtStart ) = 0 ;
+	// GetStartPoint( MUSIC_TIME* pmtStart ) = 0 ;
+	virtual HRESULT __stdcall NonUse03					( void ) = 0 ;
 } ;
 
 class D_IDirectMusicSegment : public D_IUnknown
 {
 public :
-	virtual HRESULT __stdcall NonUse00					( void ) = 0 ;				// GetLength( MUSIC_TIME* pmtLength ) = 0 ;
-	virtual HRESULT __stdcall NonUse01					( void ) = 0 ;				// SetLength( MUSIC_TIME mtLength ) = 0 ;
-	virtual HRESULT __stdcall NonUse02					( void ) = 0 ;				// GetRepeats( DWORD* pdwRepeats ) = 0 ;
+	// GetLength( MUSIC_TIME* pmtLength ) = 0 ;
+	virtual HRESULT __stdcall NonUse00					( void ) = 0 ;
+	// SetLength( MUSIC_TIME mtLength ) = 0 ;
+	virtual HRESULT __stdcall NonUse01					( void ) = 0 ;
+	// GetRepeats( DWORD* pdwRepeats ) = 0 ;
+	virtual HRESULT __stdcall NonUse02					( void ) = 0 ;
 	virtual HRESULT __stdcall SetRepeats				( DWORD	dwRepeats ) = 0 ;
-	virtual HRESULT __stdcall NonUse03					( void ) = 0 ;				// GetDefaultResolution( DWORD* pdwResolution ) = 0 ;
-	virtual HRESULT __stdcall NonUse04					( void ) = 0 ;				// SetDefaultResolution( DWORD	dwResolution ) = 0 ;
-	virtual HRESULT __stdcall NonUse05					( void ) = 0 ;				// GetTrack( REFGUID rguidType, DWORD dwGroupBits, DWORD dwIndex, IDirectMusicTrack** ppTrack ) = 0 ;
-	virtual HRESULT __stdcall NonUse06					( void ) = 0 ;				// GetTrackGroup( IDirectMusicTrack* pTrack, DWORD* pdwGroupBits ) = 0 ;
-	virtual HRESULT __stdcall NonUse07					( void ) = 0 ;				// InsertTrack( IDirectMusicTrack* pTrack, DWORD dwGroupBits ) = 0 ;
-	virtual HRESULT __stdcall NonUse08					( void ) = 0 ;				// RemoveTrack( IDirectMusicTrack* pTrack ) = 0 ;
-	virtual HRESULT __stdcall NonUse09					( void ) = 0 ;				// InitPlay( IDirectMusicSegmentState** ppSegState, class IDirectMusicPerformance* pPerformance, DWORD dwFlags ) = 0 ;
-	virtual HRESULT __stdcall NonUse10					( void ) = 0 ;				// GetGraph( IDirectMusicGraph** ppGraph ) = 0 ;
-	virtual HRESULT __stdcall NonUse11					( void ) = 0 ;				// SetGraph( IDirectMusicGraph* pGraph ) = 0 ;
-	virtual HRESULT __stdcall NonUse12					( void ) = 0 ;				// AddNotificationType( REFGUID rguidNotificationType ) = 0 ;
-	virtual HRESULT __stdcall NonUse13					( void ) = 0 ;				// RemoveNotificationType( REFGUID rguidNotificationType ) = 0 ;
-	virtual HRESULT __stdcall NonUse14					( void ) = 0 ;				// GetParam( REFGUID rguidType, DWORD dwGroupBits, DWORD dwIndex, MUSIC_TIME mtTime, MUSIC_TIME* pmtNext, void* pParam ) = 0 ; 
+	// GetDefaultResolution( DWORD* pdwResolution ) = 0 ;
+	virtual HRESULT __stdcall NonUse03					( void ) = 0 ;
+	// SetDefaultResolution( DWORD	dwResolution ) = 0 ;
+	virtual HRESULT __stdcall NonUse04					( void ) = 0 ;
+	// GetTrack( REFGUID rguidType, DWORD dwGroupBits, DWORD dwIndex, IDirectMusicTrack** ppTrack ) = 0 ;
+	virtual HRESULT __stdcall NonUse05					( void ) = 0 ;
+	// GetTrackGroup( IDirectMusicTrack* pTrack, DWORD* pdwGroupBits ) = 0 ;
+	virtual HRESULT __stdcall NonUse06					( void ) = 0 ;
+	// InsertTrack( IDirectMusicTrack* pTrack, DWORD dwGroupBits ) = 0 ;
+	virtual HRESULT __stdcall NonUse07					( void ) = 0 ;
+	// RemoveTrack( IDirectMusicTrack* pTrack ) = 0 ;
+	virtual HRESULT __stdcall NonUse08					( void ) = 0 ;
+	// InitPlay( IDirectMusicSegmentState** ppSegState, class IDirectMusicPerformance* pPerformance, DWORD dwFlags ) = 0 ;
+	virtual HRESULT __stdcall NonUse09					( void ) = 0 ;
+	// GetGraph( IDirectMusicGraph** ppGraph ) = 0 ;
+	virtual HRESULT __stdcall NonUse10					( void ) = 0 ;
+	// SetGraph( IDirectMusicGraph* pGraph ) = 0 ;
+	virtual HRESULT __stdcall NonUse11					( void ) = 0 ;
+	// AddNotificationType( REFGUID rguidNotificationType ) = 0 ;
+	virtual HRESULT __stdcall NonUse12					( void ) = 0 ;
+	// RemoveNotificationType( REFGUID rguidNotificationType ) = 0 ;
+	virtual HRESULT __stdcall NonUse13					( void ) = 0 ;
+	// GetParam( REFGUID rguidType, DWORD dwGroupBits, DWORD dwIndex, MUSIC_TIME mtTime, MUSIC_TIME* pmtNext, void* pParam ) = 0 ;
+	virtual HRESULT __stdcall NonUse14					( void ) = 0 ;
 	virtual HRESULT __stdcall SetParam					( REFGUID rguidType, DWORD dwGroupBits, DWORD dwIndex, D_MUSIC_TIME mtTime, void *pParam ) = 0 ;
-	virtual HRESULT __stdcall NonUse15					( void ) = 0 ;				// Clone( MUSIC_TIME mtStart, MUSIC_TIME mtEnd, IDirectMusicSegment** ppSegment ) = 0 ;
-	virtual HRESULT __stdcall NonUse16					( void ) = 0 ;				// SetStartPoint( MUSIC_TIME mtStart ) = 0 ;
-	virtual HRESULT __stdcall NonUse17					( void ) = 0 ;				// GetStartPoint( MUSIC_TIME* pmtStart ) = 0 ;
-	virtual HRESULT __stdcall NonUse18					( void ) = 0 ;				// SetLoopPoints( MUSIC_TIME mtStart, MUSIC_TIME mtEnd ) = 0 ;
-	virtual HRESULT __stdcall NonUse19					( void ) = 0 ;				// GetLoopPoints( MUSIC_TIME* pmtStart, MUSIC_TIME* pmtEnd ) = 0 ;
-	virtual HRESULT __stdcall NonUse20					( void ) = 0 ;				// SetPChannelsUsed( DWORD dwNumPChannels, DWORD* paPChannels ) = 0 ;
+	// Clone( MUSIC_TIME mtStart, MUSIC_TIME mtEnd, IDirectMusicSegment** ppSegment ) = 0 ;
+	virtual HRESULT __stdcall NonUse15					( void ) = 0 ;
+	// SetStartPoint( MUSIC_TIME mtStart ) = 0 ;
+	virtual HRESULT __stdcall NonUse16					( void ) = 0 ;
+	// GetStartPoint( MUSIC_TIME* pmtStart ) = 0 ;
+	virtual HRESULT __stdcall NonUse17					( void ) = 0 ;
+	// SetLoopPoints( MUSIC_TIME mtStart, MUSIC_TIME mtEnd ) = 0 ;
+	virtual HRESULT __stdcall NonUse18					( void ) = 0 ;
+	// GetLoopPoints( MUSIC_TIME* pmtStart, MUSIC_TIME* pmtEnd ) = 0 ;
+	virtual HRESULT __stdcall NonUse19					( void ) = 0 ;
+	// SetPChannelsUsed( DWORD dwNumPChannels, DWORD* paPChannels ) = 0 ;
+	virtual HRESULT __stdcall NonUse20					( void ) = 0 ;
 } ;
 
 class D_IDirectMusicSegment8 : public D_IDirectMusicSegment
 {
 public :
-	virtual HRESULT __stdcall NonUse21					( void ) = 0 ;				// SetTrackConfig( REFGUID rguidTrackClassID, DWORD dwGroupBits, DWORD dwIndex, DWORD dwFlagsOn, DWORD dwFlagsOff ) = 0 ;
-	virtual HRESULT __stdcall NonUse22					( void ) = 0 ;				// GetAudioPathConfig( D_IUnknown ** ppAudioPathConfig ) = 0 ;
-	virtual HRESULT __stdcall NonUse23					( void ) = 0 ;				// Compose( MUSIC_TIME mtTime, IDirectMusicSegment* pFromSegment, IDirectMusicSegment* pToSegment, IDirectMusicSegment** ppComposedSegment ) = 0 ;
+	// SetTrackConfig( REFGUID rguidTrackClassID, DWORD dwGroupBits, DWORD dwIndex, DWORD dwFlagsOn, DWORD dwFlagsOff ) = 0 ;
+	virtual HRESULT __stdcall NonUse21					( void ) = 0 ;
+	// GetAudioPathConfig( D_IUnknown ** ppAudioPathConfig ) = 0 ;
+	virtual HRESULT __stdcall NonUse22					( void ) = 0 ;
+	// Compose( MUSIC_TIME mtTime, IDirectMusicSegment* pFromSegment, IDirectMusicSegment* pToSegment, IDirectMusicSegment** ppComposedSegment ) = 0 ;
+	virtual HRESULT __stdcall NonUse23					( void ) = 0 ;
 	virtual HRESULT __stdcall Download					( D_IUnknown *pAudioPath ) = 0 ;
 	virtual HRESULT __stdcall Unload					( D_IUnknown *pAudioPath ) = 0 ;
 } ;
@@ -208,20 +246,27 @@ class D_IDirectMusicLoader : public D_IUnknown
 {
 public :
 	virtual HRESULT __stdcall GetObject					( D_DMUS_OBJECTDESC *pDesc, REFIID riid, void **ppv ) = 0 ;
-	virtual HRESULT __stdcall NonUse00					( void ) = 0 ;				// SetObject( LPDMUS_OBJECTDESC pDesc ) = 0 ;
+	// SetObject( LPDMUS_OBJECTDESC pDesc ) = 0 ;
+	virtual HRESULT __stdcall NonUse00					( void ) = 0 ;
 	virtual HRESULT __stdcall SetSearchDirectory		( REFGUID rguidClass, WCHAR *pwzPath, BOOL fClear ) = 0 ;
-	virtual HRESULT __stdcall NonUse01					( void ) = 0 ;				// ScanDirectory( REFGUID rguidClass, WCHAR *pwzFileExtension, WCHAR *pwzScanFileName ) = 0 ;
-	virtual HRESULT __stdcall NonUse02					( void ) = 0 ;				// CacheObject( IDirectMusicObject * pObject ) = 0 ;
-	virtual HRESULT __stdcall NonUse03					( void ) = 0 ;				// ReleaseObject( IDirectMusicObject * pObject ) = 0 ;
+	// ScanDirectory( REFGUID rguidClass, WCHAR *pwzFileExtension, WCHAR *pwzScanFileName ) = 0 ;
+	virtual HRESULT __stdcall NonUse01					( void ) = 0 ;
+	// CacheObject( IDirectMusicObject * pObject ) = 0 ;
+	virtual HRESULT __stdcall NonUse02					( void ) = 0 ;
+	// ReleaseObject( IDirectMusicObject * pObject ) = 0 ;
+	virtual HRESULT __stdcall NonUse03					( void ) = 0 ;
 	virtual HRESULT __stdcall ClearCache				( REFGUID rguidClass ) = 0 ;
-	virtual HRESULT __stdcall NonUse05					( void ) = 0 ;				// EnableCache( REFGUID rguidClass, BOOL fEnable ) = 0 ;
-	virtual HRESULT __stdcall NonUse06					( void ) = 0 ;				// EnumObject( REFGUID rguidClass, DWORD dwIndex, LPDMUS_OBJECTDESC pDesc ) = 0 ;
+	// EnableCache( REFGUID rguidClass, BOOL fEnable ) = 0 ;
+	virtual HRESULT __stdcall NonUse05					( void ) = 0 ;
+	// EnumObject( REFGUID rguidClass, DWORD dwIndex, LPDMUS_OBJECTDESC pDesc ) = 0 ;
+	virtual HRESULT __stdcall NonUse06					( void ) = 0 ;
 } ;
 
 class D_IDirectMusicLoader8 : public D_IDirectMusicLoader
 {
 public :
-	virtual void	__stdcall NonUse07					( void ) = 0 ;				// CollectGarbage( void ) = 0 ;
+	// CollectGarbage( void ) = 0 ;
+	virtual void	__stdcall NonUse07					( void ) = 0 ;
 	virtual HRESULT __stdcall ReleaseObjectByUnknown( D_IUnknown *pObject ) = 0 ;
 	virtual HRESULT __stdcall LoadObjectFromFile		( REFGUID rguidClassID, REFIID iidInterfaceID, WCHAR *pwzFilePath, void **ppObject ) = 0 ;
 } ;
@@ -238,47 +283,81 @@ public :
 class D_IDirectMusicPerformance : public D_IUnknown
 {
 public :
-	virtual HRESULT __stdcall NonUse00					( void ) = 0 ;				// Init( IDirectMusic** ppDirectMusic, LPDIRECTSOUND pDirectSound, HWND hWnd ) = 0 ;
-	virtual HRESULT __stdcall NonUse01					( void ) = 0 ;				// PlaySegment( IDirectMusicSegment* pSegment, DWORD dwFlags, __int64 i64StartTime, IDirectMusicSegmentState** ppSegmentState ) = 0 ;
+	// Init( IDirectMusic** ppDirectMusic, LPDIRECTSOUND pDirectSound, HWND hWnd ) = 0 ;
+	virtual HRESULT __stdcall NonUse00					( void ) = 0 ;
+	// PlaySegment( IDirectMusicSegment* pSegment, DWORD dwFlags, __int64 i64StartTime, IDirectMusicSegmentState** ppSegmentState ) = 0 ;
+	virtual HRESULT __stdcall NonUse01					( void ) = 0 ;
 	virtual HRESULT __stdcall Stop						( D_IDirectMusicSegment *pSegment, D_IDirectMusicSegmentState *pSegmentState, D_MUSIC_TIME mtTime, DWORD dwFlags ) = 0 ;
 	virtual HRESULT __stdcall GetSegmentState			( D_IDirectMusicSegmentState **ppSegmentState, D_MUSIC_TIME mtTime ) = 0 ;
-	virtual HRESULT __stdcall NonUse02					( void ) = 0 ;				// SetPrepareTime( DWORD dwMilliSeconds ) = 0 ;
-	virtual HRESULT __stdcall NonUse03					( void ) = 0 ;				// GetPrepareTime( DWORD* pdwMilliSeconds ) = 0 ;
-	virtual HRESULT __stdcall NonUse04					( void ) = 0 ;				// SetBumperLength( DWORD dwMilliSeconds ) = 0 ;
-	virtual HRESULT __stdcall NonUse05					( void ) = 0 ;				// GetBumperLength( DWORD* pdwMilliSeconds ) = 0 ;
-	virtual HRESULT __stdcall NonUse06					( void ) = 0 ;				// SendPMsg( DMUS_PMSG* pPMSG ) = 0 ;
-	virtual HRESULT __stdcall NonUse07					( void ) = 0 ;				// MusicToReferenceTime( MUSIC_TIME mtTime, D_REFERENCE_TIME* prtTime ) = 0 ;
-	virtual HRESULT __stdcall NonUse08					( void ) = 0 ;				// ReferenceToMusicTime( D_REFERENCE_TIME rtTime, MUSIC_TIME* pmtTime ) = 0 ;
+	// SetPrepareTime( DWORD dwMilliSeconds ) = 0 ;
+	virtual HRESULT __stdcall NonUse02					( void ) = 0 ;
+	// GetPrepareTime( DWORD* pdwMilliSeconds ) = 0 ;
+	virtual HRESULT __stdcall NonUse03					( void ) = 0 ;
+	// SetBumperLength( DWORD dwMilliSeconds ) = 0 ;
+	virtual HRESULT __stdcall NonUse04					( void ) = 0 ;
+	// GetBumperLength( DWORD* pdwMilliSeconds ) = 0 ;
+	virtual HRESULT __stdcall NonUse05					( void ) = 0 ;
+	// SendPMsg( DMUS_PMSG* pPMSG ) = 0 ;
+	virtual HRESULT __stdcall NonUse06					( void ) = 0 ;
+	// MusicToReferenceTime( MUSIC_TIME mtTime, D_REFERENCE_TIME* prtTime ) = 0 ;
+	virtual HRESULT __stdcall NonUse07					( void ) = 0 ;
+	// ReferenceToMusicTime( D_REFERENCE_TIME rtTime, MUSIC_TIME* pmtTime ) = 0 ;
+	virtual HRESULT __stdcall NonUse08					( void ) = 0 ;
 	virtual HRESULT __stdcall IsPlaying					( D_IDirectMusicSegment *pSegment, D_IDirectMusicSegmentState *pSegState ) = 0 ;
 	virtual HRESULT __stdcall GetTime					( D_REFERENCE_TIME* prtNow, D_MUSIC_TIME *pmtNow ) = 0 ;
-	virtual HRESULT __stdcall NonUse09					( void ) = 0 ;				// AllocPMsg( ULONG cb, DMUS_PMSG** ppPMSG ) = 0 ;
-	virtual HRESULT __stdcall NonUse10					( void ) = 0 ;				// FreePMsg( DMUS_PMSG* pPMSG ) = 0 ;
-	virtual HRESULT __stdcall NonUse11					( void ) = 0 ;				// GetGraph( IDirectMusicGraph** ppGraph ) = 0 ;
-	virtual HRESULT __stdcall NonUse12					( void ) = 0 ;				// SetGraph( IDirectMusicGraph* pGraph ) = 0 ;
-	virtual HRESULT __stdcall NonUse13					( void ) = 0 ;				// SetNotificationHandle( HANDLE hNotification, D_REFERENCE_TIME rtMinimum ) = 0 ;
-	virtual HRESULT __stdcall NonUse14					( void ) = 0 ;				// GetNotificationPMsg( DMUS_NOTIFICATION_PMSG** ppNotificationPMsg ) = 0 ;
-	virtual HRESULT __stdcall NonUse15					( void ) = 0 ;				// AddNotificationType( REFGUID rguidNotificationType ) = 0 ;
-	virtual HRESULT __stdcall NonUse16					( void ) = 0 ;				// RemoveNotificationType( REFGUID rguidNotificationType ) = 0 ;
-	virtual HRESULT __stdcall NonUse17					( void ) = 0 ;				// AddPort( IDirectMusicPort* pPort ) = 0 ;
-	virtual HRESULT __stdcall NonUse18					( void ) = 0 ;				// RemovePort( IDirectMusicPort* pPort	) = 0 ;
-	virtual HRESULT __stdcall NonUse19					( void ) = 0 ;				// AssignPChannelBlock( DWORD dwBlockNum, IDirectMusicPort* pPort, DWORD dwGroup	) = 0 ;
-	virtual HRESULT __stdcall NonUse20					( void ) = 0 ;				// AssignPChannel( DWORD dwPChannel, IDirectMusicPort* pPort, DWORD dwGroup, DWORD dwMChannel ) = 0 ;
-	virtual HRESULT __stdcall NonUse21					( void ) = 0 ;				// PChannelInfo( DWORD dwPChannel, IDirectMusicPort** ppPort, DWORD* pdwGroup, DWORD* pdwMChannel ) = 0 ;
-	virtual HRESULT __stdcall NonUse22					( void ) = 0 ;				// DownloadInstrument( IDirectMusicInstrument* pInst, DWORD dwPChannel, IDirectMusicDownloadedInstrument** ppDownInst, DMUS_NOTERANGE* pNoteRanges, DWORD dwNumNoteRanges, IDirectMusicPort** ppPort, DWORD* pdwGroup, DWORD* pdwMChannel ) = 0 ;
-	virtual HRESULT __stdcall NonUse23					( void ) = 0 ;				// Invalidate( MUSIC_TIME mtTime, DWORD dwFlags ) = 0 ;
-	virtual HRESULT __stdcall NonUse24					( void ) = 0 ;				// GetParam( REFGUID rguidType, DWORD dwGroupBits, DWORD dwIndex, MUSIC_TIME mtTime, MUSIC_TIME* pmtNext, void* pParam ) = 0 ; 
-	virtual HRESULT __stdcall NonUse25					( void ) = 0 ;				// SetParam( REFGUID rguidType, DWORD dwGroupBits, DWORD dwIndex, MUSIC_TIME mtTime, void* pParam ) = 0 ;
+	// AllocPMsg( ULONG cb, DMUS_PMSG** ppPMSG ) = 0 ;
+	virtual HRESULT __stdcall NonUse09					( void ) = 0 ;
+	// FreePMsg( DMUS_PMSG* pPMSG ) = 0 ;
+	virtual HRESULT __stdcall NonUse10					( void ) = 0 ;
+	// GetGraph( IDirectMusicGraph** ppGraph ) = 0 ;
+	virtual HRESULT __stdcall NonUse11					( void ) = 0 ;
+	// SetGraph( IDirectMusicGraph* pGraph ) = 0 ;
+	virtual HRESULT __stdcall NonUse12					( void ) = 0 ;
+	// SetNotificationHandle( HANDLE hNotification, D_REFERENCE_TIME rtMinimum ) = 0 ;
+	virtual HRESULT __stdcall NonUse13					( void ) = 0 ;
+	// GetNotificationPMsg( DMUS_NOTIFICATION_PMSG** ppNotificationPMsg ) = 0 ;
+	virtual HRESULT __stdcall NonUse14					( void ) = 0 ;
+	// AddNotificationType( REFGUID rguidNotificationType ) = 0 ;
+	virtual HRESULT __stdcall NonUse15					( void ) = 0 ;
+	// RemoveNotificationType( REFGUID rguidNotificationType ) = 0 ;
+	virtual HRESULT __stdcall NonUse16					( void ) = 0 ;
+	// AddPort( IDirectMusicPort* pPort ) = 0 ;
+	virtual HRESULT __stdcall NonUse17					( void ) = 0 ;
+	// RemovePort( IDirectMusicPort* pPort	) = 0 ;
+	virtual HRESULT __stdcall NonUse18					( void ) = 0 ;
+	// AssignPChannelBlock( DWORD dwBlockNum, IDirectMusicPort* pPort, DWORD dwGroup	) = 0 ;
+	virtual HRESULT __stdcall NonUse19					( void ) = 0 ;
+	// AssignPChannel( DWORD dwPChannel, IDirectMusicPort* pPort, DWORD dwGroup, DWORD dwMChannel ) = 0 ;
+	virtual HRESULT __stdcall NonUse20					( void ) = 0 ;
+	// PChannelInfo( DWORD dwPChannel, IDirectMusicPort** ppPort, DWORD* pdwGroup, DWORD* pdwMChannel ) = 0 ;
+	virtual HRESULT __stdcall NonUse21					( void ) = 0 ;
+	// DownloadInstrument( IDirectMusicInstrument* pInst, DWORD dwPChannel, IDirectMusicDownloadedInstrument** ppDownInst, DMUS_NOTERANGE* pNoteRanges, DWORD dwNumNoteRanges, IDirectMusicPort** ppPort, DWORD* pdwGroup, DWORD* pdwMChannel ) = 0 ;
+	virtual HRESULT __stdcall NonUse22					( void ) = 0 ;
+	// Invalidate( MUSIC_TIME mtTime, DWORD dwFlags ) = 0 ;
+	virtual HRESULT __stdcall NonUse23					( void ) = 0 ;
+	// GetParam( REFGUID rguidType, DWORD dwGroupBits, DWORD dwIndex, MUSIC_TIME mtTime, MUSIC_TIME* pmtNext, void* pParam ) = 0 ;
+	virtual HRESULT __stdcall NonUse24					( void ) = 0 ;
+	// SetParam( REFGUID rguidType, DWORD dwGroupBits, DWORD dwIndex, MUSIC_TIME mtTime, void* pParam ) = 0 ;
+	virtual HRESULT __stdcall NonUse25					( void ) = 0 ;
 	virtual HRESULT __stdcall GetGlobalParam			( REFGUID rguidType, void *pParam, DWORD dwSize ) = 0 ;
 	virtual HRESULT __stdcall SetGlobalParam			( REFGUID rguidType, void *pParam, DWORD dwSize ) = 0 ;
-	virtual HRESULT __stdcall NonUse26					( void ) = 0 ;				// GetLatencyTime( D_REFERENCE_TIME* prtTime ) = 0 ;
-	virtual HRESULT __stdcall NonUse27					( void ) = 0 ;				// GetQueueTime( D_REFERENCE_TIME* prtTime ) = 0 ;
-	virtual HRESULT __stdcall NonUse28					( void ) = 0 ;				// AdjustTime( D_REFERENCE_TIME rtAmount ) = 0 ;
+	// GetLatencyTime( D_REFERENCE_TIME* prtTime ) = 0 ;
+	virtual HRESULT __stdcall NonUse26					( void ) = 0 ;
+	// GetQueueTime( D_REFERENCE_TIME* prtTime ) = 0 ;
+	virtual HRESULT __stdcall NonUse27					( void ) = 0 ;
+	// AdjustTime( D_REFERENCE_TIME rtAmount ) = 0 ;
+	virtual HRESULT __stdcall NonUse28					( void ) = 0 ;
 	virtual HRESULT __stdcall CloseDown					( void ) = 0 ;
-	virtual HRESULT __stdcall NonUse29					( void ) = 0 ;				// GetResolvedTime( D_REFERENCE_TIME rtTime, D_REFERENCE_TIME* prtResolved, DWORD dwTimeResolveFlags ) = 0 ;
-	virtual HRESULT __stdcall NonUse30					( void ) = 0 ;				// MIDIToMusic( BYTE bMIDIValue, DMUS_CHORD_KEY* pChord, BYTE bPlayMode, BYTE bChordLevel, WORD *pwMusicValue ) = 0 ;
-	virtual HRESULT __stdcall NonUse31					( void ) = 0 ;				// MusicToMIDI( WORD wMusicValue, DMUS_CHORD_KEY* pChord, BYTE bPlayMode, BYTE bChordLevel, BYTE *pbMIDIValue ) = 0 ;
-	virtual HRESULT __stdcall NonUse32					( void ) = 0 ;				// TimeToRhythm( MUSIC_TIME mtTime, DMUS_TIMESIGNATURE *pTimeSig, WORD *pwMeasure, BYTE *pbBeat, BYTE *pbGrid, short *pnOffset ) = 0 ;
-	virtual HRESULT __stdcall NonUse33					( void ) = 0 ;				// RhythmToTime( WORD wMeasure, BYTE bBeat, BYTE bGrid, short nOffset, DMUS_TIMESIGNATURE *pTimeSig, MUSIC_TIME *pmtTime ) = 0 ;	
+	// GetResolvedTime( D_REFERENCE_TIME rtTime, D_REFERENCE_TIME* prtResolved, DWORD dwTimeResolveFlags ) = 0 ;
+	virtual HRESULT __stdcall NonUse29					( void ) = 0 ;
+	// MIDIToMusic( BYTE bMIDIValue, DMUS_CHORD_KEY* pChord, BYTE bPlayMode, BYTE bChordLevel, WORD *pwMusicValue ) = 0 ;
+	virtual HRESULT __stdcall NonUse30					( void ) = 0 ;
+	// MusicToMIDI( WORD wMusicValue, DMUS_CHORD_KEY* pChord, BYTE bPlayMode, BYTE bChordLevel, BYTE *pbMIDIValue ) = 0 ;
+	virtual HRESULT __stdcall NonUse31					( void ) = 0 ;
+	// TimeToRhythm( MUSIC_TIME mtTime, DMUS_TIMESIGNATURE *pTimeSig, WORD *pwMeasure, BYTE *pbBeat, BYTE *pbGrid, short *pnOffset ) = 0 ;
+	virtual HRESULT __stdcall NonUse32					( void ) = 0 ;
+	// RhythmToTime( WORD wMeasure, BYTE bBeat, BYTE bGrid, short nOffset, DMUS_TIMESIGNATURE *pTimeSig, MUSIC_TIME *pmtTime ) = 0 ;
+	virtual HRESULT __stdcall NonUse33					( void ) = 0 ;
 } ;
 
 class D_IDirectMusicPerformance8 : public D_IDirectMusicPerformance
@@ -287,22 +366,22 @@ public :
 	virtual HRESULT __stdcall InitAudio					( D_IDirectMusic **ppDirectMusic, D_IDirectSound **ppDirectSound, HWND hWnd, DWORD dwDefaultPathType, DWORD dwPChannelCount, DWORD dwFlags, D_DMUS_AUDIOPARAMS *pParams ) = 0 ;
 	virtual HRESULT __stdcall PlaySegmentEx				( D_IUnknown *pSource, WCHAR *pwzSegmentName, D_IUnknown *pTransition, DWORD dwFlags, __int64 i64StartTime, D_IDirectMusicSegmentState **ppSegmentState, D_IUnknown *pFrom, D_IUnknown *pAudioPath ) = 0 ;
 	virtual HRESULT __stdcall StopEx					( D_IUnknown *pObjectToStop, __int64 i64StopTime, DWORD dwFlags ) = 0 ;
-	virtual HRESULT __stdcall NonUse34					( void ) = 0 ;				// ClonePMsg( DMUS_PMSG* pSourcePMSG, DMUS_PMSG** ppCopyPMSG ) = 0 ;
-	virtual HRESULT __stdcall NonUse35					( void ) = 0 ;				// CreateAudioPath( D_IUnknown *pSourceConfig, BOOL fActivate, IDirectMusicAudioPath **ppNewPath ) = 0 ;
-	virtual HRESULT __stdcall NonUse36					( void ) = 0 ;				// CreateStandardAudioPath( DWORD dwType, DWORD dwPChannelCount, BOOL fActivate, IDirectMusicAudioPath **ppNewPath ) = 0 ;
-	virtual HRESULT __stdcall NonUse37					( void ) = 0 ;				// SetDefaultAudioPath( IDirectMusicAudioPath *pAudioPath ) = 0 ;
+	// ClonePMsg( DMUS_PMSG* pSourcePMSG, DMUS_PMSG** ppCopyPMSG ) = 0 ;
+	virtual HRESULT __stdcall NonUse34					( void ) = 0 ;
+	// CreateAudioPath( D_IUnknown *pSourceConfig, BOOL fActivate, IDirectMusicAudioPath **ppNewPath ) = 0 ;
+	virtual HRESULT __stdcall NonUse35					( void ) = 0 ;
+	// CreateStandardAudioPath( DWORD dwType, DWORD dwPChannelCount, BOOL fActivate, IDirectMusicAudioPath **ppNewPath ) = 0 ;
+	virtual HRESULT __stdcall NonUse36					( void ) = 0 ;
+	// SetDefaultAudioPath( IDirectMusicAudioPath *pAudioPath ) = 0 ;
+	virtual HRESULT __stdcall NonUse37					( void ) = 0 ;
 	virtual HRESULT __stdcall GetDefaultAudioPath		( D_IDirectMusicAudioPath **ppAudioPath ) = 0 ;
-	virtual HRESULT __stdcall NonUse39					( void ) = 0 ;				// GetParamEx( REFGUID rguidType, DWORD dwTrackID, DWORD dwGroupBits, DWORD dwIndex, MUSIC_TIME mtTime, MUSIC_TIME* pmtNext, void* pParam ) = 0 ;
+	// GetParamEx( REFGUID rguidType, DWORD dwTrackID, DWORD dwGroupBits, DWORD dwIndex, MUSIC_TIME mtTime, MUSIC_TIME* pmtNext, void* pParam ) = 0 ;
+	virtual HRESULT __stdcall NonUse39					( void ) = 0 ;
 } ;
 
 
 // ------------------------------------------------------------------------------------------------
 // ＭＩＤＩ演奏の環境依存処理（Windows。DirectMusic）
-//   本家の DX_MIDIMODE_DIRECT_MUSIC_REVERB / DX_MIDIMODE_DIRECT_MUSIC_NORMAL の部分を写している。
-//   sound_midi_win.cpp が、演奏形態（g_MidiSoundMode）を見て、MCI と、このファイルの関数を呼び分ける。
-//   ・読み込み：メモリ上の MIDI データから DirectMusicSegment8 を作り、音色データをダウンロードする
-//   ・演奏：ループの設定をして PlaySegmentEx、停止は StopEx、演奏中かは IsPlaying で調べる
-//   ・GUID は、本家の値（DxLib の GUID 定義）を、このファイルの中に持つ（dxguid.lib を使わない）
 // ------------------------------------------------------------------------------------------------
 
 static const GUID kGuidPerfMasterVolume   = { 0xd2ac28b1, 0xb39b, 0x11d1, { 0x87, 0x04, 0x00, 0x60, 0x08, 0x93, 0xb1, 0xbd } };
@@ -317,16 +396,26 @@ static const GUID kIidDirectMusicLoader8  = { 0x19e7c08c, 0x0a44, 0x4e6a, { 0xa1
 static const GUID kIidDirectMusicPerformance8 = { 0x679c4137, 0xc62e, 0x4147, { 0xb2, 0xb4, 0x9d, 0x56, 0x9a, 0xcb, 0x25, 0x4c } };
 static const GUID kIidDirectMusicSegment8 = { 0xc6784488, 0x41a3, 0x418f, { 0xaa, 0x15, 0xb3, 0x50, 0x93, 0xba, 0x42, 0xd4 } };
 
-static const int DM_MIN_VOLUME = -10000;                // 本家の DM_MIN_VOLUME
+// 本家の DM_MIN_VOLUME
+static const int DM_MIN_VOLUME = -10000;
 
-static D_IDirectMusicPerformance8* g_DmPerformance = nullptr;     // 本家の SoundSysData.PF.DirectMusicPerformanceObject
-static D_IDirectMusicLoader8* g_DmLoader = nullptr;               // 本家の SoundSysData.PF.DirectMusicLoaderObject
-static long g_DmMaxVolume = 0;                                  // 本家の SoundSysData.MaxVolume
-static int g_DmComInitialized = 0;                              // CoInitializeEx が成功したか（終了時に CoUninitialize する）
+// 本家の SoundSysData.PF.DirectMusicPerformanceObject
+static D_IDirectMusicPerformance8* g_DmPerformance = nullptr;
+// 本家の SoundSysData.PF.DirectMusicLoaderObject
+static D_IDirectMusicLoader8* g_DmLoader = nullptr;
+// 本家の SoundSysData.MaxVolume
+static long g_DmMaxVolume = 0;
+// CoInitializeEx が成功したか（終了時に CoUninitialize する）
+static int g_DmComInitialized = 0;
 
 // 時間（100ナノ秒単位）を、ミリ秒にする
 static int Dm_ToMilliSec(D_REFERENCE_TIME Time)
 {
+	// 本家の DX_MIDIMODE_DIRECT_MUSIC_REVERB / DX_MIDIMODE_DIRECT_MUSIC_NORMAL の部分を写している。
+	// sound_midi_win.cpp が、演奏形態（g_MidiSoundMode）を見て、MCI と、このファイルの関数を呼び分ける。
+	// ・読み込み：メモリ上の MIDI データから DirectMusicSegment8 を作り、音色データをダウンロードする
+	// ・演奏：ループの設定をして PlaySegmentEx、停止は StopEx、演奏中かは IsPlaying で調べる
+	// ・GUID は、本家の値（DxLib の GUID 定義）を、このファイルの中に持つ（dxguid.lib を使わない）
     return (int)((double)Time / 10000.0);
 }
 
@@ -372,7 +461,8 @@ int Dm_Init()
         g_DmPerformance = nullptr;
         LogFileAdd("DirectMusicPerformance オブジェクトの作成に失敗しました\n");
         LogFileAdd("前バージョンでの初期化処理に移ります\n");
-        Dm_End();      // ローダーも解放する
+        // ローダーも解放する
+        Dm_End();
         return -1;
     }
 
@@ -426,17 +516,25 @@ int Dm_Init()
         D_IDirectMusic* dmusic = nullptr;
         D_IDirectSound* dsound = nullptr;
         const HRESULT hr = g_DmPerformance->InitAudio(
-            &dmusic,                // D_IDirectMusic インターフェイス（受け取るだけ）
-            &dsound,                // D_IDirectSound インターフェイス（受け取るだけ）
-            nullptr,                // ウィンドウのハンドル
-            g_MidiSoundMode == DX_MIDIMODE_DIRECT_MUSIC_NORMAL ? D_DMUS_APATH_DYNAMIC_STEREO : D_DMUS_APATH_SHARED_STEREOPLUSREVERB,   // デフォルトのオーディオパスタイプ
-            64,                     // パフォーマンスチャンネルの数
-            D_DMUS_AUDIOF_ALL,        // シンセサイザの機能
-            &audioParams);          // オーディオパラメータ
+            // D_IDirectMusic インターフェイス（受け取るだけ）
+            &dmusic,
+            // D_IDirectSound インターフェイス（受け取るだけ）
+            &dsound,
+            // ウィンドウのハンドル
+            nullptr,
+            // デフォルトのオーディオパスタイプ
+            g_MidiSoundMode == DX_MIDIMODE_DIRECT_MUSIC_NORMAL ? D_DMUS_APATH_DYNAMIC_STEREO : D_DMUS_APATH_SHARED_STEREOPLUSREVERB,
+            // パフォーマンスチャンネルの数
+            64,
+            // シンセサイザの機能
+            D_DMUS_AUDIOF_ALL,
+            // オーディオパラメータ
+            &audioParams);
 
         // 受け取ったインターフェイスは使わないので、解放する（Performance が自分で持っている）
         if (dmusic != nullptr) dmusic->Release();
-        if (dsound != nullptr) reinterpret_cast<D_IUnknown*>(dsound)->Release();     // D_IDirectSound は前方宣言だけなので、D_IUnknown として解放する
+        // D_IDirectSound は前方宣言だけなので、D_IUnknown として解放する
+        if (dsound != nullptr) reinterpret_cast<D_IUnknown*>(dsound)->Release();
 
         if (hr != S_OK)
         {
@@ -493,7 +591,8 @@ int Dm_Load(MusicHandleData* Data)
     objDesc.llMemLength = (LONGLONG)Data->DataSize;
 
     D_IDirectMusicSegment8* segment = nullptr;
-    g_DmLoader->ClearCache(kIidDirectMusicSegment8);        // 本家は、ここに IID を渡している
+    // 本家は、ここに IID を渡している
+    g_DmLoader->ClearCache(kIidDirectMusicSegment8);
     if (g_DmLoader->GetObject(&objDesc, kIidDirectMusicSegment8, (void**)&segment) != S_OK)
     {
         return -1;
@@ -535,14 +634,22 @@ int Dm_Play(MusicHandleData* Data, int PlayType)
 
     // 演奏開始（本家は、結果を見ない）
     g_DmPerformance->PlaySegmentEx(
-        segment,                // 演奏するセグメント
-        nullptr,                // ソングに使用するパラメータ（実装されていない）
-        nullptr,                // トランジションに関するパラメータ
-        D_DMUS_SEGF_REFTIME,      // フラグ
-        0,                      // 開始タイム（0 は直ちに開始）
-        nullptr,                // セグメント状態を受け取るポインタ
-        nullptr,                // 停止するオブジェクト
-        nullptr);               // デフォルトでない場合はオーディオパス
+        // 演奏するセグメント
+        segment,
+        // ソングに使用するパラメータ（実装されていない）
+        nullptr,
+        // トランジションに関するパラメータ
+        nullptr,
+        // フラグ
+        D_DMUS_SEGF_REFTIME,
+        // 開始タイム（0 は直ちに開始）
+        0,
+        // セグメント状態を受け取るポインタ
+        nullptr,
+        // 停止するオブジェクト
+        nullptr,
+        // デフォルトでない場合はオーディオパス
+        nullptr);
 
     // 演奏開始時間の保存
     D_REFERENCE_TIME rTime = 0;
@@ -623,4 +730,6 @@ int Dm_SetVolume(int Volume)
     return 0;
 }
 
-#endif // _WIN32
+// _WIN32
+#endif
+

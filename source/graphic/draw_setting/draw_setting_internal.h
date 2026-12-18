@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <windows.h>
 
 // 現在のブレンドモードを取得する(内部専用、primitive.cpp/image_draw.cppから呼ぶ)
@@ -11,6 +11,8 @@ int DrawSetting_GetRenderBlend(bool SrcHasAlpha);
 float DrawSetting_GetBlendAlpha();
 // アルファテストの状態を取得する( 内部専用 )。0：テストしない、それ以外：( モード << 8 ) | 値
 int DrawSetting_GetAlphaTestKey();
+// 画像・ポリゴン用：アルファテストのキーに、SetIgnoreDrawGraphColor( 画像の RGB を無視する )を 16 ビット目として足したもの( 内部専用 )
+int DrawSetting_GetTextureKey();
 
 // Zバッファの設定( 内部専用 )
 struct DrawSettingZBuffer
@@ -45,17 +47,25 @@ void DrawSetting_ResetDrawArea();
 void DrawSetting_GetBright(int* Red, int* Green, int* Blue);
 // 描画モードを取得する(内部専用、画像の描画から呼ぶ)
 int DrawSetting_GetDrawMode();
+// 画像描画に渡す 4 つの値( 明るさ RGB は 0〜1、描画モード )
+const float* DrawSetting_GetImageColor();
 
 // ブレンド画像の設定( SetBlendGraphParam など )
 struct BlendGraphSetting
 {
-	int Handle;  // ブレンド画像のハンドル
-	int Type;    // DX_BLENDGRAPHTYPE_*
-	int Param0;  // NORMAL：合成の割合。WIPE：境界位置
-	int Param1;  // WIPE：境界幅
-	int X;       // 起点座標
+	// ブレンド画像のハンドル
+	int Handle;
+	// DX_BLENDGRAPHTYPE_*
+	int Type;
+	// NORMAL：合成の割合。WIPE：境界位置
+	int Param0;
+	// WIPE：境界幅
+	int Param1;
+	// 起点座標
+	int X;
 	int Y;
-	int PosMode; // DX_BLENDGRAPH_POSMODE_*
+	// DX_BLENDGRAPH_POSMODE_*
+	int PosMode;
 };
 // ブレンド画像が設定されていれば true( 内部専用、画像の描画から呼ぶ )
 bool DrawSetting_GetBlendGraph(BlendGraphSetting* Setting);
@@ -63,5 +73,9 @@ bool DrawSetting_GetBlendGraph(BlendGraphSetting* Setting);
 void DrawSetting_GetBlendGraphRaw(BlendGraphSetting* Setting);
 void DrawSetting_SetBlendGraphRaw(const BlendGraphSetting& Setting);
 
+// Zバッファの設定の値( 設定する関数は graphic/3d/3d.cpp。2D と 3D は別々に持つ )
+extern int g_ZEnable2D, g_ZWrite2D, g_ZCmpType2D, g_ZBias2D;
+extern int g_ZEnable3D, g_ZWrite3D, g_ZCmpType3D, g_ZBias3D;
+extern int g_ReversedZ;
 
 

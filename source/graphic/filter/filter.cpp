@@ -93,11 +93,14 @@ static void DrawPass(ID3D12PipelineState* pPso, const FilterConstants& k, D3D12_
 // ------------------------------------------------------------------------------------------------
 struct FilterJob
 {
-	int SrcH, BlendH, DestH;           // BlendH：ブレンド画像、UV 画像、グラデーションマップ( なければ -1 )
-	int SrcX1, SrcY1, SrcX2, SrcY2;    // 元画像の使う範囲( 画像ハンドル内の座標 )
+	// BlendH：ブレンド画像、UV 画像、グラデーションマップ( なければ -1 )
+	int SrcH, BlendH, DestH;
+	// 元画像の使う範囲( 画像ハンドル内の座標 )
+	int SrcX1, SrcY1, SrcX2, SrcY2;
 	int BlendX1, BlendY1, BlendX2, BlendY2;
 	int DestX, DestY;
-	int OutW, OutH;                    // 出力する大きさ
+	// 出力する大きさ
+	int OutW, OutH;
 	int Passes;
 	FilterConstants K;
 };
@@ -109,7 +112,8 @@ static int Execute(const FilterJob& j)
 	GraphicHandleData* pBlend = j.BlendH >= 0 ? GraphicImage_Find(j.BlendH) : nullptr;
 	if (pSrc == nullptr || pDest == nullptr || !pSrc->Texture || !pDest->Texture) return -1;
 	if (j.BlendH >= 0 && (pBlend == nullptr || !pBlend->Texture)) return -1;
-	if (pDest->MsTexture) return -1; // マルチサンプルの画面への出力は未対応
+	// マルチサンプルの画面への出力は未対応
+	if (pDest->MsTexture) return -1;
 
 	const ScreenFormat workFormat = pDest->IsScreen ? pDest->Format : ScreenFormat_RGBA8;
 
@@ -136,7 +140,8 @@ static int Execute(const FilterJob& j)
 
 		const int destX = pDest->SrcX + j.DestX;
 		const int destY = pDest->SrcY + j.DestY;
-		const bool useAlpha = (g_BltBlendMode == DX_BLENDMODE_ALPHA) && (j.SrcH != j.DestH); // 元と先が同じなら、ブレンドしない( 本家と同じ )
+		// 元と先が同じなら、ブレンドしない( 本家と同じ )
+		const bool useAlpha = (g_BltBlendMode == DX_BLENDMODE_ALPHA) && (j.SrcH != j.DestH);
 
 		// 明るさクリップ( 塗りつぶさない )：本家は、該当する画素を描かない( clip )ので、出力先の元の絵が残る。
 		// 通常のコピーなら、先に出力先を作業用の画面へコピーしておき、シェーダーが捨てる。
@@ -244,10 +249,13 @@ static void ColorToFloat4(unsigned int color, int alpha, float out[4])
 // ( 戻り値 -1：不正 )
 struct FilterParams
 {
-	int DivNum;        // 縮小
-	int OutSizeX;      // 拡大縮小の出力の大きさ( 0 なら指定なし )
+	// 縮小
+	int DivNum;
+	// 拡大縮小の出力の大きさ( 0 なら指定なし )
+	int OutSizeX;
 	int OutSizeY;
-	int ExtraHandle;   // UV 画像、グラデーションマップ( なければ -1 )
+	// UV 画像、グラデーションマップ( なければ -1 )
+	int ExtraHandle;
 	int Passes;
 };
 
@@ -404,11 +412,14 @@ static int ParseFilterArgs(int type, va_list ap, FilterConstants& k, FilterParam
 		k.P[0][1] = (float)fp.OutSizeY;
 		break;
 	case DX_GRAPH_FILTER_FLOAT_COLOR_SCALE:
-		for (int i = 0; i < 4; i++) k.P[0][i] = (float)va_arg(ap, double); // 掛ける値( r, g, b, a )
-		for (int i = 0; i < 4; i++) k.P[1][i] = (float)va_arg(ap, double); // 先に引く値( r, g, b, a )
+		// 掛ける値( r, g, b, a )
+		for (int i = 0; i < 4; i++) k.P[0][i] = (float)va_arg(ap, double);
+		// 先に引く値( r, g, b, a )
+		for (int i = 0; i < 4; i++) k.P[1][i] = (float)va_arg(ap, double);
 		break;
 	default:
-		return -1; // SSAO( 未対応 )など
+		// SSAO( 未対応 )など
+		return -1;
 	}
 	return 0;
 }
@@ -634,3 +645,4 @@ int GraphBlendRectBlt2(int SrcGrHandle, int BlendGrHandle, int DestGrHandle, int
 	va_end(ap);
 	return result;
 }
+
