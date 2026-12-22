@@ -1,4 +1,4 @@
-#include "screen.h"
+﻿#include "screen.h"
 #include "screen_internal.h"
 
 #include <cstdio>
@@ -11,6 +11,7 @@
 #include "../graphic_internal.h"
 #include "../image/image_internal.h"
 #include "../draw_setting/draw_setting_internal.h"
+#include "../3d/camera/camera_internal.h"
 
 
 
@@ -106,9 +107,12 @@ int SetDrawScreen(int DrawScreen)
 	if (g_CmdListOpen) FlushCurrentBatch();
 
 	g_DrawScreen = DrawScreen;
-	// g_UseSetDrawScreenSettingResetがTRUEの場合、描画可能領域をリセットする
-	// ( カメラのリセットは、カメラ機能自体が未実装のため、カメラ機能の実装時に対応予定 )
-	if (g_UseSetDrawScreenSettingReset) DrawSetting_ResetDrawArea();
+	// g_UseSetDrawScreenSettingResetがTRUEの場合、描画可能領域と、カメラをリセットする
+	if (g_UseSetDrawScreenSettingReset)
+	{
+		DrawSetting_ResetDrawArea();
+		Camera_SetupDefault();
+	}
 
 	// 本家と同じく、すぐに実際の描画先を切り替える( 初期化の前は、まだ描画先が無いので何もしない )
 	if (g_pSwapChain != nullptr && g_pCmdList != nullptr) Screen_BindDrawTarget(nullptr);
@@ -573,5 +577,6 @@ int SaveDrawValidGraphToDDSWithStrLen(int GrHandle, int x1, int y1, int x2, int 
 {
 	return SaveDrawValidGraphWithStrLen(GrHandle, x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_DDS, 80, TRUE, -1);
 }
+
 
 

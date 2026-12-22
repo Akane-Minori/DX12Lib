@@ -5,6 +5,7 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "sound_internal.h"
 #include "../system/system.h"
+#include "../system/log/log.h"
 #include "../system/handle/handle_internal.h"
 #include "../system/handle/async_loader_internal.h"
 #include "../window/window.h"
@@ -33,6 +34,34 @@ bool Sound_RegisterEncodedData(const char* Name, const void* Data, size_t Size)
     return result == MA_SUCCESS || result == MA_ALREADY_EXISTS;
 }
 int g_EngineInitialized = 0;
+
+
+// ------------------------------------------------------------------------------------------------
+// 再生デバイスの情報をログに書く( 本家の Log.txt と同じ形式。miniaudio が取れない項目は書かない )
+// ------------------------------------------------------------------------------------------------
+static void LogSoundDevice()
+{
+    ma_device* pDevice = ma_engine_get_device(&g_SoundEngine);
+    if (pDevice == nullptr || pDevice->pContext == nullptr) return;
+
+    const char* BackendName = ma_get_backend_name(pDevice->pContext->backend);
+    LogFileFmtAdd("%s の初期化を行います", BackendName);
+    LogFileTabAdd();
+    LogFileFmtAdd("デバイス名 : %s", pDevice->playback.name);
+    if (pDevice->playback.internalSampleRate != 0)
+    {
+        const double LatencyMs = (double)pDevice->playback.internalPeriodSizeInFrames * (double)pDevice->playback.internalPeriods * 1000.0
+            / (double)pDevice->playback.internalSampleRate;
+        LogFileFmtAdd("遅延時間           : %.3f ms", LatencyMs);
+    }
+    LogFileFmtAdd("チャンネル数  　   : %d ch", (int)pDevice->playback.internalChannels);
+    LogFileFmtAdd("量子化ビット深度   : %d bit", (int)ma_get_bytes_per_sample(pDevice->playback.internalFormat) * 8);
+    LogFileFmtAdd("サンプリングレート : %d Hz", (int)pDevice->playback.internalSampleRate);
+    LogFileFmtAdd(pDevice->playback.internalFormat == ma_format_f32 ? "データ形式         : 浮動小数点型" : "データ形式         : 整数型");
+    LogFileFmtAdd(pDevice->playback.shareMode == ma_share_mode_exclusive ? "動作モード         : 排他モード" : "動作モード         : 共有モード");
+    LogFileTabSub();
+    LogFileFmtAdd("%s の初期化は正常に終了しました", BackendName);
+}
 
 
 // ------------------------------------------------------------------------------------------------
@@ -65,6 +94,7 @@ int Sound_Init()
         ma_resource_manager_uninit(&g_SoundResourceManager);
         return -1;
     }
+    LogSoundDevice();
 
     // サウンドハンドルの管理テーブル
     if (HandleTable_Initialize(Sound_GetTable(), DX_HANDLETYPE_SOUND, sizeof(SoundHandleData), MAX_SOUND_NUM,
@@ -123,6 +153,7 @@ void* GetMASoundEngine(void)
     if (g_EngineInitialized == 0) return nullptr;
     return &g_SoundEngine;
 }
+
 
 
 

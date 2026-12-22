@@ -10,6 +10,12 @@
 #include "image_internal.h"
 #include "polygon_vs.h"
 #include "polygon_ps.h"
+#include "polygon_ps_1.h"
+#include "polygon_ps_2.h"
+#include "polygon_ps_3.h"
+#include "polygon_ps_4.h"
+#include "polygon_ps_5.h"
+#include "polygon_ps_6.h"
 #include "../draw_setting/draw_setting.h"
 #include "../draw_setting/draw_setting_internal.h"
 #include "../graphic_internal.h"
@@ -40,6 +46,21 @@ static const D3D12_INPUT_ELEMENT_DESC g_PolyInputLayout[] = {
 };
 static_assert(sizeof(PolyVertex) == 44, "PolyVertex の大きさが、入力レイアウトと合わない");
 
+// 描画の種類( 本家の RENDER_BLEND_TYPE )に合った、ピクセルシェーダーを返す
+static inline D3D12_SHADER_BYTECODE GraphicPoly_SelectPS(int Blend)
+{
+	switch (Graphic_GetBlendRenderType(Blend))
+	{
+	case 1: return { g_PolyPS1, sizeof(g_PolyPS1) };
+	case 2: return { g_PolyPS2, sizeof(g_PolyPS2) };
+	case 3: return { g_PolyPS3, sizeof(g_PolyPS3) };
+	case 4: return { g_PolyPS4, sizeof(g_PolyPS4) };
+	case 5: return { g_PolyPS5, sizeof(g_PolyPS5) };
+	case 6: return { g_PolyPS6, sizeof(g_PolyPS6) };
+	default: return { g_PolyPS, sizeof(g_PolyPS) };
+	}
+}
+
 ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
@@ -53,7 +74,7 @@ ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samp
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
 	psoDesc.pRootSignature = g_pImageRootSignature.Get();
 	psoDesc.VS = { g_PolyVS, sizeof(g_PolyVS) };
-	psoDesc.PS = { g_PolyPS, sizeof(g_PolyPS) };
+	psoDesc.PS = GraphicPoly_SelectPS(Blend);
 	psoDesc.InputLayout = { g_PolyInputLayout, _countof(g_PolyInputLayout) };
 	psoDesc.SampleMask = UINT_MAX;
 	psoDesc.NumRenderTargets = 1;
@@ -140,7 +161,7 @@ static void PolyPush(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHa
 {
 	const int blend = DrawSetting_GetRenderBlend(transFlag);
 	// アルファテスト + 画像の RGB を無視するか
-	const int alphaTest = DrawSetting_GetTextureKey();
+	const int alphaTest = DrawSetting_GetTextureKey(blend);
 	// 3 の倍数。1回に積む数( バッチの途中で、三角形が切れないようにする )
 	const size_t Chunk = 30000;
 
@@ -215,6 +236,18 @@ static int PolySubmit(const std::vector<PolyVertex>& src, const unsigned int* tr
 	return 0;
 }
 
+// 積み済みの頂点( 三角形のリスト )を、そのまま積む( アンチエイリアス付きの図形用。TransFlag は真 )
+int GraphicPoly_PushTriangles(int GrHandle, const PolyVertex* Vertices, size_t VertexNum)
+{
+	if (VertexNum == 0) return 0;
+	GraphicHandleData* pImage = PolyFindImage(GrHandle);
+	if (pImage == nullptr) return -1;
+	if (!PolyEnsureVertexBuffer()) return -1;
+	GraphicImage_TransitionScreenToShaderResource(GrHandle);
+	PolyPush(pImage->Texture.Get(), pImage->SrvGpuHandle, true, Vertices, VertexNum);
+	return 0;
+}
+
 // ------------------------------------------------------------------------------------------------
 // DrawPolygonBase( VERTEX 版 )
 // ------------------------------------------------------------------------------------------------
@@ -235,14 +268,15 @@ int DrawPolygonBase(const VERTEX* VertexArray, int VertexNum, int PrimitiveType,
 	{
 		const float texW = (float)(pImage->TexWidth != 0 ? pImage->TexWidth : pImage->Width);
 		const float texH = (float)(pImage->TexHeight != 0 ? pImage->TexHeight : pImage->Height);
-		uScale = pImage->Width / texW;  uPos = pImage->SrcX / texW;
-		vScale = pImage->Height / texH; vPos = pImage->SrcY / texH;
+		uScale = GraphicHandle_GetWidthF(*pImage) / texW;  uPos = GraphicHandle_GetSrcXF(*pImage) / texW;
+		vScale = GraphicHandle_GetHeightF(*pImage) / texH; vPos = GraphicHandle_GetSrcYF(*pImage) / texH;
 	}
 
 	DrawSettingZBuffer zSetting;
 	DrawSetting_GetZBuffer(&zSetting);
 	const PolyColorScale scale = PolyGetColorScale();
-	const float drawMode = (float)DrawSetting_GetDrawMode();
+	// 画像なしのときは、4 を足す( シェーダーで、画像なしの反転を、頂点の色の反転にするため )
+	const float drawMode = (float)DrawSetting_GetDrawMode() + ((unsigned int)GrHandle == (unsigned int)DX_NONE_GRAPH ? 4.0f : 0.0f);
 	const float ignoreAlpha = TransFlag ? 0.0f : 1.0f;
 
 	std::vector<PolyVertex> src((size_t)VertexNum);
@@ -294,7 +328,8 @@ int PolyDraw2D(const VERTEX2D* VertexArray, int VertexNum, const void* IndexArra
 	}
 
 	const PolyColorScale scale = PolyGetColorScale();
-	const float drawMode = (float)DrawSetting_GetDrawMode();
+	// 画像なしのときは、4 を足す( シェーダーで、画像なしの反転を、頂点の色の反転にするため )
+	const float drawMode = (float)DrawSetting_GetDrawMode() + ((unsigned int)GrHandle == (unsigned int)DX_NONE_GRAPH ? 4.0f : 0.0f);
 	const float ignoreAlpha = TransFlag ? 0.0f : 1.0f;
 
 	std::vector<PolyVertex> src((size_t)VertexNum);
@@ -453,6 +488,9 @@ int DrawCircleGaugeF(float CenterX, float CenterY, double Percent, int GrHandle,
 {
 	return GaugeDraw(CenterX, CenterY, (int)CenterX, (int)CenterY, Percent, GrHandle, StartPercent, Scale, ReverseX, ReverseY, true);
 }
+
+
+
 
 
 

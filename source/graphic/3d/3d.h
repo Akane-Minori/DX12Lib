@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "../../system/types.h"
+#include "camera/camera.h"
 
 struct VERTEX3D
 {

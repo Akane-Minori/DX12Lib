@@ -7,6 +7,7 @@
 #include "random.h"
 #include "ini.h"
 #include "types.h"
+#include "math/math.h"
 #include "handle/handle.h"
 #include "log/log.h"
 #include "charcode/charcode.h"

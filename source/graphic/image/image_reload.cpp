@@ -1,9 +1,12 @@
-// 画像ファイルから、既存のグラフィックハンドルへ画像を読み直す関数( Reload 系 )
+﻿// 画像ファイルから、既存のグラフィックハンドルへ画像を読み直す関数( Reload 系 )
 // 画素の準備は GraphicImage_LoadPixels、テクスチャへの書き込みは GraphicImage_UpdateRegion を使う
 #include <string>
 #include <windows.h>
 #include "image.h"
 #include "image_internal.h"
+#include "../../system/system.h"
+
+int SetUseASyncLoadFlag(int Flag); // system.cpp
 
 // STB_IMAGE_IMPLEMENTATION は image_load.cpp で定義している
 #include <stb_image.h>
@@ -147,4 +150,33 @@ int ReloadReverseDivGraphWithStrLen(const char* FileName, size_t FileNameLength,
 int ReloadReverseDivGraphFWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, float XSize, float YSize, const int* HandleArray)
 {
 	return ReloadDivGraphFWithStrLen(FileName, FileNameLength, AllNum, XNum, YNum, XSize, YSize, HandleArray, TRUE);
+}
+
+// ------------------------------------------------------------------------------------------------
+// グラフィック復元関数
+// ------------------------------------------------------------------------------------------------
+// nullptr はデフォルトの復元( ファイルなどからの読み直し )。デフォルトの中身は未実装
+static void (*g_RestoreGraphCallback)(void) = nullptr;
+
+int SetRestoreGraphCallback(void (*Callback)(void))
+{
+	g_RestoreGraphCallback = Callback;
+	return 0;
+}
+
+int SetRestoreShredPoint(void (*ShredPoint)(void))
+{
+	return SetRestoreGraphCallback(ShredPoint);
+}
+
+int RunRestoreShred(void)
+{
+	// 復元の間は非同期読み込みを切る
+	const int useASync = GetASyncLoadFlag();
+	SetUseASyncLoadFlag(FALSE);
+
+	if (g_RestoreGraphCallback != nullptr) g_RestoreGraphCallback();
+
+	SetUseASyncLoadFlag(useASync);
+	return 0;
 }

@@ -1,7 +1,7 @@
 // フィルター( GraphFilter 系 )とブレンド( GraphBlend 系 )のシェーダー
 // 画面全体を覆う三角形を1枚描き、ピクセルシェーダーが Mode( 種類 )で処理を選ぶ。
 //   Mode   0〜30 ：フィルター( DX_GRAPH_FILTER_* と同じ番号 )
-//   Mode 100〜135：ブレンド( 100 + DX_GRAPH_BLEND_* )
+//   Mode 100〜135：ブレンド( 100 + DX_GRAPH_BLEND_* )。種類ごとの専用シェーダー( PSBlend_n )で処理する
 //   Mode 200     ：そのままコピー( 結果を、ブレンドして描画先へ貼るときに使う )
 
 // 元画像
@@ -218,14 +218,10 @@ float3 BlendFunc(int type, float3 s, float3 b)
 	return b;
 }
 
-float4 DoBlend(int2 p)
+// type：ブレンドの種類( 乗算済みアルファ用を通常用に直したあとの番号。C++ 側の GraphicFilter_BlendTypeOf と同じ )
+// 種類ごとの専用シェーダーから、定数の type で呼ばれるので、使わない分岐は、コンパイル時に消える
+float4 DoBlendT(int type, int2 p)
 {
-	int type = Mode - 100;
-	// 乗算済みアルファ用( 17〜33 ) → 通常用( 0〜16 )と同じ式
-	if (type >= 17 && type <= 33) type -= 17;
-	// PMA_MASK
-	if (type == 35) type = 34;
-
 	float4 sRaw = LoadSrc(p);
 	float4 bRaw = SampleBlend(p);
 	bool pma = IsPMA();
@@ -281,22 +277,61 @@ float4 DoBlend(int2 p)
 	return Pack(lerp(s, f, mixRatio), sa);
 }
 
-// レベル補正のガンマ表( 本家は 256 x 1 の画像。pow( i/255, 1/ガンマ ) x 255 を 8bit に切り捨てたもの )
-float GammaEntry(float j, float gamma)
+// ---- ガウス( 1回分 ) ----
+// 本家と同じく、重みの数( 4、8、16 )ごとに別のシェーダーにして、ループを固定の回数にする( 展開される )
+// 本家：中央を重み[0] で読み、k = 1〜( 重みの数 - 1 ) について、中央から 2k - 0.5 ピクセル離れた位置を、
+// バイリニアで1回読む( 隣り合う2ピクセル、中央から 2k - 1 と 2k の位置を半々に混ぜる )。左右に同じ重み[k] を掛ける
+// 隣り合う2ピクセルの平均は、その境目をバイリニアで1回読んだ値と同じ( 重みが 0.5 ずつ )。読む回数が半分になる。
+// 座標は、元画像の範囲の端のピクセル中心までに丸める( 範囲の外は、端の色。LoadSrc と同じ結果 )
+#define GAUSS_BODY(N) \
+	float2 dir = PassNo == 0 ? float2(1.0f, 0.0f) : float2(0.0f, 1.0f); \
+	float2 lo = float2(SrcRect.xy) + 0.5f; \
+	float2 hi = float2(SrcRect.zw) - 0.5f; \
+	float2 center = float2(SrcRect.xy + p) + 0.5f; \
+	float2 invTex = 1.0f / float2(TexSizes.xy); \
+	float4 sum = LoadSrc(p) * W[0][0]; \
+	[unroll] for (int k = 1; k < (N); k++) \
+	{ \
+		float w = W[k >> 2][k & 3]; \
+		float2 off = dir * ((float)(2 * k) - 0.5f); \
+		float4 plus = g_Src.SampleLevel(g_Linear, clamp(center + off, lo, hi) * invTex, 0); \
+		float4 minus = g_Src.SampleLevel(g_Linear, clamp(center - off, lo, hi) * invTex, 0); \
+		sum += (plus + minus) * w; \
+	} \
+	return sum;
+
+float4 GaussPass4(int2 p)  { GAUSS_BODY(4) }
+float4 GaussPass8(int2 p)  { GAUSS_BODY(8) }
+float4 GaussPass16(int2 p) { GAUSS_BODY(16) }
+
+// 重みの数で選ぶ( 共通のシェーダー PSMain 用 )
+float4 GaussPass(int2 p)
 {
-	j = clamp(j, 0.0f, 255.0f);
-	float v = pow(j / 255.0f, 1.0f / gamma) * 255.0f;
-	return v > 255.0f ? 1.0f : floor(v) / 255.0f;
+	int n = (int)P0.x;
+	if (n <= 4) return GaussPass4(p);
+	if (n <= 8) return GaussPass8(p);
+	return GaussPass16(p);
 }
 
-// ---- フィルター ----
-float4 DoFilter(int2 p)
+// ---- 単純なフィルター( 画素ごとに 1回読むだけで済むもの )----
+// 共通のシェーダーは、拡大縮小やバイラテラルなどの大きな処理を含み、レジスタを多く使って遅くなるため、
+// これらは種類ごとの専用シェーダー( PSSimple_n )で処理する( C++ 側の IsSimpleFilterMode と、対象を合わせること )
+
+// 乗算済みアルファ用 → 通常用と同じ式( 色の取り出しと戻しは、StraightRgb、Pack が行う )
+int FilterTypeOf()
 {
 	int type = Mode;
-	// 乗算済みアルファ用 → 通常用と同じ式( 色の取り出しと戻しは、StraightRgb、Pack が行う )
 	if (type >= 22 && type <= 30) type -= 19;
+	return type;
+}
 
-	float4 raw = LoadSrc(p);
+bool IsSimpleFilterType(int type)
+{
+	return type == 0 || (type >= 4 && type <= 8) || type == 10 || type == 12 || type == 13 || type == 21;
+}
+
+float4 DoSimpleFilter(int type, float4 raw)
+{
 	float3 rgb = StraightRgb(raw);
 	float a = raw.a;
 
@@ -307,23 +342,79 @@ float4 DoFilter(int2 p)
 		float3 c = float3(y + 1.40200f * P0.y, y + (0.34414f * P0.x - 0.71414f * P0.y), y + 1.77200f * P0.x);
 		return float4(saturate(c), a);
 	}
-	// ガウス( P0.x = 重みの数( 4、8、16 )。PassNo 0：横、1：縦 )
-	if (type == 1)
+	// 指定の明るさ領域を拡大( P0.x = 下限、P0.y = 上限 )
+	if (type == 4)
 	{
-		// 本家：中央を重み[0] で読み、k = 1〜( 重みの数 - 1 ) について、中央から 2k - 0.5 ピクセル離れた位置を、
-		// バイリニアで1回読む( 隣り合う2ピクセル、中央から 2k - 1 と 2k の位置を半々に混ぜる )。左右に同じ重み[k] を掛ける
-		int n = (int)P0.x;
-		int2 dir = PassNo == 0 ? int2(1, 0) : int2(0, 1);
-		float4 sum = LoadSrc(p) * W[0][0];
-		for (int k = 1; k < n; k++)
-		{
-			float w = W[k >> 2][k & 3];
-			float4 plus = (LoadSrc(p + dir * (2 * k - 1)) + LoadSrc(p + dir * (2 * k))) * 0.5f;
-			float4 minus = (LoadSrc(p - dir * (2 * k - 1)) + LoadSrc(p - dir * (2 * k))) * 0.5f;
-			sum += (plus + minus) * w;
-		}
-		return sum;
+		float3 hsl = RgbToHsl(rgb);
+		hsl.z = saturate((hsl.z - P0.x) / max(P0.y - P0.x, 1e-5f));
+		return Pack(HslToRgb(hsl), a);
 	}
+	// 色相・彩度・明度( P0 = 色相の種類、色相( 0〜6 )、彩度、明度 )
+	if (type == 5)
+	{
+		float3 c = rgb;
+		c = P0.w > 0.0f ? c + (1.0f - c) * P0.w : c * (1.0f + P0.w);
+		float3 hsl = RgbToHsl(c);
+		float h = P0.x > 0.5f ? P0.y : hsl.x + P0.y;
+		float s = saturate(hsl.y * (1.0f + (P0.z > 0.0f ? P0.z * 5.0f : P0.z)));
+		return Pack(HslToRgb(float3(h, s, hsl.z)), a);
+	}
+	// 階調の反転
+	if (type == 6)
+		return Pack(1.0f - rgb, a);
+	// レベル補正( P0 = 下限、上限、ガンマ、補正後の下限。P1.x = 補正後の上限。t1 = ガンマの表 )
+	if (type == 7)
+	{
+		// 本家：( 値 - 下限 ) / ( 上限 - 下限 ) を 0〜1 に収め、ガンマは 256 x 1 の表の画像( t1 )を線形補間で引く
+		// 表は C++ 側が作る( pow( i/255, 1/ガンマ ) x 255 を 8bit に切り捨てたもの )
+		float len = P0.y - P0.x;
+		float3 c = len > 0.0f ? saturate((rgb - P0.x) / len) : (float3)(rgb > P0.x);
+		float3 ratio;
+		ratio.r = g_Blend.SampleLevel(g_Linear, float2(c.r, 0.5f), 0).r;
+		ratio.g = g_Blend.SampleLevel(g_Linear, float2(c.g, 0.5f), 0).r;
+		ratio.b = g_Blend.SampleLevel(g_Linear, float2(c.b, 0.5f), 0).r;
+		return Pack(lerp(P0.www, P1.xxx, ratio), a);
+	}
+	// 2階調化( P0.x = しきい値。P1 = 暗い側の色、P2 = 明るい側の色 )
+	if (type == 8)
+	{
+		float y = dot(rgb, kLuma);
+		// 本家：しきい値より大きいときだけ明るい側の色
+		float4 c = y > P0.x ? P2 : P1;
+		return Pack(c.rgb, c.a);
+	}
+	// 色の置換( P0 = 置き換える色( 0〜255 )、P1 = 置き換え後の色 )
+	if (type == 10)
+	{
+		float4 c8 = round(float4(rgb, a) * 255.0f);
+		if (all(c8 == P0)) return Pack(P1.rgb / 255.0f, P1.a / 255.0f);
+		return raw;
+	}
+	// 通常のαチャンネル付き画像 → 乗算済みアルファ画像
+	if (type == 12)
+		return float4(raw.rgb * raw.a, raw.a);
+	// 乗算済みアルファ画像 → 通常のαチャンネル付き画像
+	if (type == 13)
+		return float4(Unpremul(raw), raw.a);
+	// float 型の色のスケーリング( P0 = 掛ける値、P1 = 先に引く値 )
+	if (type == 21)
+		return (raw - P1) * P0;
+
+	return raw;
+}
+
+// ---- フィルター ----
+float4 DoFilter(int2 p)
+{
+	int type = FilterTypeOf();
+
+	float4 raw = LoadSrc(p);
+	if (IsSimpleFilterType(type)) return DoSimpleFilter(type, raw);
+	float3 rgb = StraightRgb(raw);
+	float a = raw.a;
+
+	// ガウス( P0.x = 重みの数( 4、8、16 )。PassNo 0：横、1：縦 )
+	if (type == 1) return GaussPass(p);
 	// 縮小( P0.x = 縮小する割合 )
 	if (type == 2)
 	{
@@ -346,48 +437,6 @@ float4 DoFilter(int2 p)
 		discard;
 		return raw;
 	}
-	// 指定の明るさ領域を拡大( P0.x = 下限、P0.y = 上限 )
-	if (type == 4)
-	{
-		float3 hsl = RgbToHsl(rgb);
-		hsl.z = saturate((hsl.z - P0.x) / max(P0.y - P0.x, 1e-5f));
-		return Pack(HslToRgb(hsl), a);
-	}
-	// 色相・彩度・明度( P0 = 色相の種類、色相( 0〜6 )、彩度、明度 )
-	if (type == 5)
-	{
-		float3 c = rgb;
-		c = P0.w > 0.0f ? c + (1.0f - c) * P0.w : c * (1.0f + P0.w);
-		float3 hsl = RgbToHsl(c);
-		float h = P0.x > 0.5f ? P0.y : hsl.x + P0.y;
-		float s = saturate(hsl.y * (1.0f + (P0.z > 0.0f ? P0.z * 5.0f : P0.z)));
-		return Pack(HslToRgb(float3(h, s, hsl.z)), a);
-	}
-	// 階調の反転
-	if (type == 6)
-		return Pack(1.0f - rgb, a);
-	// レベル補正( P0 = 下限、上限、ガンマ、補正後の下限。P1.x = 補正後の上限 )
-	if (type == 7)
-	{
-		// 本家：( 値 - 下限 ) / ( 上限 - 下限 ) を 0〜1 に収め、ガンマは 256 段階の表( 8bit に切り捨て )を線形補間で引く
-		float len = P0.y - P0.x;
-		float3 c = len > 0.0f ? saturate((rgb - P0.x) / len) : (float3)(rgb > P0.x);
-		float3 pos = c * 256.0f - 0.5f;
-		float3 j0 = floor(pos);
-		float3 fr = pos - j0;
-		float3 ratio;
-		[unroll] for (int ch = 0; ch < 3; ch++)
-			ratio[ch] = lerp(GammaEntry(j0[ch], P0.z), GammaEntry(j0[ch] + 1.0f, P0.z), fr[ch]);
-		return Pack(lerp(P0.www, P1.xxx, ratio), a);
-	}
-	// 2階調化( P0.x = しきい値。P1 = 暗い側の色、P2 = 明るい側の色 )
-	if (type == 8)
-	{
-		float y = dot(rgb, kLuma);
-		// 本家：しきい値より大きいときだけ明るい側の色
-		float4 c = y > P0.x ? P2 : P1;
-		return Pack(c.rgb, c.a);
-	}
 	// グラデーションマップ( t1 = マップ画像。P0.x = 反転するか )
 	if (type == 9)
 	{
@@ -398,13 +447,6 @@ float4 DoFilter(int2 p)
 		float2 uv = (float2(BlendRect.xy) + float2(u * msize.x, 0.5f)) / float2(TexSizes.zw);
 		float4 c = g_Blend.SampleLevel(g_Linear, uv, 0);
 		return Pack(StraightRgb(c), c.a * a);
-	}
-	// 色の置換( P0 = 置き換える色( 0〜255 )、P1 = 置き換え後の色 )
-	if (type == 10)
-	{
-		float4 c8 = round(float4(rgb, a) * 255.0f);
-		if (all(c8 == P0)) return Pack(P1.rgb / 255.0f, P1.a / 255.0f);
-		return raw;
 	}
 	// バイラテラルブラー( 7x7、距離の標準偏差 3、色の標準偏差 0.1 )
 	if (type == 11)
@@ -423,12 +465,6 @@ float4 DoFilter(int2 p)
 		sum /= total;
 		return Pack(sum.rgb, sum.a);
 	}
-	// 通常のαチャンネル付き画像 → 乗算済みアルファ画像
-	if (type == 12)
-		return float4(raw.rgb * raw.a, raw.a);
-	// 乗算済みアルファ画像 → 通常のαチャンネル付き画像
-	if (type == 13)
-		return float4(Unpremul(raw), raw.a);
 	// YUV → RGB( 14、16：YUV が1枚。15、17：Y と UV が別の画像。16、17：右側半分がα用 )
 	if (type >= 14 && type <= 17)
 	{
@@ -481,9 +517,6 @@ float4 DoFilter(int2 p)
 	// バイキュービック、Lanczos-3 の拡大縮小( P0.xy = 出力の大きさ )
 	if (type == 18 || type == 19)
 		return ScaleFilter(p, type == 19);
-	// float 型の色のスケーリング( P0 = 掛ける値、P1 = 先に引く値 )
-	if (type == 21)
-		return (raw - P1) * P0;
 
 	return raw;
 }
@@ -492,8 +525,63 @@ float4 PSMain(VSOut input) : SV_TARGET
 {
 	int2 p = (int2)floor(input.pos.xy) - Extra.xy;
 	if (Mode == 200) return LoadSrc(p);
-	if (Mode >= 100) return DoBlend(p);
 	return DoFilter(p);
 }
 
+// ガウス専用( 重みの数 4、8、16 ごと。本家の Gauss_08Pixel_PS、Gauss_16Pixel_PS、Gauss_32Pixel_PS に当たる )
+float4 PSGauss4(VSOut input) : SV_TARGET
+{
+	return GaussPass4((int2)floor(input.pos.xy) - Extra.xy);
+}
+float4 PSGauss8(VSOut input) : SV_TARGET
+{
+	return GaussPass8((int2)floor(input.pos.xy) - Extra.xy);
+}
+float4 PSGauss16(VSOut input) : SV_TARGET
+{
+	return GaussPass16((int2)floor(input.pos.xy) - Extra.xy);
+}
 
+// ブレンド専用( Mode 100〜135 )。本家と同じく、種類ごとに別のシェーダーにする
+// 番号は、乗算済みアルファ用を通常用に直したあとの種類( 0〜16、34 )
+#define BLEND_PS(T) \
+	float4 PSBlend_##T(VSOut input) : SV_TARGET \
+	{ \
+		return DoBlendT(T, (int2)floor(input.pos.xy) - Extra.xy); \
+	}
+BLEND_PS(0)
+BLEND_PS(1)
+BLEND_PS(2)
+BLEND_PS(3)
+BLEND_PS(4)
+BLEND_PS(5)
+BLEND_PS(6)
+BLEND_PS(7)
+BLEND_PS(8)
+BLEND_PS(9)
+BLEND_PS(10)
+BLEND_PS(11)
+BLEND_PS(12)
+BLEND_PS(13)
+BLEND_PS(14)
+BLEND_PS(15)
+BLEND_PS(16)
+BLEND_PS(34)
+
+// 単純なフィルター専用( IsSimpleFilterType に当たるものだけ )。本家と同じく、種類ごとに別のシェーダーにする
+// 番号は、乗算済みアルファ用を通常用に直したあとの種類( FilterTypeOf と同じ )
+#define SIMPLE_PS(T) \
+	float4 PSSimple_##T(VSOut input) : SV_TARGET \
+	{ \
+		return DoSimpleFilter(T, LoadSrc((int2)floor(input.pos.xy) - Extra.xy)); \
+	}
+SIMPLE_PS(0)
+SIMPLE_PS(4)
+SIMPLE_PS(5)
+SIMPLE_PS(6)
+SIMPLE_PS(7)
+SIMPLE_PS(8)
+SIMPLE_PS(10)
+SIMPLE_PS(12)
+SIMPLE_PS(13)
+SIMPLE_PS(21)

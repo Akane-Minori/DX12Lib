@@ -1,4 +1,4 @@
-﻿// text_info.cpp : 文字列の幅・サイズ・文字情報、カーニング、フォントの取得・設定
+// text_info.cpp : 文字列の幅・サイズ・文字情報、カーニング、フォントの取得・設定
 
 // std::min / std::max を使うので、windows.h を読む前に、min / max のマクロを無効にしておく
 #ifdef _WIN32
@@ -127,6 +127,36 @@ void DecodeCharCode(int CharCodeFormat, const char* String, int Length, std::vec
 	const int unit = CharCodeUnitBytes(CharCodeFormat);
 	const char* p = String;
 	const char* end = String + Length;
+
+	// 文字ごとのバイト数が要らないときは、本家と同じく、文字列全体を 1 回で UTF-32LE に変換する
+	// ( 本家は FONTHANDLE_TCHAR_TO_WCHAR_T_STRING_BEGIN で、文字列全体を 1 回で wchar_t にしてから処理する。
+	//   長さで切る場合は、本家のマクロと同じく、後ろにヌルを足した複製を変換する )
+	if (ByteLengths == nullptr && Length > 0)
+	{
+		static thread_local std::vector<char> srcBuffer;
+		static thread_local std::vector<char> destBuffer;
+		const size_t srcNeed = (size_t)Length + (size_t)unit * 8 + 16;
+		const size_t destNeed = (size_t)Length * 4 + 16;
+		if (srcBuffer.size() < srcNeed) srcBuffer.resize(srcNeed);
+		if (destBuffer.size() < destNeed) destBuffer.resize(destNeed);
+		std::memcpy(srcBuffer.data(), String, (size_t)Length);
+		std::memset(srcBuffer.data() + Length, 0, (size_t)unit * 8);
+
+		const int converted = ConvString(srcBuffer.data(), Length / unit, CharCodeFormat, destBuffer.data(), destBuffer.size(), DX_CHARCODEFORMAT_UTF32LE);
+		if (converted >= 4)
+		{
+			// 最後の 4 バイトは、ヌル文字
+			const int codeCount = converted / 4 - 1;
+			Codes->reserve(Codes->size() + (size_t)codeCount);
+			const unsigned char* d = (const unsigned char*)destBuffer.data();
+			for (int k = 0; k < codeCount; k++, d += 4)
+			{
+				Codes->push_back((unsigned int)d[0] | ((unsigned int)d[1] << 8) | ((unsigned int)d[2] << 16) | ((unsigned int)d[3] << 24));
+			}
+			return;
+		}
+	}
+
 	while (p < end)
 	{
 		int bytes = GetCharBytes(CharCodeFormat, p);
@@ -195,8 +225,9 @@ static int StringWidthCore(FontHandleData* Font, const char* String, int Length,
 	// 長さを決める( 負か、文字列より長ければ、ヌル文字まで )
 	if (Length < 0 || Length > realLength) Length = realLength;
 
-	std::vector<unsigned int> codes;
-	codes.reserve((size_t)Length);
+	// 呼ぶたびに確保しないよう、使い回す( この関数の中から、この関数は呼ばれない )
+	static thread_local std::vector<unsigned int> codes;
+	codes.clear();
 	DecodeCharCode(charCodeFormat, String, Length, &codes);
 
 	const int count = (int)codes.size();
@@ -1023,5 +1054,7 @@ int GetFontCharInfoWithStrLen(int FontHandle, const char* Char, size_t CharLengt
 {
 	return FontCharInfo(FontHandle, Char, CharLength, DrawX, DrawY, NextCharX, SizeX, SizeY);
 }
+
+
 
 

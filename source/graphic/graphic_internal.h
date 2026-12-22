@@ -73,27 +73,38 @@ UINT Graphic_FormatBytesPerPixel(ScreenFormat Format);
 enum class BatchKind { None, Triangle, Line, Image, Poly };
 extern BatchKind g_BatchKind;
 // 実際に使うブレンドの種類( パイプラインの番号。DrawSetting_GetRenderBlend が決める )
+// 0〜37 は、本家の DX_BLENDMODE_* の番号と同じ。本家の D3D11 の表( g_DefaultBlendDescArray )も、この番号で引く。
+// RenderBlend_Count 以上は、カスタムブレンド( SetDrawCustomBlendMode )の登録番号
 enum RenderBlend
 {
-	// ブレンドしない
+	// DX_BLENDMODE_NOBLEND：ブレンドしない
 	RenderBlend_None = 0,
 	// DX_BLENDMODE_ALPHA
-	RenderBlend_Alpha,
+	RenderBlend_Alpha = 1,
 	// DX_BLENDMODE_ADD
-	RenderBlend_Add,
-	// DX_BLENDMODE_SUB
-	RenderBlend_Sub,
+	RenderBlend_Add = 2,
 	// DX_BLENDMODE_MUL
-	RenderBlend_Mul,
+	RenderBlend_Mul = 4,
 	// DX_BLENDMODE_DESTCOLOR( 色は更新されない )
-	RenderBlend_DestColor,
-	RenderBlend_Count
+	RenderBlend_DestColor = 8,
+	// DX_BLENDMODE_SUB1( 本家は DX_BLENDMODE_SUB を、描画準備で SUB1 に置き換える )
+	RenderBlend_Sub = 16,
+	// ブレンドモードの数( DX_BLENDMODE_NUM )
+	RenderBlend_Count = 38
 };
 // ブレンドの種類に対応する、出力先のブレンド設定を作る( 本家の D3D11 の表と同じ。範囲外は RenderBlend_None )
 D3D12_RENDER_TARGET_BLEND_DESC Graphic_MakeBlendDesc(int Blend);
+// ブレンドの種類に対応する、描画の種類( 本家の RENDER_BLEND_TYPE_*。0：通常、1：乗算、2：RGB 反転、3：輝度 4 倍、4〜6：乗算済みα版の通常・反転・4 倍 )。カスタムは 0
+int Graphic_GetBlendRenderType(int Blend);
+// ブレンドの種類が、「α が 0 の所は描かない」( 本家の AlphaZeroNotDrawFlag )かどうか。カスタムは偽
+bool Graphic_GetBlendAlphaZeroNotDraw(int Blend);
+// 実際に作れない設定なら、前のブレンド設定の番号に置き換える( 本家の作成失敗時と同じ )
+int Graphic_ResolveBlend(int Blend);
 // カスタムブレンド( SetDrawCustomBlendMode )を登録し、ブレンドの種類( RenderBlend_Count + 登録番号 )を返す。同じ設定は同じ番号。
 // 値が表の範囲外のとき、または登録が上限( 256 )のときは RenderBlend_Alpha を返す( 本家の DX_BLENDMODE_CUSTOM の既定値と同じ )
-int Graphic_RegisterCustomBlend(int Enable, int SrcRGB, int DestRGB, int OpRGB, int SrcA, int DestA, int OpA);
+int Graphic_RegisterCustomBlend(int Enable, int SrcRGB, int DestRGB, int OpRGB, int SrcA, int DestA, int OpA, int RenderType = 0);
+// 同じシェーダーで、ブレンドを切った番号( 境界幅が 1 以下のワイプ用 )
+int Graphic_WithNoBlendState(int Blend);
 // 登録済みのカスタムブレンドの数。ブレンドの種類は 0 〜 RenderBlend_Count + この数 - 1 が有効
 int Graphic_GetCustomBlendCount();
 extern int g_BatchBlend;
@@ -150,8 +161,3 @@ extern unsigned int g_GraphicFrameSerial;
 
 // スクリーン座標→NDC座標変換(現在の描画先のサイズを基準にする、共通処理)
 void Graphic_ScreenToNDC(float x, float y, float& ndcX, float& ndcY);
-
-
-
-
-

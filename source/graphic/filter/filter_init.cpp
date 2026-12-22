@@ -1,13 +1,90 @@
-﻿#include "filter_internal.h"
+#include <cmath>
+#include "filter_internal.h"
 #include "../image/image.h"
 #include "../image/image_internal.h"
 #include "../screen/screen_internal.h"
 #include "filter_vs.h"
 #include "filter_ps.h"
+#include "filter_gauss4_ps.h"
+#include "filter_gauss8_ps.h"
+#include "filter_gauss16_ps.h"
+#include "filter_blend_0_ps.h"
+#include "filter_blend_1_ps.h"
+#include "filter_blend_2_ps.h"
+#include "filter_blend_3_ps.h"
+#include "filter_blend_4_ps.h"
+#include "filter_blend_5_ps.h"
+#include "filter_blend_6_ps.h"
+#include "filter_blend_7_ps.h"
+#include "filter_blend_8_ps.h"
+#include "filter_blend_9_ps.h"
+#include "filter_blend_10_ps.h"
+#include "filter_blend_11_ps.h"
+#include "filter_blend_12_ps.h"
+#include "filter_blend_13_ps.h"
+#include "filter_blend_14_ps.h"
+#include "filter_blend_15_ps.h"
+#include "filter_blend_16_ps.h"
+#include "filter_blend_34_ps.h"
+#include "filter_simple_0_ps.h"
+#include "filter_simple_4_ps.h"
+#include "filter_simple_5_ps.h"
+#include "filter_simple_6_ps.h"
+#include "filter_simple_7_ps.h"
+#include "filter_simple_8_ps.h"
+#include "filter_simple_10_ps.h"
+#include "filter_simple_12_ps.h"
+#include "filter_simple_13_ps.h"
+#include "filter_simple_21_ps.h"
 
 Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pFilterRootSignature;
-// [アルファか][形式]
-static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_FilterPsoCache[2][ScreenFormat_Count];
+// 種類( 0 通常、1 半透明で重ねる、2〜4 ガウス専用( 重みの数 4、8、16 )、
+//       5〜22 ブレンド専用( BlendTypes の順 )、23〜32 単純なフィルター専用( SimpleTypes の順 ) )
+static const int KindGauss = 2;
+static const int KindBlend = 5;
+static const int KindSimple = 23;
+static const int FilterKindCount = 33;
+static const int BlendTypes[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 34 };
+static const int SimpleTypes[] = { 0, 4, 5, 6, 7, 8, 10, 12, 13, 21 };
+static const int BlendTypeCount = (int)(sizeof(BlendTypes) / sizeof(BlendTypes[0]));
+static const int SimpleTypeCount = (int)(sizeof(SimpleTypes) / sizeof(SimpleTypes[0]));
+struct PsBlob { const void* pData; size_t Size; };
+#define PS_BLOB(v) { v, sizeof(v) }
+// 種類の順に、ピクセルシェーダーを並べた表
+static const PsBlob g_FilterPsTable[FilterKindCount] =
+{
+	PS_BLOB(g_FilterPS), PS_BLOB(g_FilterPS),
+	PS_BLOB(g_FilterGauss4PS), PS_BLOB(g_FilterGauss8PS), PS_BLOB(g_FilterGauss16PS),
+	PS_BLOB(g_FilterBlend0PS),
+	PS_BLOB(g_FilterBlend1PS),
+	PS_BLOB(g_FilterBlend2PS),
+	PS_BLOB(g_FilterBlend3PS),
+	PS_BLOB(g_FilterBlend4PS),
+	PS_BLOB(g_FilterBlend5PS),
+	PS_BLOB(g_FilterBlend6PS),
+	PS_BLOB(g_FilterBlend7PS),
+	PS_BLOB(g_FilterBlend8PS),
+	PS_BLOB(g_FilterBlend9PS),
+	PS_BLOB(g_FilterBlend10PS),
+	PS_BLOB(g_FilterBlend11PS),
+	PS_BLOB(g_FilterBlend12PS),
+	PS_BLOB(g_FilterBlend13PS),
+	PS_BLOB(g_FilterBlend14PS),
+	PS_BLOB(g_FilterBlend15PS),
+	PS_BLOB(g_FilterBlend16PS),
+	PS_BLOB(g_FilterBlend34PS),
+	PS_BLOB(g_FilterSimple0PS),
+	PS_BLOB(g_FilterSimple4PS),
+	PS_BLOB(g_FilterSimple5PS),
+	PS_BLOB(g_FilterSimple6PS),
+	PS_BLOB(g_FilterSimple7PS),
+	PS_BLOB(g_FilterSimple8PS),
+	PS_BLOB(g_FilterSimple10PS),
+	PS_BLOB(g_FilterSimple12PS),
+	PS_BLOB(g_FilterSimple13PS),
+	PS_BLOB(g_FilterSimple21PS),
+};
+static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_FilterPsoCache[FilterKindCount][ScreenFormat_Count];
 
 // 作業用の画面( スロットごとに1枚。大きさの余裕を持たせて、作り直しを減らす )
 static const int WorkSlotCount = 3;
@@ -15,6 +92,10 @@ static int g_WorkHandle[WorkSlotCount] = { -1, -1, -1 };
 static int g_WorkWidth[WorkSlotCount] = {};
 static int g_WorkHeight[WorkSlotCount] = {};
 static ScreenFormat g_WorkFormat[WorkSlotCount] = {};
+
+// レベル補正のガンマの表( 本家と同じ。256 x 1 の画像。ガンマが変わったときだけ作り直す )
+static int g_GammaHandle = -1;
+static float g_PrevGamma = 0.0f;
 
 // ルート定数の個数
 static const UINT FilterConstantDwords = sizeof(FilterConstants) / 4;
@@ -82,21 +163,23 @@ void GraphicFilter_End()
 {
 	// 作業用の画面は、画像ハンドルの終了処理で解放される
 	for (int i = 0; i < WorkSlotCount; i++) g_WorkHandle[i] = -1;
-	for (int a = 0; a < 2; a++)
+	g_GammaHandle = -1;
+	for (int a = 0; a < FilterKindCount; a++)
 		for (int f = 0; f < ScreenFormat_Count; f++) g_FilterPsoCache[a][f].Reset();
 	g_pFilterRootSignature.Reset();
 }
 
-ID3D12PipelineState* GraphicFilter_GetPSO(bool UseAlpha, ScreenFormat Format)
+static ID3D12PipelineState* GetPsoBase(int Kind, ScreenFormat Format)
 {
-	if ((int)Format < 0 || Format >= ScreenFormat_Count) return nullptr;
-	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = g_FilterPsoCache[UseAlpha ? 1 : 0][Format];
+	if ((int)Format < 0 || Format >= ScreenFormat_Count || Kind < 0 || Kind >= FilterKindCount) return nullptr;
+	const bool UseAlpha = Kind == 1;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = g_FilterPsoCache[Kind][Format];
 	if (slot) return slot.Get();
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
 	psoDesc.pRootSignature = g_pFilterRootSignature.Get();
 	psoDesc.VS = { g_FilterVS, sizeof(g_FilterVS) };
-	psoDesc.PS = { g_FilterPS, sizeof(g_FilterPS) };
+	psoDesc.PS = { g_FilterPsTable[Kind].pData, g_FilterPsTable[Kind].Size };
 	psoDesc.SampleMask = UINT_MAX;
 	psoDesc.NumRenderTargets = 1;
 	psoDesc.RTVFormats[0] = Graphic_FormatToDxgi(Format);
@@ -130,6 +213,98 @@ ID3D12PipelineState* GraphicFilter_GetPSO(bool UseAlpha, ScreenFormat Format)
 	return slot.Get();
 }
 
+ID3D12PipelineState* GraphicFilter_GetPSO(bool UseAlpha, ScreenFormat Format)
+{
+	return GetPsoBase(UseAlpha ? 1 : 0, Format);
+}
+
+ID3D12PipelineState* GraphicFilter_GetGaussPSO(ScreenFormat Format, int WeightNum)
+{
+	return GetPsoBase(KindGauss + (WeightNum <= 4 ? 0 : (WeightNum <= 8 ? 1 : 2)), Format);
+}
+
+// ブレンドの Mode( 100〜 )から、種類( 乗算済みアルファ用を通常用に直した番号 )を求める( filter.hlsl の DoBlendT の type と同じ )
+static int BlendTypeOf(int Mode)
+{
+	int type = Mode - 100;
+	// 乗算済みアルファ用( 17〜33 ) → 通常用( 0〜16 )と同じ式
+	if (type >= 17 && type <= 33) type -= 17;
+	// PMA_MASK
+	if (type == 35) type = 34;
+	return type;
+}
+
+// 単純なフィルターの Mode から、種類を求める
+static int SimpleTypeOf(int Mode)
+{
+	// 乗算済みアルファ用( 22〜30 )は、通常用と同じ式
+	return (Mode >= 22 && Mode <= 30) ? Mode - 19 : Mode;
+}
+
+ID3D12PipelineState* GraphicFilter_GetBlendPSO(ScreenFormat Format, int Mode)
+{
+	const int type = BlendTypeOf(Mode);
+	// 知らない種類は、通常( 0 )と同じ( 式の最後が、ブレンド画像の色 )
+	int index = 0;
+	for (int i = 0; i < BlendTypeCount; i++)
+		if (BlendTypes[i] == type) index = i;
+	return GetPsoBase(KindBlend + index, Format);
+}
+
+ID3D12PipelineState* GraphicFilter_GetSimplePSO(ScreenFormat Format, int Mode)
+{
+	const int type = SimpleTypeOf(Mode);
+	for (int i = 0; i < SimpleTypeCount; i++)
+		if (SimpleTypes[i] == type) return GetPsoBase(KindSimple + i, Format);
+	return nullptr;
+}
+
+// 単純なフィルター専用のシェーダーで処理できる Mode か( filter.hlsl の IsSimpleFilterType と同じ対象 )
+bool GraphicFilter_IsSimpleFilterMode(int Mode)
+{
+	const int type = SimpleTypeOf(Mode);
+	for (int i = 0; i < SimpleTypeCount; i++)
+		if (SimpleTypes[i] == type) return true;
+	return false;
+}
+
+bool GraphicFilter_IsLevelMode(int Mode)
+{
+	return SimpleTypeOf(Mode) == 7;
+}
+
+GraphicHandleData* GraphicFilter_GetGammaTable(float Gamma)
+{
+	GraphicHandleData* pData = g_GammaHandle >= 0 ? GraphicImage_Find(g_GammaHandle) : nullptr;
+	bool always = false;
+	if (pData == nullptr)
+	{
+		// 無い、または InitGraph などで無効になっていた
+		g_GammaHandle = MakeGraph(256, 1);
+		if (g_GammaHandle < 0) return nullptr;
+		pData = GraphicImage_Find(g_GammaHandle);
+		if (pData == nullptr) return nullptr;
+		always = true;
+	}
+	if (always || std::fabs(g_PrevGamma - Gamma) > 0.0001f)
+	{
+		unsigned char table[256 * 4];
+		const float gammaRev = 1.0f / Gamma;
+		for (int i = 0; i < 256; i++)
+		{
+			const float param = std::pow((float)i / 255.0f, gammaRev) * 255.0f;
+			const unsigned char v = param > 255.0f ? 255 : (unsigned char)param;
+			table[i * 4 + 0] = v;
+			table[i * 4 + 1] = v;
+			table[i * 4 + 2] = v;
+			table[i * 4 + 3] = v;
+		}
+		if (GraphicImage_UpdateRegion(g_GammaHandle, 0, 0, 256, 1, table, 256 * 4) != 0) return nullptr;
+		g_PrevGamma = Gamma;
+	}
+	return pData;
+}
+
 int GraphicFilter_GetWorkScreen(int Slot, int Width, int Height, ScreenFormat Format)
 {
 	if (Slot < 0 || Slot >= WorkSlotCount || Width <= 0 || Height <= 0) return -1;
@@ -152,4 +327,3 @@ int GraphicFilter_GetWorkScreen(int Slot, int Width, int Height, ScreenFormat Fo
 	g_WorkFormat[Slot] = Format;
 	return handle;
 }
-

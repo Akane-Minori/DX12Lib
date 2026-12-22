@@ -1,4 +1,4 @@
-#include "draw_setting.h"
+﻿#include "draw_setting.h"
 // シグネチャの整合性チェックのため
 #include "draw_setting_internal.h"
 #include "../graphic_internal.h"
@@ -19,10 +19,9 @@ static int g_AlphaTestParam = 0;
 // SetIgnoreDrawGraphColor の値( 0 以外：画像の RGB を無視する )
 static int g_IgnoreGraphColor = FALSE;
 
-// Zバッファの設定( 2D と 3D は別々に持つ。値は、渡されたまま持つ )
+// 2D の Zバッファの設定( 3D は別に持つ。定義は graphic/3d/3d.cpp。値は、渡されたまま持つ )
 // ( 設定する関数は、graphic/3d/3d.cpp にある。draw_setting_internal.h に extern がある )
 int g_ZEnable2D = FALSE, g_ZWrite2D = FALSE, g_ZCmpType2D = DX_CMP_LESSEQUAL, g_ZBias2D = 0;
-int g_ZEnable3D = FALSE, g_ZWrite3D = FALSE, g_ZCmpType3D = DX_CMP_LESSEQUAL, g_ZBias3D = 0;
 static float g_DrawZ = 0.2f;
 int g_ReversedZ = FALSE;
 
@@ -321,21 +320,35 @@ unsigned int GetColor(int Red, int Green, int Blue)
 int DrawSetting_GetBlendMode() { return g_BlendMode; }
 int DrawSetting_GetBlendParam() { return g_BlendParam; }
 
-// 実際に使うブレンドの種類を決める( 本家の描画準備と同じ：NOBLEND は、描く元にαがあるときだけ ALPHA にする。対応していないモードはブレンドしない )
+// 実際に使うブレンドの種類を決める( 本家の描画準備と同じ：SUB は SUB1 に置き換え、NOBLEND は、描く元にαがあるときだけ ALPHA にする。
+// それ以外のモードは、本家の表の番号のまま使う。範囲外の値はブレンドしない )
+static int GetRequestedBlend(bool SrcHasAlpha)
+{
+	const int mode = g_BlendMode;
+	if (mode == DX_BLENDMODE_CUSTOM)
+	{
+		return Graphic_RegisterCustomBlend(g_CustomBlendEnable, g_CustomBlendRGBSrc, g_CustomBlendRGBDest, g_CustomBlendRGBOp,
+			g_CustomBlendASrc, g_CustomBlendADest, g_CustomBlendAOp);
+	}
+	if (mode == DX_BLENDMODE_NOBLEND)
+	{
+		if (SrcHasAlpha) return RenderBlend_Alpha;
+		// 描画先にαがあるときは、SRCCOLOR にする( 裏画面は対象外 )
+		if (g_DrawScreen != DX_SCREEN_BACK)
+		{
+			const GraphicHandleData* pScreen = GraphicImage_Find(g_DrawScreen);
+			if (pScreen != nullptr && pScreen->ScreenHasAlpha) return DX_BLENDMODE_SRCCOLOR;
+		}
+		return RenderBlend_None;
+	}
+	if (mode == DX_BLENDMODE_SUB) return RenderBlend_Sub;
+	if (mode >= 0 && mode < RenderBlend_Count) return mode;
+	return RenderBlend_None;
+}
+
 int DrawSetting_GetRenderBlend(bool SrcHasAlpha)
 {
-	switch (g_BlendMode)
-	{
-	case DX_BLENDMODE_ALPHA:     return RenderBlend_Alpha;
-	case DX_BLENDMODE_ADD:       return RenderBlend_Add;
-	case DX_BLENDMODE_SUB:       return RenderBlend_Sub;
-	case DX_BLENDMODE_MUL:       return RenderBlend_Mul;
-	case DX_BLENDMODE_DESTCOLOR: return RenderBlend_DestColor;
-	case DX_BLENDMODE_CUSTOM:    return Graphic_RegisterCustomBlend(g_CustomBlendEnable, g_CustomBlendRGBSrc, g_CustomBlendRGBDest, g_CustomBlendRGBOp,
-		g_CustomBlendASrc, g_CustomBlendADest, g_CustomBlendAOp);
-	case DX_BLENDMODE_NOBLEND:   return SrcHasAlpha ? RenderBlend_Alpha : RenderBlend_None;
-	}
-	return RenderBlend_None;
+	return Graphic_ResolveBlend(GetRequestedBlend(SrcHasAlpha));
 }
 
 // 頂点のα値( 0〜1 )。本家の GetDiffuseColor と同じ：NOBLEND 以外は BlendParam、NOBLEND は 1
@@ -353,10 +366,48 @@ int DrawSetting_GetAlphaTestKey()
 }
 
 // 画像・ポリゴンの描画用のキー( バッチの区切りと、シェーダーへの受け渡しに使う )
-// アルファテストのキーに、「画像の RGB を無視する」を、16 ビット目( シェーダーでは、モードの 8 ビット目 )として足したもの
-int DrawSetting_GetTextureKey()
+// アルファテストのキーに、「画像の RGB を無視する」を、16 ビット目( シェーダーでは、モードの 8 ビット目 )として足したもの。
+// SetDrawAlphaTest が無いときは、本家の描画準備と同じに、ブレンドが有効なモードで α が 0 の画素を描かないよう、「α > 0」のテストにする。
+//   RenderBlend：DrawSetting_GetRenderBlend が決めた、実際に使うブレンド
+//   BlendImage：通常か α のブレンド画像( SetBlendGraph )があるとき真。本家は、このとき「AlphaZeroNotDrawFlag」を見ずに、ブレンドが有効なら「α > 0」にする
+int DrawSetting_GetTextureKey(int RenderBlend, bool BlendImage)
 {
-	return DrawSetting_GetAlphaTestKey() | (g_IgnoreGraphColor != 0 ? (1 << 16) : 0);
+	int key = DrawSetting_GetAlphaTestKey();
+	if (key == 0 && RenderBlend >= 0 && RenderBlend < RenderBlend_Count
+		&& Graphic_MakeBlendDesc(RenderBlend).BlendEnable != FALSE
+		&& (BlendImage || Graphic_GetBlendAlphaZeroNotDraw(RenderBlend)))
+	{
+		key = (DX_CMP_GREATER << 8) | 0;
+	}
+	return key | (g_IgnoreGraphColor != 0 ? (1 << 16) : 0);
+}
+
+// ------------------------------------------------------------------------------------------------
+// 描画可能領域を取得する、描画先全体にする
+// ------------------------------------------------------------------------------------------------
+int GetDrawArea(RECT* Rect)
+{
+	if (g_DrawAreaIsFull)
+	{
+		int sizeX = 0, sizeY = 0;
+		GetDrawScreenSize(&sizeX, &sizeY);
+		Rect->left = 0;
+		Rect->top = 0;
+		Rect->right = sizeX;
+		Rect->bottom = sizeY;
+	}
+	else
+	{
+		*Rect = g_DrawArea;
+	}
+	return 0;
+}
+
+int SetDrawAreaFull(void)
+{
+	int sizeX = 0, sizeY = 0;
+	GetDrawScreenSize(&sizeX, &sizeY);
+	return SetDrawArea(0, 0, sizeX, sizeY);
 }
 
 void DrawSetting_GetBackgroundColor(int* Red, int* Green, int* Blue, int* Alpha)
@@ -461,9 +512,4 @@ bool DrawSetting_GetBlendGraph(BlendGraphSetting* Setting)
 
 void DrawSetting_GetBlendGraphRaw(BlendGraphSetting* Setting) { *Setting = g_BlendGraph; }
 void DrawSetting_SetBlendGraphRaw(const BlendGraphSetting& Setting) { g_BlendGraph = Setting; }
-
-
-
-
-
 

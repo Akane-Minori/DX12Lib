@@ -18,8 +18,10 @@ Microsoft::WRL::ComPtr<ID3D12Resource> g_pLineVB;
 UINT g_TriangleVBUsed = 0;
 UINT g_LineVBUsed = 0;
 
-std::vector<ColorVertex2D, NoInitAllocator<ColorVertex2D>> g_TriangleVertices;
-std::vector<ColorVertex2D> g_LineVertices;
+ColorVertex2D* g_pTriangleVBMapped = nullptr;
+ColorVertex2D* g_pLineVBMapped = nullptr;
+UINT g_TriangleBatchCount = 0;
+UINT g_LineBatchCount = 0;
 
 
 // ------------------------------------------------------------------------------------------------
@@ -58,8 +60,9 @@ static int CreateDrawRootSignatureAndPSOs()
 	if (FAILED(hr)) return -1;
 
 	// 裏画面用( RGBA8 )は、線か・ブレンドの種類ごとに、ここで作っておく( 失敗をすぐ知るため )。ほかの形式は、使うときに作る
+	static const int preWarmBlends[] = { RenderBlend_None, RenderBlend_Alpha, RenderBlend_Add, RenderBlend_Sub, RenderBlend_Mul, RenderBlend_DestColor };
 	for (int isLine = 0; isLine < 2; isLine++)
-		for (int blend = 0; blend < RenderBlend_Count; blend++)
+		for (int blend : preWarmBlends)
 			if (GraphicPrimitive_GetPSO(isLine != 0, blend, ScreenFormat_RGBA8, 1) == nullptr) return -1;
 
 	D3D12_HEAP_PROPERTIES heapProps = {};
@@ -82,6 +85,17 @@ static int CreateDrawRootSignatureAndPSOs()
 	hr = g_pDevice->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufDesc,
 		D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&g_pLineVB));
 	if (FAILED(hr)) return -1;
+
+	// アップロードヒープは、Map したままにできる( バッファの解放で、Map も解ける )。CPU からは読まない
+	const D3D12_RANGE noRead = { 0, 0 };
+	void* mapped = nullptr;
+	if (FAILED(g_pTriangleVB->Map(0, &noRead, &mapped))) return -1;
+	g_pTriangleVBMapped = (ColorVertex2D*)mapped;
+	mapped = nullptr;
+	if (FAILED(g_pLineVB->Map(0, &noRead, &mapped))) return -1;
+	g_pLineVBMapped = (ColorVertex2D*)mapped;
+	g_TriangleBatchCount = 0;
+	g_LineBatchCount = 0;
 
 	return 0;
 }
@@ -118,7 +132,7 @@ ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenForma
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
 	psoDesc.pRootSignature = g_pDrawRootSignature.Get();
 	psoDesc.VS = { g_PrimitiveVS, sizeof(g_PrimitiveVS) };
-	psoDesc.PS = { g_PrimitivePS, sizeof(g_PrimitivePS) };
+	psoDesc.PS = GraphicPrimitive_SelectPS(Blend);
 	psoDesc.InputLayout = { g_PrimitiveInputLayout, _countof(g_PrimitiveInputLayout) };
 	psoDesc.SampleMask = UINT_MAX;
 	psoDesc.NumRenderTargets = 1;
@@ -156,6 +170,8 @@ ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenForma
 	}
 	return slot.Get();
 }
+
+
 
 
 

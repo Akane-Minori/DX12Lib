@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 
 #include "../graphic/screen/screen.h"
+#include "../graphic/3d/camera/camera_internal.h"
 
 #include "../sound/sound_internal.h"
 
@@ -21,6 +22,8 @@
 #include <thread>
 #include <chrono>
 #include <mmsystem.h>
+#include <intrin.h>
+#include <cstring>
 
 int DxLib_InitializeFlag;
 int DxLib_RunInitializeFlag;
@@ -57,8 +60,15 @@ int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int Refres
     g_WindowWidth = ScreenSizeX;
     g_WindowHeight = ScreenSizeY;
     g_ColorBitDepth = ColorBitDepth;
+    // 射影行列の aspect の省略値( 本家の Graphics_Screen_SetMainScreenSize と同じ )
+    SetMathScreenSize(ScreenSizeX == 0 ? DEFAULT_SCREEN_SIZE_X : ScreenSizeX, ScreenSizeY == 0 ? DEFAULT_SCREEN_SIZE_Y : ScreenSizeY);
     // 初期化後に画面の大きさを変えたら、ウインドウと裏画面も変える( 本家と同じ )
-    if (DxLib_InitializeFlag == TRUE && sizeChanged) Window_ApplyGraphMode();
+    if (DxLib_InitializeFlag == TRUE && sizeChanged)
+    {
+        Window_ApplyGraphMode();
+        // 画面の大きさが変わったら、カメラを既定の状態にする( 本家は SetDrawScreen をやり直す )
+        Camera_SetupDefault();
+    }
     // RefreshRate は今のところ未使用(将来のフルスクリーン対応時に使用予定)
     return 0;
 }
@@ -204,6 +214,89 @@ unsigned int HashCRC32(const void* SrcData, size_t SrcDataSize)
 
 
 // ------------------------------------------------------------------------------------------------
+// ログ出力( 本家の Log.txt と同じ形式で、実際に行った処理を書く )
+// ------------------------------------------------------------------------------------------------
+// システムの情報を書く( 本家の OutSystemInfo 相当 )
+static void OutSystemInfo()
+{
+    LogFileFmtAdd("システムの情報を出力します");
+    LogFileTabAdd();
+
+    LogFileFmtAdd("ＤＸライブラリ互換 DX12Lib ( 本家 Ver3.24f 準拠 )");
+
+    SYSTEM_INFO sysInfo = {};
+    GetSystemInfo(&sysInfo);
+    LogFileFmtAdd("論理プロセッサの数 : %d", (int)sysInfo.dwNumberOfProcessors);
+
+    // OS の版( RtlGetVersion は、互換モードの影響を受けない )
+    {
+        typedef LONG(WINAPI* RtlGetVersionFunc)(PRTL_OSVERSIONINFOW);
+        RTL_OSVERSIONINFOW info = {};
+        info.dwOSVersionInfoSize = sizeof(info);
+        const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        const RtlGetVersionFunc func = ntdll != nullptr ? (RtlGetVersionFunc)GetProcAddress(ntdll, "RtlGetVersion") : nullptr;
+        if (func != nullptr && func(&info) == 0)
+        {
+            if (info.dwMajorVersion == 10 && info.dwBuildNumber >= 22000) LogFileFmtAdd("ＯＳ  Windows11 ( Build %d  )", (int)info.dwBuildNumber);
+            else if (info.dwMajorVersion == 10) LogFileFmtAdd("ＯＳ  Windows10 ( Build %d  )", (int)info.dwBuildNumber);
+            else LogFileFmtAdd("ＯＳ  Windows %d.%d ( Build %d  )", (int)info.dwMajorVersion, (int)info.dwMinorVersion, (int)info.dwBuildNumber);
+        }
+    }
+
+    // CPU の動作速度( レジストリの値 )
+    {
+        DWORD mhz = 0, size = sizeof(mhz);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"~MHz", RRF_RT_REG_DWORD, nullptr, &mhz, &size) == ERROR_SUCCESS)
+            LogFileFmtAdd("現時点のＣＰＵ動作速度：大体%.2fGHz", mhz / 1000.0);
+    }
+
+    LogFileFmtAdd(IsProcessorFeaturePresent(PF_MMX_INSTRUCTIONS_AVAILABLE) ? "ＭＭＸ命令を使用します" : "ＭＭＸ命令は使用できません");
+    LogFileFmtAdd(IsProcessorFeaturePresent(PF_XMMI_INSTRUCTIONS_AVAILABLE) ? "ＳＳＥ命令が使用可能です" : "ＳＳＥ命令は使用できません");
+    LogFileFmtAdd(IsProcessorFeaturePresent(PF_XMMI64_INSTRUCTIONS_AVAILABLE) ? "ＳＳＥ２命令が使用可能です" : "ＳＳＥ２命令は使用できません");
+
+    // CPU のベンダ名と名前( CPUID )
+    {
+        int r[4] = {};
+        __cpuid(r, 0);
+        char vendor[13] = {};
+        memcpy(vendor, &r[1], 4);
+        memcpy(vendor + 4, &r[3], 4);
+        memcpy(vendor + 8, &r[2], 4);
+        LogFileFmtAdd("ＣＰＵベンダ：%s", vendor);
+
+        __cpuid(r, (int)0x80000000);
+        if ((unsigned int)r[0] >= 0x80000004u)
+        {
+            char brand[49] = {};
+            for (int i = 0; i < 3; i++)
+            {
+                __cpuid(r, (int)(0x80000002 + i));
+                memcpy(brand + i * 16, r, 16);
+            }
+            const char* name = brand;
+            while (*name == ' ') name++;
+            LogFileFmtAdd("ＣＰＵ名：%s", name);
+        }
+    }
+
+    LogFileTabSub();
+}
+
+// メモリとタイマーの情報を書く
+static void OutMemoryAndTimerInfo()
+{
+    MEMORYSTATUSEX memory = {};
+    memory.dwLength = sizeof(memory);
+    if (GlobalMemoryStatusEx(&memory))
+        LogFileFmtAdd("メモリ総量:%.2fMB  空きメモリ領域:%.2fMB ", memory.ullTotalPhys / 1048576.0, memory.ullAvailPhys / 1048576.0);
+
+    LARGE_INTEGER frequency = {};
+    LogFileFmtAdd("タイマーの精度を検査します");
+    if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart != 0)
+        LogFileFmtAdd(" パフォーマンスカウンターを使用します タイマー精度 : %f KHz ", frequency.QuadPart / 1000.0);
+}
+
+// ------------------------------------------------------------------------------------------------
 // DX12Libの初期化
 // ------------------------------------------------------------------------------------------------
 int DX12Lib_Init()
@@ -218,6 +311,9 @@ int DX12Lib_Init()
     LogFileFmtAdd("ＤＸライブラリの初期化処理開始");
     LogFileTabAdd();
 
+    // システムの情報
+    OutSystemInfo();
+
     // タイマーの精度を 1ms にする（WaitTimer の 1ms スリープが、本来の時間で戻るようにする）
     if (g_TimerPeriodSetFlag == FALSE && timeBeginPeriod(1) == TIMERR_NOERROR)
     {
@@ -229,7 +325,15 @@ int DX12Lib_Init()
 
     // ハンドル管理と非同期ローダーの初期化（メインスレッドは、今のスレッド）
     HandleManager_SetMainThread();
-    if (AsyncLoader_Initialize(std::this_thread::get_id()) == -1) goto ERROR_DX;
+    if (AsyncLoader_Initialize(std::this_thread::get_id()) == -1)
+    {
+        LogFileFmtAdd("非同期読み込み処理の初期化...失敗");
+        goto ERROR_DX;
+    }
+    LogFileFmtAdd("非同期読み込み処理の初期化...成功");
+
+    // メモリとタイマーの情報
+    OutMemoryAndTimerInfo();
 
     // QuitMessage を飛ばしたフラグを倒す
     // QuitMessageFlag = FALSE;
@@ -405,6 +509,9 @@ int DX12Lib_Init()
 
 	// ログ出力処理の初期化を行う
 
+	// カメラの設定を初期値にする( 既定のカメラは、次の SetDrawScreen で作る )
+	Camera_Initialize();
+
 	// 描画先の変更
 	SetDrawScreen(DX_SCREEN_BACK);
 	SetDrawScreen(DX_SCREEN_FRONT);
@@ -468,8 +575,12 @@ int DX12Lib_End()
     DeleteRequestHandleDelete(TRUE);
 
     // 音を止めてから、他を片付ける
+    LogFileAdd("サウンド関連の終了処理... ");
     Sound_End();
+    LogFileFmtAdd("完了");
+    LogFileAdd("DirectX12 関連の終了処理... ");
     DirectX_End();
+    LogFileFmtAdd("完了");
     // ワーカーを終了させる
     AsyncLoader_Close();
     AsyncLoader_Terminate();
@@ -746,6 +857,8 @@ int GetRectSize(const RECT* Rect, int* Width, int* Height)
 
 	return 0;
 }
+
+
 
 
 

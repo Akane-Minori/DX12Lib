@@ -21,16 +21,6 @@ typedef struct tagVECTOR
 	float x, y, z;
 } VECTOR, *LPVECTOR, FLOAT3, *LPFLOAT3;
 
-// ベクトルを取得する
-inline VECTOR VGet(float x, float y, float z)
-{
-	VECTOR Result;
-	Result.x = x;
-	Result.y = y;
-	Result.z = z;
-	return Result;
-}
-
 // ベクトル( double )
 typedef struct tagVECTOR_D
 {

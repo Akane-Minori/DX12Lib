@@ -8,15 +8,12 @@
 #include "../graphic_internal.h"
 #include "primitive_vs.h"
 #include "primitive_ps.h"
-
-// resize で増やした要素を、0 で埋めない( すぐ後に、全部書くため )
-template <class T> struct NoInitAllocator : std::allocator<T>
-{
-	NoInitAllocator() = default;
-	template <class U> NoInitAllocator(const NoInitAllocator<U>&) {}
-	template <class U> struct rebind { using other = NoInitAllocator<U>; };
-	template <class U> void construct(U* p) { ::new ((void*)p) U; }
-};
+#include "primitive_ps_1.h"
+#include "primitive_ps_2.h"
+#include "primitive_ps_3.h"
+#include "primitive_ps_4.h"
+#include "primitive_ps_5.h"
+#include "primitive_ps_6.h"
 
 // 1回のバッチの上限
 const UINT MaxPrimitiveVertexCount = 65536;
@@ -43,8 +40,13 @@ extern UINT g_LineVBUsed;
 struct ColorVertex2D { float x, y, r, g, b, a; };
 
 
-extern std::vector<ColorVertex2D, NoInitAllocator<ColorVertex2D>> g_TriangleVertices;
-extern std::vector<ColorVertex2D> g_LineVertices;
+// 頂点バッファ( Map したまま。CPU からは読まない )。バッチの頂点は、積むときに、ここへ直接書く
+extern ColorVertex2D* g_pTriangleVBMapped;
+extern ColorVertex2D* g_pLineVBMapped;
+// 溜めているバッチの頂点数( バッチの先頭は、g_TriangleVBUsed / g_LineVBUsed の位置 )。
+// このフレームの領域を超える分は、書かずに、数だけ数える( 発行のときに、バッチごと捨てる )
+extern UINT g_TriangleBatchCount;
+extern UINT g_LineBatchCount;
 
 // パイプライン・頂点バッファ一式の初期化(DX12Lib_Initから呼ぶ)
 int GraphicPrimitive_Init();
@@ -54,6 +56,22 @@ int GraphicPrimitive_Init();
 void GraphicPrimitive_PushTriangles(const ColorVertex2D* vertices, size_t vertexCount, int blend);
 void GraphicPrimitive_PushLines(const ColorVertex2D* vertices, size_t vertexCount, int blend);
 
+// バッチに頂点を vertexCount 個足して、書き込み先( GPU のバッファ )を返す。呼び出し側が、その場所に直接書く。
+// 種類・ブレンド設定が違えば、先にその場でバッチを発行する。このフレームの領域が一杯のときは nullptr( 個数は数える )
+ColorVertex2D* GraphicPrimitive_ReserveTriangles(size_t vertexCount, int blend);
+ColorVertex2D* GraphicPrimitive_ReserveLines(size_t vertexCount, int blend);
 
-
-
+// 描画の種類( 本家の RENDER_BLEND_TYPE )に合った、ピクセルシェーダーを返す
+static inline D3D12_SHADER_BYTECODE GraphicPrimitive_SelectPS(int Blend)
+{
+	switch (Graphic_GetBlendRenderType(Blend))
+	{
+	case 1: return { g_PrimitivePS1, sizeof(g_PrimitivePS1) };
+	case 2: return { g_PrimitivePS2, sizeof(g_PrimitivePS2) };
+	case 3: return { g_PrimitivePS3, sizeof(g_PrimitivePS3) };
+	case 4: return { g_PrimitivePS4, sizeof(g_PrimitivePS4) };
+	case 5: return { g_PrimitivePS5, sizeof(g_PrimitivePS5) };
+	case 6: return { g_PrimitivePS6, sizeof(g_PrimitivePS6) };
+	default: return { g_PrimitivePS, sizeof(g_PrimitivePS) };
+	}
+}

@@ -108,8 +108,9 @@ static int CreateImageRootSignatureAndPSO()
 		IID_PPV_ARGS(&g_pImageRootSignature));
 	if (FAILED(hr)) return -1;
 
-	// 裏画面用( RGBA8 )は、ブレンドの種類ごとに、ここで作っておく( 失敗をすぐ知るため )。ほかの形式は、使うときに作る
-	for (int blend = 0; blend < RenderBlend_Count; blend++)
+	// 裏画面用( RGBA8 )は、よく使うブレンドの種類( 以前からの 6 種 )を、ここで作っておく( 失敗をすぐ知るため )。ほかの種類と形式は、使うときに作る
+	static const int preWarmBlends[] = { RenderBlend_None, RenderBlend_Alpha, RenderBlend_Add, RenderBlend_Sub, RenderBlend_Mul, RenderBlend_DestColor };
+	for (int blend : preWarmBlends)
 		if (GraphicImage_GetPSO(blend, ScreenFormat_RGBA8, 1) == nullptr) return -1;
 
 	D3D12_HEAP_PROPERTIES heapProps = {};
@@ -259,7 +260,7 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 	psoDesc.pRootSignature = g_pImageRootSignature.Get();
 	psoDesc.VS = { g_ImageVS, sizeof(g_ImageVS) };
 	if (useSimple) psoDesc.PS = { g_ImageSimplePS, sizeof(g_ImageSimplePS) };
-	else psoDesc.PS = { g_ImagePS, sizeof(g_ImagePS) };
+	else psoDesc.PS = GraphicImage_SelectPS(Blend);
 	psoDesc.InputLayout = { g_ImageInputLayout, _countof(g_ImageInputLayout) };
 	psoDesc.SampleMask = UINT_MAX;
 	psoDesc.NumRenderTargets = 1;
@@ -297,6 +298,8 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 	}
 	return slot.Get();
 }
+
+
 
 
 

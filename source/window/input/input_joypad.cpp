@@ -2,6 +2,7 @@
 // 装置の読み取りは InputJoypadBackend を通す。GLFW と Windows には依存しない。
 #include "input.h"
 #include "input_internal.h"
+#include "../../system/log/log.h"
 
 #include <cmath>
 #include <cstring>
@@ -183,6 +184,42 @@ int ReSetupJoypad(void)
     return 0;
 }
 
+// ジョイパッドの初期化の結果を、本家の Log.txt と同じ形式で書く
+static void LogJoypadSetup(void)
+{
+    LogFileFmtAdd("ジョイパッドの初期化... ");
+    LogFileTabAdd();
+
+    // XInput のパッドは、先に登録されている( 番号は XInput のパッドの中での順番 )
+    LogFileFmtAdd("XInput 対応コントローラーのチェックを開始します");
+    LogFileTabAdd();
+    int XInputOrder = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        LogFileFmtAdd("XInput 対応コントローラー No.%d をチェック", i);
+        if (XInputOrder < g_PadNum && g_Pad[XInputOrder].IsXInput)
+        {
+            LogFileFmtAdd("XInput 対応コントローラー No.%d の接続を確認しました", i);
+            LogFileFmtAdd("XInput 対応コントローラー No.%d を入力ナンバー %d で登録します", i, XInputOrder);
+            XInputOrder++;
+        }
+        else
+        {
+            LogFileFmtAdd("XInput 対応コントローラー No.%d の接続は確認できませんでした", i);
+        }
+    }
+    LogFileTabSub();
+    LogFileFmtAdd("XInput 対応コントローラーのチェック完了");
+
+    LogFileFmtAdd("DirectInput 対応ジョイパッドの列挙を開始します");
+    LogFileTabAdd();
+    LogFileTabSub();
+    LogFileFmtAdd("DirectInput 対応ジョイパッドの列挙終了");
+
+    LogFileTabSub();
+    LogFileFmtAdd("ジョイパッドの初期化は正常に終了しました");
+}
+
 void Input_SetJoypadBackend(const InputJoypadBackend* Backend)
 {
     if (Backend == nullptr)
@@ -204,6 +241,7 @@ void Input_SetJoypadBackend(const InputJoypadBackend* Backend)
         g_DefaultDeadZoneD = PAD_DEFAULT_DEADZONE_D;
     }
     ReSetupJoypad();
+    LogJoypadSetup();
 }
 
 int Input_GetJoypadBackend(InputJoypadBackend* Backend)
@@ -982,4 +1020,5 @@ void Input_ProcessJoypadVibration(void)
     }
     RefreshEffectPlayState(0);
 }
+
 

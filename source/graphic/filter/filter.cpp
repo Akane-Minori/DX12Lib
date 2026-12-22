@@ -1,4 +1,4 @@
-﻿#include <cstdarg>
+#include <cstdarg>
 #include <cmath>
 #include <cstring>
 #include "filter.h"
@@ -45,13 +45,31 @@ static void Transition(ID3D12Resource* pResource, D3D12_RESOURCE_STATES before, 
 	g_pCmdList->ResourceBarrier(1, &barrier);
 }
 
-// テクスチャの一部を、別のテクスチャへコピーする( 状態は、コピーのあとに元へ戻す )
-static void CopyRegion(ID3D12Resource* pSrc, D3D12_RESOURCE_STATES srcState, int sx, int sy, int w, int h,
-	ID3D12Resource* pDst, D3D12_RESOURCE_STATES dstState, int dx, int dy)
+// 2つのテクスチャの状態を、1回の ResourceBarrier でまとめて切り替える( 1回ずつ張るより、GPU の待ちが少ない )
+static void Transition2(ID3D12Resource* pRes0, D3D12_RESOURCE_STATES before0, D3D12_RESOURCE_STATES after0,
+	ID3D12Resource* pRes1, D3D12_RESOURCE_STATES before1, D3D12_RESOURCE_STATES after1)
 {
-	Transition(pSrc, srcState, D3D12_RESOURCE_STATE_COPY_SOURCE);
-	Transition(pDst, dstState, D3D12_RESOURCE_STATE_COPY_DEST);
+	D3D12_RESOURCE_BARRIER barriers[2] = {};
+	UINT num = 0;
+	ID3D12Resource* const resources[2] = { pRes0, pRes1 };
+	const D3D12_RESOURCE_STATES befores[2] = { before0, before1 };
+	const D3D12_RESOURCE_STATES afters[2] = { after0, after1 };
+	for (int i = 0; i < 2; i++)
+	{
+		if (befores[i] == afters[i]) continue;
+		D3D12_RESOURCE_BARRIER& barrier = barriers[num++];
+		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+		barrier.Transition.pResource = resources[i];
+		barrier.Transition.StateBefore = befores[i];
+		barrier.Transition.StateAfter = afters[i];
+		barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+	}
+	if (num > 0) g_pCmdList->ResourceBarrier(num, barriers);
+}
 
+// テクスチャの一部をコピーする( 状態の切り替えは済んでいること：pSrc は COPY_SOURCE、pDst は COPY_DEST )
+static void CopyRegionRaw(ID3D12Resource* pSrc, int sx, int sy, int w, int h, ID3D12Resource* pDst, int dx, int dy)
+{
 	D3D12_TEXTURE_COPY_LOCATION src = {};
 	src.pResource = pSrc;
 	src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -60,9 +78,15 @@ static void CopyRegion(ID3D12Resource* pSrc, D3D12_RESOURCE_STATES srcState, int
 	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
 	const D3D12_BOX box = { (UINT)sx, (UINT)sy, 0, (UINT)(sx + w), (UINT)(sy + h), 1 };
 	g_pCmdList->CopyTextureRegion(&dst, (UINT)dx, (UINT)dy, 0, &src, &box);
+}
 
-	Transition(pDst, D3D12_RESOURCE_STATE_COPY_DEST, dstState);
-	Transition(pSrc, D3D12_RESOURCE_STATE_COPY_SOURCE, srcState);
+// テクスチャの一部を、別のテクスチャへコピーする( 状態は、コピーのあとに元へ戻す )
+static void CopyRegion(ID3D12Resource* pSrc, D3D12_RESOURCE_STATES srcState, int sx, int sy, int w, int h,
+	ID3D12Resource* pDst, D3D12_RESOURCE_STATES dstState, int dx, int dy)
+{
+	Transition2(pSrc, srcState, D3D12_RESOURCE_STATE_COPY_SOURCE, pDst, dstState, D3D12_RESOURCE_STATE_COPY_DEST);
+	CopyRegionRaw(pSrc, sx, sy, w, h, pDst, dx, dy);
+	Transition2(pDst, D3D12_RESOURCE_STATE_COPY_DEST, dstState, pSrc, D3D12_RESOURCE_STATE_COPY_SOURCE, srcState);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -118,6 +142,13 @@ static int Execute(const FilterJob& j)
 	const ScreenFormat workFormat = pDest->IsScreen ? pDest->Format : ScreenFormat_RGBA8;
 
 	FlushCurrentBatch();
+	// レベル補正は、ガンマの表( 256 x 1 の画像 )を t1 で読む( 本家と同じ )。コマンドを記録する前に用意する
+	GraphicHandleData* pGamma = nullptr;
+	if (GraphicFilter_IsLevelMode(j.K.Mode))
+	{
+		pGamma = GraphicFilter_GetGammaTable(j.K.P[0][2]);
+		if (pGamma == nullptr) return -1;
+	}
 	const bool wasOpen = Screen_BeginCommands();
 
 	int result = -1;
@@ -127,21 +158,46 @@ static int Execute(const FilterJob& j)
 		GraphicImage_TransitionScreenToShaderResource(j.SrcH);
 		if (pBlend != nullptr) GraphicImage_TransitionScreenToShaderResource(j.BlendH);
 
-		const int work0 = GraphicFilter_GetWorkScreen(0, j.OutW, j.OutH, workFormat);
+		// 元と先が同じ( 時間差の元画像 )なら、元画像を読みながら先へは描けないので、作業画面を使う
+		// 先が画面で、元とブレンド画像の、どれとも別のテクスチャなら、作業画面もコピーも使わず、先へ直接描く( 本家と同じ )
+		// ガウスの2回目は、元画像を読まないので、先が元と同じでも、直接描ける
+		const bool useAlpha = (g_BltBlendMode == DX_BLENDMODE_ALPHA) && (j.SrcH != j.DestH);
+		const bool destIsOtherTexture = pDest->Texture.Get() != pSrc->Texture.Get() && (pBlend == nullptr || pDest->Texture.Get() != pBlend->Texture.Get());
+		const bool direct = !useAlpha && pDest->IsScreen && (j.Passes > 1 || destIsOtherTexture);
+
+		const int work0 = direct ? -1 : GraphicFilter_GetWorkScreen(0, j.OutW, j.OutH, workFormat);
 		const int work1 = j.Passes > 1 ? GraphicFilter_GetWorkScreen(1, j.OutW, j.OutH, workFormat) : -1;
 		GraphicHandleData* pWork0 = work0 >= 0 ? GraphicImage_Find(work0) : nullptr;
 		GraphicHandleData* pWork1 = work1 >= 0 ? GraphicImage_Find(work1) : nullptr;
-		if (pWork0 == nullptr || (j.Passes > 1 && pWork1 == nullptr)) break;
+		if ((!direct && pWork0 == nullptr) || (j.Passes > 1 && pWork1 == nullptr)) break;
 		ID3D12PipelineState* pPso = GraphicFilter_GetPSO(false, workFormat);
 		if (pPso == nullptr) break;
+		// ガウスは、専用のシェーダーを使う( 速いため )
+		ID3D12PipelineState* pPassPso = pPso;
+		if (j.K.Mode == DX_GRAPH_FILTER_GAUSS)
+		{
+			pPassPso = GraphicFilter_GetGaussPSO(workFormat, (int)j.K.P[0][0]);
+			if (pPassPso == nullptr) break;
+		}
+		// ブレンドも、種類ごとの専用のシェーダーを使う
+		else if (j.K.Mode >= 100 && j.K.Mode < 200)
+		{
+			pPassPso = GraphicFilter_GetBlendPSO(workFormat, j.K.Mode);
+			if (pPassPso == nullptr) break;
+		}
+		// 単純なフィルターも、種類ごとの専用のシェーダーを使う( 共通のシェーダーは大きく、遅いため )
+		else if (GraphicFilter_IsSimpleFilterMode(j.K.Mode))
+		{
+			pPassPso = GraphicFilter_GetSimplePSO(workFormat, j.K.Mode);
+			if (pPassPso == nullptr) break;
+		}
 
 		const D3D12_GPU_DESCRIPTOR_HANDLE srvSrc = pSrc->SrvGpuHandle;
-		const D3D12_GPU_DESCRIPTOR_HANDLE srvBlend = pBlend != nullptr ? pBlend->SrvGpuHandle : pSrc->SrvGpuHandle;
+		const D3D12_GPU_DESCRIPTOR_HANDLE srvBlend = pGamma != nullptr ? pGamma->SrvGpuHandle : (pBlend != nullptr ? pBlend->SrvGpuHandle : pSrc->SrvGpuHandle);
 
 		const int destX = pDest->SrcX + j.DestX;
 		const int destY = pDest->SrcY + j.DestY;
-		// 元と先が同じなら、ブレンドしない( 本家と同じ )
-		const bool useAlpha = (g_BltBlendMode == DX_BLENDMODE_ALPHA) && (j.SrcH != j.DestH);
+		// ( useAlpha：元と先が同じなら、ブレンドしない( 本家と同じ ) )
 
 		// 明るさクリップ( 塗りつぶさない )：本家は、該当する画素を描かない( clip )ので、出力先の元の絵が残る。
 		// 通常のコピーなら、先に出力先を作業用の画面へコピーしておき、シェーダーが捨てる。
@@ -161,38 +217,57 @@ static int Execute(const FilterJob& j)
 		}
 		k.Extra[0] = 0; k.Extra[1] = 0; k.Extra[2] = j.OutW; k.Extra[3] = j.OutH;
 
+		// 最後の描画で読む画像
+		D3D12_GPU_DESCRIPTOR_HANDLE lastSrv0 = srvSrc;
+		D3D12_GPU_DESCRIPTOR_HANDLE lastSrv1 = srvBlend;
+
 		if (j.Passes > 1)
 		{
 			// 1回目：元画像 → 途中の画面( 横 )
 			k.PassNo = 0;
 			GraphicImage_TransitionScreenToRenderTarget(work1);
-			DrawPass(pPso, k, srvSrc, srvBlend, pWork1->ScreenRtvHandle, 0, 0, j.OutW, j.OutH);
+			DrawPass(pPassPso, k, srvSrc, srvBlend, pWork1->ScreenRtvHandle, 0, 0, j.OutW, j.OutH);
 			GraphicImage_TransitionScreenToShaderResource(work1);
 
-			// 2回目：途中の画面 → 結果の画面( 縦 )
+			// 2回目( 最後 )：途中の画面 → 結果( 縦 )
 			k.PassNo = 1;
 			k.SrcRect[0] = 0; k.SrcRect[1] = 0; k.SrcRect[2] = j.OutW; k.SrcRect[3] = j.OutH;
 			k.TexSizes[0] = pWork1->Width; k.TexSizes[1] = pWork1->Height;
-			GraphicImage_TransitionScreenToRenderTarget(work0);
-			DrawPass(pPso, k, pWork1->SrvGpuHandle, srvBlend, pWork0->ScreenRtvHandle, 0, 0, j.OutW, j.OutH);
-			GraphicImage_TransitionScreenToShaderResource(work0);
+			lastSrv0 = pWork1->SrvGpuHandle;
+			lastSrv1 = pWork1->SrvGpuHandle;
 		}
-		else
+
+		if (direct)
 		{
-			if (keepDest && !useAlpha)
-				CopyRegion(pDest->Texture.Get(), pDest->CurrentState, destX, destY, j.OutW, j.OutH, pWork0->Texture.Get(), pWork0->CurrentState, 0, 0);
-			GraphicImage_TransitionScreenToRenderTarget(work0);
-			DrawPass(pPso, k, srvSrc, srvBlend, pWork0->ScreenRtvHandle, 0, 0, j.OutW, j.OutH);
-			GraphicImage_TransitionScreenToShaderResource(work0);
+			// 先へ直接描く( 明るさクリップで塗りつぶさないときは、シェーダーが捨てるので、先の元の絵が残る )
+			k.Extra[0] = destX; k.Extra[1] = destY;
+			GraphicImage_TransitionScreenToRenderTarget(j.DestH);
+			DrawPass(pPassPso, k, lastSrv0, lastSrv1, pDest->ScreenRtvHandle, destX, destY, j.OutW, j.OutH);
+			result = 0;
+			break;
 		}
+
+		// 作業画面( work0 )へ描く
+		// 明るさクリップ( 塗りつぶさない )で、ALPHA ではないなら、先に出力先を作業画面へコピーしておく( シェーダーが捨てた画素に、元の絵が残る )
+		if (j.Passes == 1 && keepDest && !useAlpha)
+			CopyRegion(pDest->Texture.Get(), pDest->CurrentState, destX, destY, j.OutW, j.OutH, pWork0->Texture.Get(), pWork0->CurrentState, 0, 0);
+		GraphicImage_TransitionScreenToRenderTarget(work0);
+		DrawPass(pPassPso, k, lastSrv0, lastSrv1, pWork0->ScreenRtvHandle, 0, 0, j.OutW, j.OutH);
 
 		// 結果を、出力先へ転送する
 		if (!useAlpha)
 		{
-			CopyRegion(pWork0->Texture.Get(), pWork0->CurrentState, 0, 0, j.OutW, j.OutH, pDest->Texture.Get(), pDest->CurrentState, destX, destY);
+			// 作業画面は、描画先の状態から、そのままコピー元の状態へ( シェーダーで読む状態を、経由しない )。出力先の切り替えと、1回でまとめる
+			// 作業画面は、コピー元の状態のまま残す( 次に使うときに、GraphicImage_TransitionScreenToRenderTarget が戻す )
+			Transition2(pWork0->Texture.Get(), pWork0->CurrentState, D3D12_RESOURCE_STATE_COPY_SOURCE,
+				pDest->Texture.Get(), pDest->CurrentState, D3D12_RESOURCE_STATE_COPY_DEST);
+			pWork0->CurrentState = D3D12_RESOURCE_STATE_COPY_SOURCE;
+			CopyRegionRaw(pWork0->Texture.Get(), 0, 0, j.OutW, j.OutH, pDest->Texture.Get(), destX, destY);
+			Transition(pDest->Texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST, pDest->CurrentState);
 			result = 0;
 			break;
 		}
+		GraphicImage_TransitionScreenToShaderResource(work0);
 
 		// ALPHA：結果を、出力先に半透明で重ねる
 		FilterConstants c = {};
@@ -645,4 +720,3 @@ int GraphBlendRectBlt2(int SrcGrHandle, int BlendGrHandle, int DestGrHandle, int
 	va_end(ap);
 	return result;
 }
-

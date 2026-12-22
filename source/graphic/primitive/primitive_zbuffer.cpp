@@ -1,4 +1,4 @@
-﻿#include "primitive.h"
+#include "primitive.h"
 #include "../draw_setting/draw_setting.h"
 #include "../draw_setting/draw_setting_internal.h"
 
@@ -24,6 +24,22 @@ int DrawTriangleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int Fi
 {
 	DrawSetting_ZBufferDrawBegin(WriteZMode);
 	DrawTriangle(x1, y1, x2, y2, x3, y3, GetColor(255, 255, 255), FillFlag);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawQuadrangleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FillFlag, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawQuadrangle(x1, y1, x2, y2, x3, y3, x4, y4, GetColor(255, 255, 255), FillFlag);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawRoundRectToZBuffer(int x1, int y1, int x2, int y2, int rx, int ry, int FillFlag, int WriteZMode)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawRoundRect(x1, y1, x2, y2, rx, ry, GetColor(255, 255, 255), FillFlag);
 	DrawSetting_ZBufferDrawEnd();
 	return 0;
 }

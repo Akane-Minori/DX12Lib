@@ -720,6 +720,8 @@ bool Screen_BeginCommands()
 	const bool wasOpen = g_CmdListOpen;
 	if (!wasOpen)
 	{
+		// ScreenFlip の直後の g_FrameIndex は、GPU が実行中のフレームの番号のまま。そのアロケータをリセットしないよう、今の裏画面の番号にする
+		g_FrameIndex = g_pSwapChain->GetCurrentBackBufferIndex();
 		g_pCmdAllocator[g_FrameIndex]->Reset();
 		g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
 		g_CmdListOpen = true;
@@ -978,6 +980,8 @@ bool Screen_ReadPixel(int x, int y, unsigned char rgba[4])
 	const bool wasOpen = g_CmdListOpen;
 	if (!wasOpen)
 	{
+		// ScreenFlip の直後の g_FrameIndex は、GPU が実行中のフレームの番号のまま。そのアロケータをリセットしないよう、今の裏画面の番号にする
+		g_FrameIndex = g_pSwapChain->GetCurrentBackBufferIndex();
 		g_pCmdAllocator[g_FrameIndex]->Reset();
 		g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
 		g_CmdListOpen = true;
@@ -1189,6 +1193,8 @@ static int CopyScreenToGraph(const DrawTargetInfo& Src, int SrcHandle, int x1, i
 	const bool wasOpen = g_CmdListOpen;
 	if (!wasOpen)
 	{
+		// ScreenFlip の直後の g_FrameIndex は、GPU が実行中のフレームの番号のまま。そのアロケータをリセットしないよう、今の裏画面の番号にする
+		g_FrameIndex = g_pSwapChain->GetCurrentBackBufferIndex();
 		g_pCmdAllocator[g_FrameIndex]->Reset();
 		g_pCmdList->Reset(g_pCmdAllocator[g_FrameIndex].Get(), nullptr);
 		g_CmdListOpen = true;
@@ -1268,6 +1274,7 @@ int BltDrawValidGraph(int TargetDrawValidGrHandle, int x1, int y1, int x2, int y
 
 	return CopyScreenToGraph(info, TargetDrawValidGrHandle, x1, y1, x2, y2, DestX, DestY, DestGrHandle);
 }
+
 
 
 

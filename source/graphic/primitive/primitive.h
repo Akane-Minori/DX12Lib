@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #ifndef TRUE
 #define TRUE 1
@@ -61,14 +61,22 @@ int DrawBoxSet(const RECTDATA* RectData, int Num);
 int DrawBoxToZBuffer(int x1, int y1, int x2, int y2, int FillFlag, int WriteZMode);
 int DrawCircleToZBuffer(int x, int y, int r, int FillFlag, int WriteZMode);
 int DrawTriangleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int FillFlag, int WriteZMode);
+int DrawQuadrangleToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int FillFlag, int WriteZMode);
+int DrawRoundRectToZBuffer(int x1, int y1, int x2, int y2, int rx, int ry, int FillFlag, int WriteZMode);
 
-// アンチエイリアス付き(縁を頂点アルファでぼかす。本家のぼかしテクスチャ方式とは絵が少し違う)
+// アンチエイリアス付き(DrawLineAA、DrawBoxAA、DrawCircleAA、DrawOvalAA、DrawTriangleAA は、縁を頂点アルファでぼかす独自の方式で、本家のぼかしテクスチャ方式とは絵が少し違う。DrawQuadrangleAA、DrawRoundRectAA は、本家と同じ方式)
 int DrawLineAA(float x1, float y1, float x2, float y2, unsigned int Color, float Thickness = 1.0f);
 int DrawBoxAA(float x1, float y1, float x2, float y2, unsigned int Color, int FillFlag, float LineThickness = 1.0f);
 int DrawCircleAA(float x, float y, float r, int posnum, unsigned int Color, int FillFlag = TRUE, float LineThickness = 1.0f, double Angle = 0.0);
 int DrawOvalAA(float x, float y, float rx, float ry, int posnum, unsigned int Color, int FillFlag, float LineThickness = 1.0f);
 int DrawTriangleAA(float x1, float y1, float x2, float y2, float x3, float y3, unsigned int Color, int FillFlag, float LineThickness = 1.0f);
+int DrawQuadrangleAA(float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, unsigned int Color, int FillFlag, float LineThickness = 1.0f);
+int DrawRoundRectAA(float x1, float y1, float x2, float y2, float rx, float ry, int posnum, unsigned int Color, int FillFlag, float LineThickness = 1.0f);
+// 上の AA 系の描画を、まとめて行うときの前後に呼ぶ( 描画モードを BILINEAR にして、EndAADraw で元に戻す )
+int BeginAADraw(void);
+int EndAADraw(void);
 
 // 指定座標の色を取得する( 0xff000000 | R<<16 | G<<8 | B。範囲外・失敗は 0xffffffff )
 unsigned int GetPixel(int x, int y);
+
 

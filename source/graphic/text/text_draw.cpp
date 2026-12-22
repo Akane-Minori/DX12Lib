@@ -1,4 +1,4 @@
-﻿// text_draw.cpp : 文字列の描画( 通常、float 座標版、長さ指定、縁の色つきの書式指定、描画可能領域で折り返す DrawObtains 系 )
+// text_draw.cpp : 文字列の描画( 通常、float 座標版、長さ指定、縁の色つきの書式指定、描画可能領域で折り返す DrawObtains 系 )
 
 // std::min / std::max を使うので、windows.h を読む前に、min / max のマクロを無効にしておく
 #ifdef _WIN32
@@ -44,6 +44,13 @@ void GraphicMask_EndDirectWrite(int Left, int Top, int Right, int Bottom);
 // 文字列の描画( 縁なし、横書き、等倍 )
 // ------------------------------------------------------------------------------------------------
 
+// DrawStringToFont で、元のフォントのキャッシュに入れた文字の情報( Got が偽なら、描くときに TextGlyph_Resolve で探す )
+struct PreCachedGlyph
+{
+	bool Got;
+	FontGlyph Glyph;
+};
+
 // PosInt が真なら整数座標( 本家の PosIntFlag = TRUE )、偽なら float 座標で描く
 static int DrawStringToFont(float XF, float YF, bool PosInt, const char* String, size_t Length, unsigned int Color, unsigned int EdgeColor, FontHandleData* Font, bool Vertical)
 {
@@ -67,19 +74,27 @@ static int DrawStringToFont(float XF, float YF, bool PosInt, const char* String,
 	const size_t realLength = StrLenCharCode(charCodeFormat, String);
 	if (Length > realLength) Length = realLength;
 
-	std::vector<unsigned int> codes;
-	codes.reserve(Length);
+	// 呼ぶたびに確保しないよう、使い回す( この関数の中から、この関数は呼ばれない )
+	static thread_local std::vector<unsigned int> codes;
+	static thread_local std::vector<PreCachedGlyph> pre;
+	codes.clear();
 	DecodeCharCode(charCodeFormat, String, (int)Length, &codes);
 	const int count = (int)codes.size();
+	pre.resize((size_t)count);
 
 	// 1. 文字を、元のフォントのキャッシュに入れる( 本家の FontCacheStringAddToHandle )。入れられない文字は、描くときに、代替フォントを探す
+	//    入れられた文字の情報は pre に残し、描くときに、もう一度探さない( キャッシュのマスは、今のフレームで使った印が付くので、描くまで動かない )
 	for (int i = 0; i < count; i++)
 	{
+		pre[(size_t)i].Got = false;
 		if (codes[(size_t)i] == '\n') continue;
 		// 画像に置き換えた文字は、キャッシュに入れない( 本家と同じ )
 		if (TextGlyph_IsImageChar(Font, codes[(size_t)i])) continue;
-		FontGlyph cached;
-		if (TextGlyph_Get(Font, codes[(size_t)i], &cached)) TextGlyph_MarkUsed(Font->GlyphCache, cached);
+		if (TextGlyph_Get(Font, codes[(size_t)i], &pre[(size_t)i].Glyph))
+		{
+			TextGlyph_MarkUsed(Font->GlyphCache, pre[(size_t)i].Glyph);
+			pre[(size_t)i].Got = true;
+		}
 	}
 
 	// 2. テクスチャへ反映する
@@ -112,11 +127,21 @@ static int DrawStringToFont(float XF, float YF, bool PosInt, const char* String,
 		FontHandleData* use = Font;
 		int drawOffsetX = 0, drawOffsetY = 0;
 		FontGlyph glyph;
-		const bool found = code != '\n' && TextGlyph_Resolve(Font, code, true, &use, &drawOffsetX, &drawOffsetY, &glyph);
-		if (found)
+		bool found;
+		if (pre[(size_t)i].Got)
 		{
-			TextGlyph_MarkUsed(use->GlyphCache, glyph);
-			TextGlyph_Flush(use);
+			// 1 で、元のフォントのキャッシュに入れた文字( TextGlyph_Resolve が最初に試す結果と同じ。印も、反映も、済んでいる )
+			glyph = pre[(size_t)i].Glyph;
+			found = true;
+		}
+		else
+		{
+			found = code != '\n' && TextGlyph_Resolve(Font, code, true, &use, &drawOffsetX, &drawOffsetY, &glyph);
+			if (found)
+			{
+				TextGlyph_MarkUsed(use->GlyphCache, glyph);
+				TextGlyph_Flush(use);
+			}
 		}
 		// 使うフォントのもの( 本家の UseManageData )
 		const int graph = use->GlyphCache->Graph;
@@ -1218,4 +1243,3 @@ int DrawFormatStringMaskToHandle(int x, int y, int Flag, int FontHandle, const c
 	va_end(vaList);
 	return DrawStringMaskCore(x, y, Flag, FontHandle, buffer, (size_t)-1);
 }
-

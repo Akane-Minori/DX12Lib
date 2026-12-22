@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <windows.h>
 
 // 現在のブレンドモードを取得する(内部専用、primitive.cpp/image_draw.cppから呼ぶ)
@@ -12,7 +12,7 @@ float DrawSetting_GetBlendAlpha();
 // アルファテストの状態を取得する( 内部専用 )。0：テストしない、それ以外：( モード << 8 ) | 値
 int DrawSetting_GetAlphaTestKey();
 // 画像・ポリゴン用：アルファテストのキーに、SetIgnoreDrawGraphColor( 画像の RGB を無視する )を 16 ビット目として足したもの( 内部専用 )
-int DrawSetting_GetTextureKey();
+int DrawSetting_GetTextureKey(int RenderBlend, bool BlendImage = false);
 
 // Zバッファの設定( 内部専用 )
 struct DrawSettingZBuffer
@@ -73,9 +73,7 @@ bool DrawSetting_GetBlendGraph(BlendGraphSetting* Setting);
 void DrawSetting_GetBlendGraphRaw(BlendGraphSetting* Setting);
 void DrawSetting_SetBlendGraphRaw(const BlendGraphSetting& Setting);
 
-// Zバッファの設定の値( 設定する関数は graphic/3d/3d.cpp。2D と 3D は別々に持つ )
+// Zバッファの設定の値( 設定する関数は graphic/3d/3d.cpp。2D と 3D は別々に持つ。定義は、2D と g_ReversedZ が draw_setting.cpp、3D が 3d.cpp )
 extern int g_ZEnable2D, g_ZWrite2D, g_ZCmpType2D, g_ZBias2D;
 extern int g_ZEnable3D, g_ZWrite3D, g_ZCmpType3D, g_ZBias3D;
 extern int g_ReversedZ;
-
-

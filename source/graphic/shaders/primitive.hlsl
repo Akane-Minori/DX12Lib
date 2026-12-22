@@ -48,10 +48,26 @@ void AlphaTest(float a)
 	if (!passed) discard;
 }
 
-float4 PSMain(PSInput input) : SV_TARGET
+// 描画の種類( rt。本家の RENDER_BLEND_TYPE と同じ )：0 通常、1 乗算、2 反転、3 4 倍、4〜6 は 1〜3 の乗算済みα版。
+// rt は、呼び出す側の定数なので、使わない分岐は、コンパイルのときに消える
+float4 PrimitiveMain(PSInput input, uint rt)
 {
-	AlphaTest(input.color.a);
-	return input.color;
+	float4 c = input.color;
+	if (rt == 2 || rt == 5) c.rgb = 1.0f - c.rgb;
+	if (rt == 3 || rt == 6) c.rgb *= 4.0f;
+	if (rt == 1) c = lerp(float4(1.0f, 1.0f, 1.0f, 1.0f), c, c.a);
+	AlphaTest(c.a);
+	if (rt >= 4) c.rgb *= input.color.a;
+	return c;
 }
+
+float4 PSMain(PSInput input) : SV_TARGET { return PrimitiveMain(input, 0); }
+float4 PSMain_1(PSInput input) : SV_TARGET { return PrimitiveMain(input, 1); }
+float4 PSMain_2(PSInput input) : SV_TARGET { return PrimitiveMain(input, 2); }
+float4 PSMain_3(PSInput input) : SV_TARGET { return PrimitiveMain(input, 3); }
+float4 PSMain_4(PSInput input) : SV_TARGET { return PrimitiveMain(input, 4); }
+float4 PSMain_5(PSInput input) : SV_TARGET { return PrimitiveMain(input, 5); }
+float4 PSMain_6(PSInput input) : SV_TARGET { return PrimitiveMain(input, 6); }
+
 
 

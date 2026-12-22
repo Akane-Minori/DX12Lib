@@ -38,11 +38,15 @@ static void PushImageInstance(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HAN
 
 	// 実際に使うブレンド( 本家の描画準備と同じ。NOBLEND は、αがある画像か、ワイプのブレンド画像があるときだけ ALPHA にする )
 	const bool srcHasAlpha = transFlag || (pBlend != nullptr && blendSetting.Type == DX_BLENDGRAPHTYPE_WIPE);
-	const int blend = DrawSetting_GetRenderBlend(srcHasAlpha);
+	int blend = DrawSetting_GetRenderBlend(srcHasAlpha);
+	// 境界幅が 1 以下のワイプは、αブレンドを切る( 本家と同じ )
+	if (pBlend != nullptr && blendSetting.Type == DX_BLENDGRAPHTYPE_WIPE && blendSetting.Param1 <= 1) blend = Graphic_WithNoBlendState(blend);
 	// アルファテスト + 画像の RGB を無視するか
-	const int alphaTest = DrawSetting_GetTextureKey();
+	int alphaTest = DrawSetting_GetTextureKey(blend, pBlend != nullptr && (blendSetting.Type == DX_BLENDGRAPHTYPE_NORMAL || blendSetting.Type == DX_BLENDGRAPHTYPE_ALPHA));
 	// 軽いシェーダーを使える描画か( 描画モードの値は 0 が最近点 )
 	const bool simple = pBlend == nullptr && DrawSetting_GetImageColor()[3] == 0.0f;
+	// 軽いシェーダー( ALPHA のとき )は、α が 0 の画素を自分で捨てる。「α > 0」のテストを、重ねてかけない( Zバッファを使うときは、軽いシェーダーを使わないので、テストを残す )
+	if (simple && blend == RenderBlend_Alpha && alphaTest == ((DX_CMP_GREATER << 8) | 0) && DrawSetting_GetAlphaTestKey() == 0 && DrawSetting_GetZKey2D() == 0) alphaTest = 0;
 
 	bool sameTexture = (g_BatchKind == BatchKind::Image) && (g_BatchImageTexture == pTexture) && (g_BatchBlendTexture == blendTexture);
 	bool needFlush = !sameTexture || (g_BatchBlend != blend) || (g_BatchAlphaTest != alphaTest)
@@ -88,12 +92,12 @@ static void PushImageInstance(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HAN
 		}
 		inst.BlendOriginX = originX + (float)blendSetting.X;
 		inst.BlendOriginY = originY + (float)blendSetting.Y;
-		inst.BlendWidth = (float)pBlend->Width;
-		inst.BlendHeight = (float)pBlend->Height;
+		inst.BlendWidth = GraphicHandle_GetWidthF(*pBlend);
+		inst.BlendHeight = GraphicHandle_GetHeightF(*pBlend);
 		const float texW = (float)(pBlend->TexWidth != 0 ? pBlend->TexWidth : pBlend->Width);
 		const float texH = (float)(pBlend->TexHeight != 0 ? pBlend->TexHeight : pBlend->Height);
-		inst.BlendUvLeft = (float)pBlend->SrcX / texW; inst.BlendUvTop = (float)pBlend->SrcY / texH;
-		inst.BlendUvWidth = (float)pBlend->Width / texW; inst.BlendUvHeight = (float)pBlend->Height / texH;
+		inst.BlendUvLeft = GraphicHandle_GetSrcXF(*pBlend) / texW; inst.BlendUvTop = GraphicHandle_GetSrcYF(*pBlend) / texH;
+		inst.BlendUvWidth = GraphicHandle_GetWidthF(*pBlend) / texW; inst.BlendUvHeight = GraphicHandle_GetHeightF(*pBlend) / texH;
 	}
 
 	// 明るさ( SetDrawBright )と描画モード( SetDrawMode )
@@ -168,17 +172,17 @@ static int DrawGraphInternalFH(GraphicHandleData* pHandle, float x, float y, flo
 	float srcX, srcY, srcWidth, srcHeight;
 	if (pSrcF != nullptr)
 	{
-		srcX = (float)handle.SrcX + pSrcF->X;
-		srcY = (float)handle.SrcY + pSrcF->Y;
+		srcX = GraphicHandle_GetSrcXF(handle) + pSrcF->X;
+		srcY = GraphicHandle_GetSrcYF(handle) + pSrcF->Y;
 		srcWidth = pSrcF->Width;
 		srcHeight = pSrcF->Height;
 	}
 	else
 	{
-		srcX = (float)(handle.SrcX + (pSrc ? pSrc->X : 0));
-		srcY = (float)(handle.SrcY + (pSrc ? pSrc->Y : 0));
-		srcWidth = (float)(pSrc ? pSrc->Width : handle.Width);
-		srcHeight = (float)(pSrc ? pSrc->Height : handle.Height);
+		srcX = GraphicHandle_GetSrcXF(handle) + (float)(pSrc ? pSrc->X : 0);
+		srcY = GraphicHandle_GetSrcYF(handle) + (float)(pSrc ? pSrc->Y : 0);
+		srcWidth = pSrc ? (float)pSrc->Width : GraphicHandle_GetWidthF(handle);
+		srcHeight = pSrc ? (float)pSrc->Height : GraphicHandle_GetHeightF(handle);
 	}
 	const float uvRect[4] = { srcX / texWidth, srcY / texHeight, srcWidth / texWidth, srcHeight / texHeight };
 
@@ -235,8 +239,8 @@ static int DrawRotaPlainF(float xf, float yf, double ExRate, double Angle, int G
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
 	if (ExRate == 0.0) return -1;
-	const int w = pSrc ? pSrc->Width : pHandle->Width;
-	const int h = pSrc ? pSrc->Height : pHandle->Height;
+	const float w = pSrc ? (float)pSrc->Width : GraphicHandle_GetWidthF(*pHandle);
+	const float h = pSrc ? (float)pSrc->Height : GraphicHandle_GetHeightF(*pHandle);
 	return DrawGraphInternalFH(pHandle, xf, yf, (float)w, (float)h, GrHandle, TransFlag,
 		ReverseXFlag != 0, ReverseYFlag != 0, w * 0.5f, h * 0.5f, (float)ExRate, (float)ExRate, (float)Angle, pSrc);
 }
@@ -249,8 +253,8 @@ static int DrawRotaBaseF(float xf, float yf, float cxf, float cyf, double exX, d
 {
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
-	const int w = pSrc ? pSrc->Width : pHandle->Width;
-	const int h = pSrc ? pSrc->Height : pHandle->Height;
+	const float w = pSrc ? (float)pSrc->Width : GraphicHandle_GetWidthF(*pHandle);
+	const float h = pSrc ? (float)pSrc->Height : GraphicHandle_GetHeightF(*pHandle);
 	const bool flipX = ReverseXFlag != 0, flipY = ReverseYFlag != 0;
 
 	if (angle == 0.0)
@@ -315,7 +319,7 @@ int DrawGraph(int x, int y, int GrHandle, int TransFlag)
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
 	const GraphicHandleData& handle = *pHandle;
-	return DrawGraphInternalFH(pHandle, (float)x, (float)y, (float)handle.Width, (float)handle.Height, GrHandle, TransFlag);
+	return DrawGraphInternalFH(pHandle, (float)x, (float)y, GraphicHandle_GetWidthF(handle), GraphicHandle_GetHeightF(handle), GrHandle, TransFlag);
 }
 
 // 画像の等倍描画( 座標指定が float 版 )
@@ -324,7 +328,7 @@ int DrawGraphF(float xf, float yf, int GrHandle, int TransFlag)
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
 	const GraphicHandleData& handle = *pHandle;
-	return DrawGraphInternalFH(pHandle, xf, yf, (float)handle.Width, (float)handle.Height, GrHandle, TransFlag);
+	return DrawGraphInternalFH(pHandle, xf, yf, GraphicHandle_GetWidthF(handle), GraphicHandle_GetHeightF(handle), GrHandle, TransFlag);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -538,8 +542,11 @@ int GraphicImage_DrawModi(float x1, float y1, float x2, float y2, float x3, floa
 	// テクスチャ内の矩形( 派生ハンドルは、元のテクスチャの一部だけを指している )
 	const int texWidth = handle.TexWidth != 0 ? handle.TexWidth : handle.Width;
 	const int texHeight = handle.TexHeight != 0 ? handle.TexHeight : handle.Height;
-	const float uvRect[4] = { (float)(handle.SrcX + rectX) / texWidth, (float)(handle.SrcY + rectY) / texHeight,
-		(float)rectW / texWidth, (float)rectH / texHeight };
+	// 画像全体を貼るときは、float で切り出した派生ハンドルの float の大きさを使う
+	const float uvW = SrcRect == nullptr ? GraphicHandle_GetWidthF(handle) : (float)rectW;
+	const float uvH = SrcRect == nullptr ? GraphicHandle_GetHeightF(handle) : (float)rectH;
+	const float uvRect[4] = { (GraphicHandle_GetSrcXF(handle) + rectX) / texWidth, (GraphicHandle_GetSrcYF(handle) + rectY) / texHeight,
+		uvW / texWidth, uvH / texHeight };
 
 	// 平行四辺形か( 上辺と下辺、左辺と右辺が、それぞれ 1px 未満の差で平行 )
 	const bool parallelogram =
@@ -743,14 +750,14 @@ int DrawTurnGraphF(float xf, float yf, int GrHandle, int TransFlag)
 {
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
-	return DrawGraphInternalF(xf, yf, (float)pHandle->Width, (float)pHandle->Height, GrHandle, TransFlag, /*flipX=*/true, /*flipY=*/false);
+	return DrawGraphInternalF(xf, yf, GraphicHandle_GetWidthF(*pHandle), GraphicHandle_GetHeightF(*pHandle), GrHandle, TransFlag, /*flipX=*/true, /*flipY=*/false);
 }
 
 int DrawReverseGraphF(float xf, float yf, int GrHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
 {
 	GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
 	if (pHandle == nullptr) return -1;
-	return DrawGraphInternalF(xf, yf, (float)pHandle->Width, (float)pHandle->Height, GrHandle, TransFlag,
+	return DrawGraphInternalF(xf, yf, GraphicHandle_GetWidthF(*pHandle), GraphicHandle_GetHeightF(*pHandle), GrHandle, TransFlag,
 		ReverseXFlag != 0, ReverseYFlag != 0);
 }
 
@@ -952,6 +959,10 @@ int DrawRectRotaGraphFast3F(float x, float y, int SrcX, int SrcY, int Width, int
 {
 	return RectRotaBaseF(x, y, SrcX, SrcY, Width, Height, cxf, cyf, ExtRateX, ExtRateY, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
 }
+
+
+
+
 
 
 

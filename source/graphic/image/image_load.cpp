@@ -1,4 +1,4 @@
-#include <cmath>
+﻿#include <cmath>
 #include <cstring>
 #include <windows.h>
 #include <string>
@@ -547,8 +547,17 @@ int GetGraphSizeF(int GrHandle, float* SizeXBuf, float* SizeYBuf)
 	int width = 0, height = 0;
 	if (GetGraphSize(GrHandle, &width, &height) != 0) return -1;
 
-	if (SizeXBuf) *SizeXBuf = static_cast<float>(width);
-	if (SizeYBuf) *SizeYBuf = static_cast<float>(height);
+	float widthF = static_cast<float>(width), heightF = static_cast<float>(height);
+	// float で切り出した派生ハンドルは、float の大きさを返す
+	const GraphicHandleData* pHandle = GraphicImage_Find(GrHandle);
+	if (pHandle != nullptr)
+	{
+		widthF = GraphicHandle_GetWidthF(*pHandle);
+		heightF = GraphicHandle_GetHeightF(*pHandle);
+	}
+
+	if (SizeXBuf) *SizeXBuf = widthF;
+	if (SizeYBuf) *SizeYBuf = heightF;
 	return 0;
 }
 
@@ -584,7 +593,9 @@ int InitGraph(void)
 // ------------------------------------------------------------------------------------------------
 // 指定の画像の指定部分だけを抜き出して、新たなグラフィックハンドルを作成する
 // ------------------------------------------------------------------------------------------------
-int DerivationGraph(int SrcX, int SrcY, int Width, int Height, int SrcGraphHandle)
+// 整数と float の両方の値で、範囲を見て切り出す( 本家の Graphics_Image_DerivationGraphBase )。
+// IsFloat が false のときは、float の値は、整数の値と同じにして渡す
+static int DerivationGraphCore(bool IsFloat, int SrcX, float SrcXF, int SrcY, float SrcYF, int Width, float WidthF, int Height, float HeightF, int SrcGraphHandle)
 {
 	const GraphicHandleData* pSrc = GraphicImage_Find(SrcGraphHandle);
 	if (pSrc == nullptr) return -1;
@@ -592,11 +603,16 @@ int DerivationGraph(int SrcX, int SrcY, int Width, int Height, int SrcGraphHandl
 	// MakeScreen の画面からは派生できない( 画面は状態( CurrentState )をハンドルごとに追跡するため )
 	if (pSrc->IsScreen) return -1;
 
-	// 範囲外なら失敗。はみ出した分は丸める
+	// 範囲外なら失敗。はみ出した分は丸める( 整数と float の、両方で見る )
+	const float srcWidthF = GraphicHandle_GetWidthF(*pSrc);
+	const float srcHeightF = GraphicHandle_GetHeightF(*pSrc);
 	if (SrcX < 0 || SrcY < 0 || SrcX >= pSrc->Width || SrcY >= pSrc->Height) return -1;
+	if (SrcXF < 0.0f || SrcYF < 0.0f || SrcXF >= srcWidthF || SrcYF >= srcHeightF) return -1;
 	if (SrcX + Width > pSrc->Width) Width = pSrc->Width - SrcX;
 	if (SrcY + Height > pSrc->Height) Height = pSrc->Height - SrcY;
-	if (Width <= 0 || Height <= 0) return -1;
+	if (SrcXF + WidthF > srcWidthF) WidthF = srcWidthF - SrcXF;
+	if (SrcYF + HeightF > srcHeightF) HeightF = srcHeightF - SrcYF;
+	if (IsFloat ? (WidthF <= 0.0f || HeightF <= 0.0f) : (Width <= 0 || Height <= 0)) return -1;
 
 	// 新しいハンドルを作る前に、必要な値を控えておく
 	Microsoft::WRL::ComPtr<ID3D12Resource> texture = pSrc->Texture;
@@ -604,6 +620,10 @@ int DerivationGraph(int SrcX, int SrcY, int Width, int Height, int SrcGraphHandl
 	const int texHeight = pSrc->TexHeight != 0 ? pSrc->TexHeight : pSrc->Height;
 	const int baseX = pSrc->SrcX + SrcX;
 	const int baseY = pSrc->SrcY + SrcY;
+	// 元が float の派生ハンドルなら、float の派生ハンドルになる
+	const bool isFloat = IsFloat || pSrc->IsFloat;
+	const float baseXF = GraphicHandle_GetSrcXF(*pSrc) + SrcXF;
+	const float baseYF = GraphicHandle_GetSrcYF(*pSrc) + SrcYF;
 
 	const int grHandle = HandleTable_Add(GraphicImage_GetTable(), 0, -1);
 	if (grHandle < 0) return -1;
@@ -632,21 +652,39 @@ int DerivationGraph(int SrcX, int SrcY, int Width, int Height, int SrcGraphHandl
 	data->TexHeight = texHeight;
 	data->SrcX = baseX;
 	data->SrcY = baseY;
+	if (isFloat)
+	{
+		data->IsFloat = true;
+		data->SrcXF = baseXF;
+		data->SrcYF = baseYF;
+		data->WidthF = WidthF;
+		data->HeightF = HeightF;
+	}
 	return grHandle;
+}
+
+int DerivationGraph(int SrcX, int SrcY, int Width, int Height, int SrcGraphHandle)
+{
+	return DerivationGraphCore(false, SrcX, (float)SrcX, SrcY, (float)SrcY, Width, (float)Width, Height, (float)Height, SrcGraphHandle);
 }
 
 // ------------------------------------------------------------------------------------------------
 // 画像ファイルを読みこんで、分割したグラフィックハンドルを作成する
 // ------------------------------------------------------------------------------------------------
 // Reverse なら、画像全体を左右反転してから、横は右の列から順に分割する( 本家と同じ。各コマが鏡像になり、番号の順は変わらない )
-static int LoadDivGraphCore(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int XStride, int YStride, bool Reverse, const void* FileImage = nullptr, int FileImageSize = 0)
+static int LoadDivGraphCoreEx(const char* FileName, int AllNum, int XNum, int YNum, bool IsFloat,
+	int XSize, float XSizeF, int YSize, float YSizeF, int* HandleArray,
+	int XStride, float XStrideF, int YStride, float YStrideF, bool Reverse, const void* FileImage = nullptr, int FileImageSize = 0)
 {
 	if (HandleArray == nullptr || AllNum <= 0) return -1;
-	if (XNum <= 0 || YNum <= 0 || XSize <= 0 || YSize <= 0) return -1;
+	if (XNum <= 0 || YNum <= 0) return -1;
+	if (IsFloat ? (XSizeF <= 0.0f || YSizeF <= 0.0f) : (XSize <= 0 || YSize <= 0)) return -1;
 	// 分割数が足りない
 	if (XNum * YNum < AllNum) return -1;
 	if (XStride == 0) XStride = XSize;
 	if (YStride == 0) YStride = YSize;
+	if (XStrideF == 0.0f) XStrideF = XSizeF;
+	if (YStrideF == 0.0f) YStrideF = YSizeF;
 
 	// 元の画像を読み込む
 	const int baseHandle = LoadGraphCore(FileName, Reverse, FileImage, FileImageSize);
@@ -655,6 +693,12 @@ static int LoadDivGraphCore(const char* FileName, int AllNum, int XNum, int YNum
 	int baseWidth = 0, baseHeight = 0;
 	GetGraphSize(baseHandle, &baseWidth, &baseHeight);
 
+	// 横の始まりと進む量( Reverse なら、右の列から左へ )
+	const int   baseXI = Reverse ? (XNum - 1) * XStride : 0;
+	const float baseXF = Reverse ? (XNum - 1) * XStrideF : 0.0f;
+	const int   addXI = Reverse ? -XStride : XStride;
+	const float addXF = Reverse ? -XStrideF : XStrideF;
+
 	// 左から右、上から下の順に、AllNum 個に分割する
 	int k = 0;
 	bool failed = false;
@@ -662,15 +706,16 @@ static int LoadDivGraphCore(const char* FileName, int AllNum, int XNum, int YNum
 	{
 		for (int j = 0; k < AllNum && j < XNum; j++, k++)
 		{
-			const int srcX = XStride * (Reverse ? XNum - 1 - j : j);
+			const int srcX = baseXI + addXI * j;
 
-			// 分割後の大きさが、元の画像より大きくなる場合は失敗( 本家と同じ判定 )
+			// 分割後の大きさが、元の画像より大きくなる場合は失敗( 本家と同じ判定。float でも、整数の値で見る )
 			if (baseWidth < srcX + XStride || baseHeight < YStride * i + YStride)
 			{
 				failed = true;
 				break;
 			}
-			HandleArray[k] = DerivationGraph(srcX, YStride * i, XSize, YSize, baseHandle);
+			HandleArray[k] = DerivationGraphCore(IsFloat, srcX, baseXF + addXF * j, YStride * i, YStrideF * i,
+				XSize, XSizeF, YSize, YSizeF, baseHandle);
 			if (HandleArray[k] < 0)
 			{
 				failed = true;
@@ -692,6 +737,12 @@ static int LoadDivGraphCore(const char* FileName, int AllNum, int XNum, int YNum
 	// 元のハンドルは削除する( テクスチャは、派生したハンドルが持っているので残る )
 	DeleteGraph(baseHandle);
 	return failed ? -1 : 0;
+}
+
+static int LoadDivGraphCore(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int XStride, int YStride, bool Reverse, const void* FileImage = nullptr, int FileImageSize = 0)
+{
+	return LoadDivGraphCoreEx(FileName, AllNum, XNum, YNum, false, XSize, (float)XSize, YSize, (float)YSize, HandleArray,
+		XStride, (float)XStride, YStride, (float)YStride, Reverse, FileImage, FileImageSize);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -816,6 +867,42 @@ int LoadReverseDivGraphWithStrLen(const char* FileName, size_t FileNameLength, i
 	(void)NotUse3DFlag;
 	if (FileName == nullptr) return -1;
 	return LoadDivGraphCore(ClipFileName(FileName, FileNameLength).c_str(), AllNum, XNum, YNum, XSize, YSize, HandleArray, XStride, YStride, true);
+}
+
+// float 版：分割の大きさと間隔を float で受け取る( 整数の値は、小数を切り捨てたもの。本家の _FTOL と同じ )
+int LoadDivBmpToGraphF(const char* FileName, int AllNum, int XNum, int YNum, float SizeX, float SizeY, int* HandleArray, int TextureFlag, int ReverseFlag, float XStride, float YStride)
+{
+	(void)TextureFlag;
+	return LoadDivGraphCoreEx(FileName, AllNum, XNum, YNum, true, (int)SizeX, SizeX, (int)SizeY, SizeY, HandleArray,
+		(int)XStride, XStride, (int)YStride, YStride, ReverseFlag == TRUE);
+}
+
+int LoadDivBmpToGraphFWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, float SizeX, float SizeY, int* HandleArray, int TextureFlag, int ReverseFlag, float XStride, float YStride)
+{
+	if (FileName == nullptr) return -1;
+	return LoadDivBmpToGraphF(ClipFileName(FileName, FileNameLength).c_str(), AllNum, XNum, YNum, SizeX, SizeY, HandleArray, TextureFlag, ReverseFlag, XStride, YStride);
+}
+
+int LoadDivGraphF(const char* FileName, int AllNum, int XNum, int YNum, float XSize, float YSize, int* HandleArray, int NotUse3DFlag, float XStride, float YStride)
+{
+	return LoadDivBmpToGraphF(FileName, AllNum, XNum, YNum, XSize, YSize, HandleArray, NotUse3DFlag == FALSE, FALSE, XStride, YStride);
+}
+
+int LoadDivGraphFWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, float XSize, float YSize, int* HandleArray, int NotUse3DFlag, float XStride, float YStride)
+{
+	if (FileName == nullptr) return -1;
+	return LoadDivGraphF(ClipFileName(FileName, FileNameLength).c_str(), AllNum, XNum, YNum, XSize, YSize, HandleArray, NotUse3DFlag, XStride, YStride);
+}
+
+int LoadReverseDivGraphF(const char* FileName, int AllNum, int XNum, int YNum, float XSize, float YSize, int* HandleArray, int NotUse3DFlag, float XStride, float YStride)
+{
+	return LoadDivBmpToGraphF(FileName, AllNum, XNum, YNum, XSize, YSize, HandleArray, NotUse3DFlag == FALSE, TRUE, XStride, YStride);
+}
+
+int LoadReverseDivGraphFWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, float XSize, float YSize, int* HandleArray, int NotUse3DFlag, float XStride, float YStride)
+{
+	if (FileName == nullptr) return -1;
+	return LoadReverseDivGraphF(ClipFileName(FileName, FileNameLength).c_str(), AllNum, XNum, YNum, XSize, YSize, HandleArray, NotUse3DFlag, XStride, YStride);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1102,3 +1189,4 @@ int LoadDivGraphToResource(const char* ResourceName, const char* ResourceType, i
 	if (data == nullptr) return -1;
 	return LoadDivGraphCore(nullptr, AllNum, XNum, YNum, XSize, YSize, HandleArray, 0, 0, false, data, size);
 }
+

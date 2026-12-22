@@ -5,6 +5,7 @@
 #include "input_internal.h"
 #include "../window.h"
 #include "../../system/system.h"
+#include "../../system/log/log.h"
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -227,6 +228,8 @@ static void OnScroll(GLFWwindow* /*Window*/, double XOffset, double YOffset)
 // ------------------------------------------------------------------------------------------------
 void Input_AttachWindow(void* GlfwWindow)
 {
+    LogFileFmtAdd("入力関係初期化処理");
+    LogFileTabAdd();
     g_InputWindow = (GLFWwindow*)GlfwWindow;
 
     for (int i = 0; i < 256; i++) g_DikToGlfw[i] = -1;
@@ -261,13 +264,20 @@ void Input_AttachWindow(void* GlfwWindow)
     Joypad.GetAlwaysRun = Window_GetAlwaysRunFlag;
     Input_SetJoypadBackend(&Joypad);
 
+    LogFileFmtAdd("マウスデバイスの初期化... 初期化成功");
+    LogFileFmtAdd("キーボードデバイスの初期化... 初期化成功");
+
     // 文字入力
     InputString_Reset();
     Input_AttachCharReceiver(GlfwWindow);
+
+    LogFileTabSub();
+    LogFileFmtAdd("入力関連の初期化は正常に終了しました");
 }
 
 void Input_DetachWindow(void)
 {
+    LogFileFmtAdd("入力関連の終了処理... 完了");
     Input_DetachCharReceiver();
     if (g_InputWindow != nullptr)
     {
@@ -297,6 +307,7 @@ int WaitKey(void)
     }
     return BackCode;
 }
+
 
 
 

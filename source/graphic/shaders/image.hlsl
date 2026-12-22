@@ -153,7 +153,9 @@ void AlphaTest(float a)
 	if (!passed) discard;
 }
 
-float4 PSMain(PSInput input) : SV_TARGET
+// 描画の種類( rt。本家の RENDER_BLEND_TYPE と同じ )：0 通常、1 乗算、2 反転、3 4 倍、4〜6 は 1〜3 の乗算済みα版。
+// rt は、呼び出す側の定数なので、使わない分岐は、コンパイルのときに消える
+float4 ImageMain(PSInput input, uint rt)
 {
 	// 描画モードのサンプラーで、1回だけ読む( 分岐の中で読めるように、UV の変化量は、分岐の前に求めて渡す )
 	const float2 uvDx = ddx(input.uv);
@@ -163,42 +165,83 @@ float4 PSMain(PSInput input) : SV_TARGET
 	[branch] if (input.drawMode < 0.5f) texColor = g_Texture.SampleLevel(g_SamplerPoint, input.uv, 0);
 	else if (input.drawMode < 1.5f) texColor = g_Texture.SampleGrad(g_SamplerLinear, input.uv, uvDx, uvDy);
 	else texColor = g_Texture.SampleGrad(g_SamplerAniso, input.uv, uvDx, uvDy);
+	// 乗算済みα( PRE_MUL_ALPHA )でブレンド画像があるときは、本家と同じく、α で割って戻す( テクスチャは乗算済みの前提 )
+	if (rt >= 4 && input.blendInfo.x > 0.5f) texColor.rgb /= texColor.a;
 	// 画像の RGB を無視する( SetIgnoreDrawGraphColor )
 	if ((g_AlphaTestMode & 0x100u) != 0u) texColor.rgb = float3(1.0f, 1.0f, 1.0f);
+	// 反転( 本家の INVERSE_COLOR )：画像の RGB を反転してから、明るさを掛ける
+	if (rt == 2 || rt == 5) texColor.rgb = 1.0f - texColor.rgb;
+
+	// ブレンド画像( SetBlendGraph )：画面上の位置に当たる、ブレンド画像のピクセル
+	float4 blend = float4(0.0f, 0.0f, 0.0f, 0.0f);
+	if (input.blendInfo.x > 0.5f)
+	{
+		float2 bsize = input.blendOrigin.zw;
+		float2 bpos = clamp(input.pos.xy - input.blendOrigin.xy, float2(0.5f, 0.5f), bsize - 0.5f);
+		float2 buv = input.blendUv.xy + bpos / bsize * input.blendUv.zw;
+		blend = g_BlendTexture.SampleLevel(g_SamplerPoint, buv, 0);
+		if (rt >= 4) blend.rgb /= blend.a;
+	}
+	// 通常合成：本家と同じく、RGBA を混ぜてから、明るさと頂点のαを掛ける
+	if (input.blendInfo.x > 0.5f && input.blendInfo.x < 1.5f) texColor = lerp(texColor, blend, input.blendInfo.y / 255.0f);
 
 	// テクスチャのαを無視する( TransFlag 偽 )
 	if (input.blendInfo.w > 0.5f) texColor.a = 1.0f;
 	texColor.rgb *= input.bright;
 	texColor.a *= input.alpha;
 
-	// ブレンド画像( SetBlendGraph )：画面上の位置に当たる、ブレンド画像のピクセルと合成する
-	if (input.blendInfo.x > 0.5f)
+	// ワイプの境界幅が 1 以下のときは、αブレンドではなく、αテストで抜く
+	bool wipeTest = false;
+	if (input.blendInfo.x > 1.5f && input.blendInfo.x < 2.5f)
 	{
-		float2 bsize = input.blendOrigin.zw;
-		float2 bpos = clamp(input.pos.xy - input.blendOrigin.xy, float2(0.5f, 0.5f), bsize - 0.5f);
-		float2 buv = input.blendUv.xy + bpos / bsize * input.blendUv.zw;
-		float4 blend = g_BlendTexture.SampleLevel(g_SamplerPoint, buv, 0);
-		if (input.blendInfo.x < 1.5f)
+		// 本家と同じ整数の計算で、倍率( rate )と加算値( offset )を出す
+		const uint border = (uint)(input.blendInfo.y + 0.5f);
+		const uint range = (uint)(input.blendInfo.z + 0.5f);
+		float rate = 1.0f;
+		float offset = 0.0f;
+		if (range > 1)
 		{
-			// 通常合成：割合( 0〜255 )で、色を混ぜる
-			texColor.rgb = lerp(texColor.rgb, blend.rgb, input.blendInfo.y / 255.0f);
+			const uint full = range <= 64 ? 1280u : (range <= 128 ? 768u : 512u);
+			const uint mid = range <= 64 ? 1024u : (range <= 128 ? 512u : 256u);
+			const uint scale = range <= 64 ? 64u : (range <= 128 ? 128u : 255u);
+			const uint p = full - border * full / 255u;
+			if (p < mid) offset = -(float)(255u - p * 255u / mid) / 255.0f;
+			else offset = (float)(scale * (p - mid) / 256u) / 255.0f;
+			rate = range <= 64 ? 4.0f : (range <= 128 ? 2.0f : 1.0f);
 		}
-		else if (input.blendInfo.x < 2.5f)
+		else wipeTest = true;
+		texColor.a *= saturate((blend.a + offset) * rate);
+	}
+	// α：ブレンド画像のαを、描く画像のαに掛ける
+	else if (input.blendInfo.x > 2.5f) texColor.a *= blend.a;
+
+	// 4 倍( MUL_X_4 )、乗算( MUL_BLEND )
+	if (rt == 3 || rt == 6) texColor.rgb *= 4.0f;
+	if (rt == 1) texColor = lerp(float4(1.0f, 1.0f, 1.0f, 1.0f), texColor, texColor.a);
+	// ワイプは、SetDrawAlphaTest を使わない( 本家と同じ )
+	if (input.blendInfo.x > 1.5f && input.blendInfo.x < 2.5f)
+	{
+		if (wipeTest)
 		{
-			// ワイプ：ブレンド画像のα( 0〜255 )と、境界位置・境界幅で、描く画像のαを決める
-			float range = input.blendInfo.z;
-			float border = input.blendInfo.y / 255.0f * (255.0f + range);
-			texColor.a *= saturate((border - blend.a * 255.0f) / max(range, 1.0f));
-		}
-		else
-		{
-			// α：ブレンド画像のαを、描く画像のαに掛ける
-			texColor.a *= blend.a;
+			// 境界値が 255 なら何も描かない。αのある画像で境界値が 0 なら、基準値は 1
+			const int border = (int)(input.blendInfo.y + 0.5f);
+			const int ref = (border == 0 && input.blendInfo.w < 0.5f) ? 1 : border;
+			if (border == 255 || (int)(saturate(texColor.a) * 255.0f + 0.5f) < ref) discard;
 		}
 	}
-	AlphaTest(texColor.a);
+	else AlphaTest(texColor.a);
+	// 乗算済みα( PRE_MUL_ALPHA )：ブレンド画像があるときは、最後のα。ないときは、頂点のα
+	if (rt >= 4) texColor.rgb *= (input.blendInfo.x > 0.5f) ? texColor.a : input.alpha;
 	return texColor;
 }
+
+float4 PSMain(PSInput input) : SV_TARGET { return ImageMain(input, 0); }
+float4 PSMain_1(PSInput input) : SV_TARGET { return ImageMain(input, 1); }
+float4 PSMain_2(PSInput input) : SV_TARGET { return ImageMain(input, 2); }
+float4 PSMain_3(PSInput input) : SV_TARGET { return ImageMain(input, 3); }
+float4 PSMain_4(PSInput input) : SV_TARGET { return ImageMain(input, 4); }
+float4 PSMain_5(PSInput input) : SV_TARGET { return ImageMain(input, 5); }
+float4 PSMain_6(PSInput input) : SV_TARGET { return ImageMain(input, 6); }
 
 // 軽い版：最近点で、ブレンド画像、アルファテスト、RGB の無視がなく、Zバッファを使わない、アルファブレンドの描画に使う
 // ( 入力は PSInput の先頭と同じ並び )
@@ -222,3 +265,6 @@ float4 PSSimple(PSSimpleInput input) : SV_TARGET
 	if (texColor.a <= 0.0f) discard;
 	return texColor;
 }
+
+
+

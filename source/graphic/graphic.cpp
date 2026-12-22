@@ -14,6 +14,7 @@
 
 #include <vector>
 #include <cmath>
+#include <string>
 
 
 
@@ -79,6 +80,7 @@ void Graphic_SetAlphaTestConstants(UINT RootIndex, int Key)
 struct CustomBlendInfo
 {
 	int Enable, SrcRGB, DestRGB, OpRGB, SrcA, DestA, OpA;
+	int RenderType;  // 使うシェーダーの種類
 };
 static const int MaxCustomBlendCount = 256;
 static CustomBlendInfo g_CustomBlends[MaxCustomBlendCount];
@@ -97,19 +99,21 @@ static const D3D12_BLEND_OP g_DxBlendOpToD3D12[] =
 	D3D12_BLEND_OP_ADD, D3D12_BLEND_OP_SUBTRACT, D3D12_BLEND_OP_REV_SUBTRACT, D3D12_BLEND_OP_MIN, D3D12_BLEND_OP_MAX
 };
 
-int Graphic_RegisterCustomBlend(int Enable, int SrcRGB, int DestRGB, int OpRGB, int SrcA, int DestA, int OpA)
+D3D12_RENDER_TARGET_BLEND_DESC Graphic_MakeBlendDesc(int Blend);
+
+int Graphic_RegisterCustomBlend(int Enable, int SrcRGB, int DestRGB, int OpRGB, int SrcA, int DestA, int OpA, int RenderType)
 {
 	const int blendNum = (int)(sizeof(g_DxBlendToD3D12) / sizeof(g_DxBlendToD3D12[0]));
 	const int opNum = (int)(sizeof(g_DxBlendOpToD3D12) / sizeof(g_DxBlendOpToD3D12[0]));
 	if (SrcRGB < 0 || SrcRGB >= blendNum || DestRGB < 0 || DestRGB >= blendNum || SrcA < 0 || SrcA >= blendNum || DestA < 0 || DestA >= blendNum ||
 		OpRGB < 0 || OpRGB >= opNum || OpA < 0 || OpA >= opNum) return RenderBlend_Alpha;
 
-	const CustomBlendInfo key = { Enable ? 1 : 0, SrcRGB, DestRGB, OpRGB, SrcA, DestA, OpA };
+	const CustomBlendInfo key = { Enable ? 1 : 0, SrcRGB, DestRGB, OpRGB, SrcA, DestA, OpA, RenderType };
 	for (int i = 0; i < g_CustomBlendCount; i++)
 	{
 		const CustomBlendInfo& c = g_CustomBlends[i];
 		if (c.Enable == key.Enable && c.SrcRGB == key.SrcRGB && c.DestRGB == key.DestRGB && c.OpRGB == key.OpRGB &&
-			c.SrcA == key.SrcA && c.DestA == key.DestA && c.OpA == key.OpA) return RenderBlend_Count + i;
+			c.SrcA == key.SrcA && c.DestA == key.DestA && c.OpA == key.OpA && c.RenderType == key.RenderType) return RenderBlend_Count + i;
 	}
 	if (g_CustomBlendCount >= MaxCustomBlendCount) return RenderBlend_Alpha;
 	g_CustomBlends[g_CustomBlendCount] = key;
@@ -117,6 +121,123 @@ int Graphic_RegisterCustomBlend(int Enable, int SrcRGB, int DestRGB, int OpRGB, 
 }
 
 int Graphic_GetCustomBlendCount() { return g_CustomBlendCount; }
+
+// 本家( D3D11 )は、ブレンドステートの作成に失敗すると -1 を返すだけで、デバイスには前の設定が残る。
+// α側に COLOR 系の指定がある設定( SPINE_SCREEN など )は作れないので、シェーダーは通常のまま、前のブレンド設定で描く。
+static int g_LastAppliedBlend = RenderBlend_None;
+
+static bool IsColorFactor(D3D12_BLEND b)
+{
+	return b == D3D12_BLEND_SRC_COLOR || b == D3D12_BLEND_INV_SRC_COLOR || b == D3D12_BLEND_DEST_COLOR || b == D3D12_BLEND_INV_DEST_COLOR;
+}
+
+static int ToDxBlend(D3D12_BLEND b)
+{
+	const int num = (int)(sizeof(g_DxBlendToD3D12) / sizeof(g_DxBlendToD3D12[0]));
+	for (int i = 0; i < num; i++) if (g_DxBlendToD3D12[i] == b) return i;
+	return 0;
+}
+
+static int ToDxBlendOp(D3D12_BLEND_OP op)
+{
+	const int num = (int)(sizeof(g_DxBlendOpToD3D12) / sizeof(g_DxBlendOpToD3D12[0]));
+	for (int i = 0; i < num; i++) if (g_DxBlendOpToD3D12[i] == op) return i;
+	return 0;
+}
+
+int Graphic_GetBlendRenderType(int Blend);
+
+int Graphic_WithNoBlendState(int Blend)
+{
+	// シェーダーの種類はそのままで、ブレンドだけ切る( 1：ONE、0：ZERO、ADD )
+	const int index = Graphic_RegisterCustomBlend(0, 1, 0, 0, 1, 0, 0, Graphic_GetBlendRenderType(Blend));
+	g_LastAppliedBlend = index;
+	return index;
+}
+
+int Graphic_ResolveBlend(int Blend)
+{
+	const D3D12_RENDER_TARGET_BLEND_DESC want = Graphic_MakeBlendDesc(Blend);
+	if (!want.BlendEnable || (!IsColorFactor(want.SrcBlendAlpha) && !IsColorFactor(want.DestBlendAlpha)))
+	{
+		g_LastAppliedBlend = Blend;
+		return Blend;
+	}
+
+	// 前の設定を、通常のシェーダーを使う番号( カスタムと同じ扱い )にして返す
+	const D3D12_RENDER_TARGET_BLEND_DESC last = Graphic_MakeBlendDesc(g_LastAppliedBlend);
+	return Graphic_RegisterCustomBlend(last.BlendEnable,
+		ToDxBlend(last.SrcBlend), ToDxBlend(last.DestBlend), ToDxBlendOp(last.BlendOp),
+		ToDxBlend(last.SrcBlendAlpha), ToDxBlend(last.DestBlendAlpha), ToDxBlendOp(last.BlendOpAlpha));
+}
+
+// 本家の D3D11 の表( g_DefaultBlendDescArray )と同じ。番号は DX_BLENDMODE_*( 7 番は欠番 )
+// RenderType：0 通常、1 乗算、2 RGB 反転、3 輝度 4 倍、4 乗算済みα通常、5 乗算済みα反転、6 乗算済みα 4 倍
+struct BlendTableEntry
+{
+	unsigned char RenderType;
+	BOOL Enable;
+	D3D12_BLEND Src;
+	D3D12_BLEND Dest;
+	D3D12_BLEND_OP Op;
+	D3D12_BLEND SrcA;
+	D3D12_BLEND DestA;
+	D3D12_BLEND_OP OpA;
+	BOOL AlphaZeroNotDraw;
+};
+
+static const BlendTableEntry g_BlendTable[RenderBlend_Count] =
+{
+	{ 0, FALSE, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, TRUE },  // 0 DX_BLENDMODE_NOBLEND
+	{ 0, TRUE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, TRUE },  // 1 DX_BLENDMODE_ALPHA
+	{ 0, TRUE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, TRUE },  // 2 DX_BLENDMODE_ADD
+	{ 0, TRUE, D3D12_BLEND_INV_DEST_COLOR, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, D3D12_BLEND_INV_DEST_ALPHA, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, TRUE },  // 3 DX_BLENDMODE_SUB
+	{ 0, TRUE, D3D12_BLEND_ZERO, D3D12_BLEND_SRC_COLOR, D3D12_BLEND_OP_ADD, D3D12_BLEND_ZERO, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_OP_ADD, FALSE },  // 4 DX_BLENDMODE_MUL
+	{ 0, TRUE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, TRUE },  // 5 DX_BLENDMODE_SUB2
+	{ 0, FALSE, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, TRUE },  // 6 DX_BLENDMODE_XOR
+	{ 0, FALSE, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, TRUE },  // 7 欠番
+	{ 0, TRUE, D3D12_BLEND_ZERO, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_ZERO, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, FALSE },  // 8 DX_BLENDMODE_DESTCOLOR
+	{ 0, TRUE, D3D12_BLEND_INV_DEST_COLOR, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, D3D12_BLEND_INV_DEST_ALPHA, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, FALSE },  // 9 DX_BLENDMODE_INVDESTCOLOR
+	{ 2, TRUE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, TRUE },  // 10 DX_BLENDMODE_INVSRC
+	{ 1, TRUE, D3D12_BLEND_ZERO, D3D12_BLEND_SRC_COLOR, D3D12_BLEND_OP_ADD, D3D12_BLEND_ZERO, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_OP_ADD, TRUE },  // 11 DX_BLENDMODE_MULA
+	{ 3, TRUE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, TRUE },  // 12 DX_BLENDMODE_ALPHA_X4
+	{ 3, TRUE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, TRUE },  // 13 DX_BLENDMODE_ADD_X4
+	{ 0, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, FALSE },  // 14 DX_BLENDMODE_SRCCOLOR
+	{ 0, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, FALSE },  // 15 DX_BLENDMODE_HALF_ADD
+	{ 0, TRUE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_ONE, D3D12_BLEND_OP_REV_SUBTRACT, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_ONE, D3D12_BLEND_OP_REV_SUBTRACT, TRUE },  // 16 DX_BLENDMODE_SUB1
+	{ 4, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, TRUE },  // 17 DX_BLENDMODE_PMA_ALPHA
+	{ 4, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, TRUE },  // 18 DX_BLENDMODE_PMA_ADD
+	{ 4, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_REV_SUBTRACT, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_REV_SUBTRACT, TRUE },  // 19 DX_BLENDMODE_PMA_SUB
+	{ 5, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, TRUE },  // 20 DX_BLENDMODE_PMA_INVSRC
+	{ 6, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, TRUE },  // 21 DX_BLENDMODE_PMA_ALPHA_X4
+	{ 6, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, TRUE },  // 22 DX_BLENDMODE_PMA_ADD_X4
+	{ 0, TRUE, D3D12_BLEND_ZERO, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, D3D12_BLEND_ZERO, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, FALSE },  // 23 DX_BLENDMODE_LIVE2D_ZERO
+	{ 0, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, FALSE },  // 24 DX_BLENDMODE_LIVE2D_NORMAL
+	{ 0, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_ZERO, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, FALSE },  // 25 DX_BLENDMODE_LIVE2D_ADD
+	{ 0, TRUE, D3D12_BLEND_DEST_COLOR, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_ZERO, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, FALSE },  // 26 DX_BLENDMODE_LIVE2D_MULT
+	{ 0, TRUE, D3D12_BLEND_ZERO, D3D12_BLEND_INV_SRC_COLOR, D3D12_BLEND_OP_ADD, D3D12_BLEND_ZERO, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, FALSE },  // 27 DX_BLENDMODE_LIVE2D_MASK
+	{ 0, TRUE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, FALSE },  // 28 DX_BLENDMODE_SPINE_NORMAL
+	{ 0, TRUE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, FALSE },  // 29 DX_BLENDMODE_SPINE_ADDITIVE
+	{ 0, TRUE, D3D12_BLEND_DEST_COLOR, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, FALSE },  // 30 DX_BLENDMODE_SPINE_MULTIPLY
+	{ 0, TRUE, D3D12_BLEND_ONE, D3D12_BLEND_INV_SRC_COLOR, D3D12_BLEND_OP_ADD, D3D12_BLEND_INV_SRC_COLOR, D3D12_BLEND_INV_SRC_COLOR, D3D12_BLEND_OP_ADD, FALSE },  // 31 DX_BLENDMODE_SPINE_SCREEN
+	{ 0, TRUE, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_INV_SRC_ALPHA, D3D12_BLEND_OP_ADD, FALSE },  // 32 DX_BLENDMODE_CUSTOM
+	{ 0, TRUE, D3D12_BLEND_ZERO, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, FALSE },  // 33 DX_BLENDMODE_DST_RGB_SRC_A
+	{ 0, TRUE, D3D12_BLEND_ZERO, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_INV_DEST_ALPHA, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, FALSE },  // 34 DX_BLENDMODE_INVDESTCOLOR_A
+	{ 0, TRUE, D3D12_BLEND_ZERO, D3D12_BLEND_ONE, D3D12_BLEND_OP_ADD, D3D12_BLEND_ZERO, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_OP_ADD, FALSE },  // 35 DX_BLENDMODE_MUL_A
+	{ 0, TRUE, D3D12_BLEND_ZERO, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_INV_DEST_ALPHA, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD, FALSE },  // 36 DX_BLENDMODE_PMA_INVDESTCOLOR_A
+	{ 0, TRUE, D3D12_BLEND_ZERO, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_OP_ADD, D3D12_BLEND_ZERO, D3D12_BLEND_SRC_ALPHA, D3D12_BLEND_OP_ADD, FALSE },  // 37 DX_BLENDMODE_PMA_MUL_A
+};
+
+int Graphic_GetBlendRenderType(int Blend)
+{
+	if (Blend >= RenderBlend_Count && Blend - RenderBlend_Count < g_CustomBlendCount) return g_CustomBlends[Blend - RenderBlend_Count].RenderType;
+	return (Blend >= 0 && Blend < RenderBlend_Count) ? g_BlendTable[Blend].RenderType : 0;
+}
+
+bool Graphic_GetBlendAlphaZeroNotDraw(int Blend)
+{
+	return (Blend >= 0 && Blend < RenderBlend_Count) && g_BlendTable[Blend].AlphaZeroNotDraw != FALSE;
+}
 
 D3D12_RENDER_TARGET_BLEND_DESC Graphic_MakeBlendDesc(int Blend)
 {
@@ -139,38 +260,16 @@ D3D12_RENDER_TARGET_BLEND_DESC Graphic_MakeBlendDesc(int Blend)
 		d.BlendOpAlpha = g_DxBlendOpToD3D12[c.OpA];
 		return d;
 	}
-	switch (Blend)
-	{
-	case RenderBlend_Alpha:
-		d.BlendEnable = TRUE;
-		d.SrcBlend = D3D12_BLEND_SRC_ALPHA;      d.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-		d.SrcBlendAlpha = D3D12_BLEND_ONE;       d.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-		break;
-	case RenderBlend_Add:
-		d.BlendEnable = TRUE;
-		d.SrcBlend = D3D12_BLEND_SRC_ALPHA;      d.DestBlend = D3D12_BLEND_ONE;
-		d.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA; d.DestBlendAlpha = D3D12_BLEND_ONE;
-		break;
-	case RenderBlend_Sub:
-		// 本家は DX_BLENDMODE_SUB を、描画準備で DX_BLENDMODE_SUB1( REV_SUBTRACT )に置き換える
-		d.BlendEnable = TRUE;
-		d.SrcBlend = D3D12_BLEND_SRC_ALPHA;      d.DestBlend = D3D12_BLEND_ONE;       d.BlendOp = D3D12_BLEND_OP_REV_SUBTRACT;
-		d.SrcBlendAlpha = D3D12_BLEND_SRC_ALPHA; d.DestBlendAlpha = D3D12_BLEND_ONE;  d.BlendOpAlpha = D3D12_BLEND_OP_REV_SUBTRACT;
-		break;
-	case RenderBlend_Mul:
-		d.BlendEnable = TRUE;
-		d.SrcBlend = D3D12_BLEND_ZERO;           d.DestBlend = D3D12_BLEND_SRC_COLOR;
-		d.SrcBlendAlpha = D3D12_BLEND_ZERO;      d.DestBlendAlpha = D3D12_BLEND_SRC_ALPHA;
-		break;
-	case RenderBlend_DestColor:
-		d.BlendEnable = TRUE;
-		d.SrcBlend = D3D12_BLEND_ZERO;           d.DestBlend = D3D12_BLEND_ONE;
-		d.SrcBlendAlpha = D3D12_BLEND_ZERO;      d.DestBlendAlpha = D3D12_BLEND_ONE;
-		break;
-	default:
-		// RenderBlend_None：ブレンドしない
-		break;
-	}
+	// 範囲外はブレンドしない
+	if (Blend < 0) return d;
+	const BlendTableEntry& t = g_BlendTable[Blend];
+	d.BlendEnable = t.Enable;
+	d.SrcBlend = t.Src;
+	d.DestBlend = t.Dest;
+	d.BlendOp = t.Op;
+	d.SrcBlendAlpha = t.SrcA;
+	d.DestBlendAlpha = t.DestA;
+	d.BlendOpAlpha = t.OpA;
 	return d;
 }
 D3D12_GPU_DESCRIPTOR_HANDLE g_BatchImageSrv = {};
@@ -212,9 +311,164 @@ bool Graphic_CreateColorBuffers()
 	return true;
 }
 
+// ------------------------------------------------------------------------------------------------
+// ログ出力( 本家の Log.txt と同じ形式で、実際に行った処理を書く )
+// ------------------------------------------------------------------------------------------------
+// UTF-16 を UTF-8 にする
+static std::string LogWideToUtf8(const wchar_t* Text)
+{
+	const int Bytes = WideCharToMultiByte(CP_UTF8, 0, Text, -1, nullptr, 0, nullptr, nullptr);
+	if (Bytes <= 1) return std::string();
+	std::string Result(static_cast<size_t>(Bytes), '\0');
+	WideCharToMultiByte(CP_UTF8, 0, Text, -1, &Result[0], Bytes, nullptr, nullptr);
+	Result.resize(static_cast<size_t>(Bytes - 1));
+	return Result;
+}
+
+// アダプタと、つながっているモニタの一覧
+static void LogAdapters(IDXGIFactory4* pFactory)
+{
+	LogFileFmtAdd("IDXGIAdapter を列挙");
+	LogFileTabAdd();
+	Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+	for (UINT i = 0; pFactory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; i++)
+	{
+		DXGI_ADAPTER_DESC1 desc = {};
+		adapter->GetDesc1(&desc);
+		LogFileFmtAdd("Adapter No.%d Desc:%s  VRAM:%dMB", (int)i, LogWideToUtf8(desc.Description).c_str(), (int)(desc.DedicatedVideoMemory / (1024 * 1024)));
+
+		LogFileTabAdd();
+		Microsoft::WRL::ComPtr<IDXGIOutput> output;
+		for (UINT j = 0; adapter->EnumOutputs(j, &output) != DXGI_ERROR_NOT_FOUND; j++)
+		{
+			DXGI_OUTPUT_DESC outDesc = {};
+			output->GetDesc(&outDesc);
+			LogFileFmtAdd("Output Device No.%d Name:%s ( %d, %d )-( %d, %d )", (int)j, LogWideToUtf8(outDesc.DeviceName).c_str(),
+				(int)outDesc.DesktopCoordinates.left, (int)outDesc.DesktopCoordinates.top, (int)outDesc.DesktopCoordinates.right, (int)outDesc.DesktopCoordinates.bottom);
+			output.Reset();
+		}
+		LogFileTabSub();
+		adapter.Reset();
+	}
+	LogFileTabSub();
+}
+
+// 使えるフォーマットの一覧
+struct FormatLogInfo
+{
+	const char* Label;
+	DXGI_FORMAT Format;
+	const char* Name;
+	// 必要な機能( D3D12_FORMAT_SUPPORT1_* )
+	UINT Need;
+};
+#define FORMAT_LOG(Label, Format, Need) { Label, DXGI_FORMAT_##Format, "DXGI_FORMAT_" #Format, Need }
+
+static void LogFormats()
+{
+	const UINT depth = D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL;
+	const UINT tex = D3D12_FORMAT_SUPPORT1_TEXTURE2D | D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE;
+	const UINT target = D3D12_FORMAT_SUPPORT1_TEXTURE2D | D3D12_FORMAT_SUPPORT1_RENDER_TARGET;
+	static const char* const Unusable[] = { "ＤＸＴ２テクスチャフォーマット", "ＤＸＴ４テクスチャフォーマット" };
+	const FormatLogInfo list[] = {
+		FORMAT_LOG("画面のフォーマット", R8G8B8A8_UNORM, target),
+		FORMAT_LOG("16bit Zバッファフォーマット", D16_UNORM, depth),
+		FORMAT_LOG("24bit Zバッファフォーマット", D24_UNORM_S8_UINT, depth),
+		FORMAT_LOG("32bit Zバッファフォーマット", D32_FLOAT, depth),
+		FORMAT_LOG("16bit カラーフォーマット", B5G6R5_UNORM, tex),
+		FORMAT_LOG("32bit カラーフォーマット", B8G8R8X8_UNORM, tex),
+		FORMAT_LOG("アルファ付き 16bit カラーフォーマット", B4G4R4A4_UNORM, tex),
+		FORMAT_LOG("アルファ付き 32bit カラーフォーマット", R8G8B8A8_UNORM, tex),
+		FORMAT_LOG("アルファテスト用 16bit カラーフォーマット", B5G5R5A1_UNORM, tex),
+		FORMAT_LOG("アルファテスト用 32bit カラーフォーマット", R8G8B8A8_UNORM, tex),
+		FORMAT_LOG("ＤＸＴ１テクスチャフォーマット", BC1_UNORM, tex),
+		FORMAT_LOG("ＤＸＴ３テクスチャフォーマット", BC2_UNORM, tex),
+		FORMAT_LOG("ＤＸＴ５テクスチャフォーマット", BC3_UNORM, tex),
+		FORMAT_LOG("BC7_UNORM テクスチャフォーマット", BC7_UNORM, tex),
+		FORMAT_LOG("BC7_UNORM_SRGB テクスチャフォーマット", BC7_UNORM_SRGB, tex),
+		FORMAT_LOG("ABGR 整数 16 ビット型カラーフォーマット", R16G16B16A16_UNORM, tex),
+		FORMAT_LOG("ABGR 浮動小数点 16 ビット型カラーフォーマット", R16G16B16A16_FLOAT, tex),
+		FORMAT_LOG("ABGR 浮動小数点 32 ビット型カラーフォーマット", R32G32B32A32_FLOAT, tex),
+		FORMAT_LOG("１チャンネル整数 8 ビット型カラーフォーマット", R8_UNORM, tex),
+		FORMAT_LOG("１チャンネル整数 16 ビット型カラーフォーマット", R16_UNORM, tex),
+		FORMAT_LOG("１チャンネル浮動小数点 16 ビット型カラーフォーマット", R16_FLOAT, tex),
+		FORMAT_LOG("１チャンネル浮動小数点 32 ビット型カラーフォーマット", R32_FLOAT, tex),
+		FORMAT_LOG("２チャンネル整数 8 ビット型カラーフォーマット", R8G8_UNORM, tex),
+		FORMAT_LOG("２チャンネル整数 16 ビット型カラーフォーマット", R16G16_UNORM, tex),
+		FORMAT_LOG("２チャンネル浮動小数点 16 ビット型カラーフォーマット", R16G16_FLOAT, tex),
+		FORMAT_LOG("２チャンネル浮動小数点 32 ビット型カラーフォーマット", R32G32_FLOAT, tex),
+		FORMAT_LOG("描画用 16bit カラーフォーマット", B5G6R5_UNORM, target),
+		FORMAT_LOG("描画用 32bit カラーフォーマット", B8G8R8X8_UNORM, target),
+		FORMAT_LOG("描画用アルファ付き 32bit カラーフォーマット", R8G8B8A8_UNORM, target),
+		FORMAT_LOG("描画用 ABGR 整数 16 ビット型カラーフォーマット", R16G16B16A16_UNORM, target),
+		FORMAT_LOG("描画用 ABGR 浮動小数点 16 ビット型カラーフォーマット", R16G16B16A16_FLOAT, target),
+		FORMAT_LOG("描画用 ABGR 浮動小数点 32 ビット型カラーフォーマット", R32G32B32A32_FLOAT, target),
+		FORMAT_LOG("描画用１チャンネル整数 8 ビット型カラーフォーマット", R8_UNORM, target),
+		FORMAT_LOG("描画用１チャンネル整数 16 ビット型カラーフォーマット", R16_UNORM, target),
+		FORMAT_LOG("描画用１チャンネル浮動小数点 16 ビット型カラーフォーマット", R16_FLOAT, target),
+		FORMAT_LOG("描画用１チャンネル浮動小数点 32 ビット型カラーフォーマット", R32_FLOAT, target),
+		FORMAT_LOG("描画用２チャンネル整数 8 ビット型カラーフォーマット", R8G8_UNORM, target),
+		FORMAT_LOG("描画用２チャンネル整数 16 ビット型カラーフォーマット", R16G16_UNORM, target),
+		FORMAT_LOG("描画用２チャンネル浮動小数点 16 ビット型カラーフォーマット", R16G16_FLOAT, target),
+		FORMAT_LOG("描画用２チャンネル浮動小数点 32 ビット型カラーフォーマット", R32G32_FLOAT, target),
+	};
+
+	for (const FormatLogInfo& info : list)
+	{
+		D3D12_FEATURE_DATA_FORMAT_SUPPORT support = {};
+		support.Format = info.Format;
+		const bool usable = SUCCEEDED(g_pDevice->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) && (support.Support1 & info.Need) == info.Need;
+		if (usable) LogFileFmtAdd("%sは %s です", info.Label, info.Name);
+		else LogFileFmtAdd("%sは使えません", info.Label);
+		// ( DXT2、DXT4 は、DXT3、DXT5 の次に出す。Direct3D 10 以降に、専用のフォーマットは無い )
+		if (info.Format == DXGI_FORMAT_BC1_UNORM) LogFileFmtAdd("%sは使えません", Unusable[0]);
+		if (info.Format == DXGI_FORMAT_BC2_UNORM) LogFileFmtAdd("%sは使えません", Unusable[1]);
+	}
+}
+
+// 使える機能レベルの名前
+static const char* GetFeatureLevelName()
+{
+	static const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_12_2, D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_0, D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
+	static const char* const names[] = { "D3D_FEATURE_LEVEL_12_2", "D3D_FEATURE_LEVEL_12_1", "D3D_FEATURE_LEVEL_12_0", "D3D_FEATURE_LEVEL_11_1", "D3D_FEATURE_LEVEL_11_0" };
+	D3D12_FEATURE_DATA_FEATURE_LEVELS data = {};
+	data.NumFeatureLevels = (UINT)(sizeof(levels) / sizeof(levels[0]));
+	data.pFeatureLevelsRequested = levels;
+	if (FAILED(g_pDevice->CheckFeatureSupport(D3D12_FEATURE_FEATURE_LEVELS, &data, sizeof(data)))) return "D3D_FEATURE_LEVEL_11_0";
+	for (int i = 0; i < (int)(sizeof(levels) / sizeof(levels[0])); i++)
+		if (levels[i] == data.MaxSupportedFeatureLevel) return names[i];
+	return "D3D_FEATURE_LEVEL_11_0";
+}
+
+// 初期化の 1 手順を、結果つきで書く( 例：「〇〇.... 成功」 )
+static int LogInitStep(const char* Label, int (*Init)())
+{
+	LogFileAdd(Label);
+	const int result = Init();
+	LogFileFmtAdd(result == 0 ? "成功" : "失敗");
+	return result;
+}
+
 int DirectX_Init()
 {
+	// ファクトリーとアダプタの一覧( ログ用 )
+	{
+		Microsoft::WRL::ComPtr<IDXGIFactory4> pLogFactory;
+		LogFileAdd("IDXGIFactory4 を作成します.... ");
+		if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&pLogFactory))))
+		{
+			LogFileFmtAdd("成功");
+			LogAdapters(pLogFactory.Get());
+		}
+		else
+		{
+			LogFileFmtAdd("失敗");
+		}
+	}
+
 	// デバイス作成
+	LogFileFmtAdd("Direct3D 12 FeatureLevel 11_0 以上を対象とします");
+	LogFileAdd("ID3D12Device を作成します.... ");
 	HRESULT hr = D3D12CreateDevice(
 		nullptr,
 		D3D_FEATURE_LEVEL_11_0,
@@ -222,8 +476,10 @@ int DirectX_Init()
 	);
 	if (FAILED(hr))
 	{
+		LogFileFmtAdd("失敗( 0x%08X )", (unsigned int)hr);
 		return -1;
 	}
+	LogFileFmtAdd("成功");
 
 	// コマンドキュー作成
 	{
@@ -267,6 +523,15 @@ int DirectX_Init()
 		}
 		desc.Flags = g_SwapChainFlags;
 
+		// 作るスワップチェーンの大きさと位置( ウインドウモードは、描画領域。そうでなければ、フルスクリーン )
+		{
+			POINT origin = { 0, 0 };
+			ClientToScreen(g_MainWindowHandle, &origin);
+			const bool windowMode = (GetWindowLongW(g_MainWindowHandle, GWL_STYLE) & WS_CAPTION) != 0;
+			LogFileFmtAdd("[%s %dx%d ( %d, %d )-( %d, %d )]", windowMode ? "ウインドウモード" : "フルスクリーンモード", g_WindowWidth, g_WindowHeight,
+				(int)origin.x, (int)origin.y, (int)origin.x + (int)desc.Width, (int)origin.y + (int)desc.Height);
+		}
+		LogFileAdd("IDXGISwapChain3 を作成します.... ");
 		Microsoft::WRL::ComPtr<IDXGISwapChain1> pSwapChain1;
 		hr = pFactory->CreateSwapChainForHwnd(
 			// スワップチェーンはコマンドキューに紐付ける
@@ -277,7 +542,20 @@ int DirectX_Init()
 			nullptr,
 			&pSwapChain1
 		);
+		LogFileFmtAdd(SUCCEEDED(hr) ? "成功" : "失敗");
+		LogFileFmtAdd("IDXGIFactory4->CreateSwapChainForHwnd の戻り値：0x%08X", (unsigned int)hr);
 		if (FAILED(hr)) return -1;
+
+		// 使っているアダプタの名前
+		{
+			Microsoft::WRL::ComPtr<IDXGIAdapter1> pAdapter;
+			if (SUCCEEDED(pFactory->EnumAdapterByLuid(g_pDevice->GetAdapterLuid(), IID_PPV_ARGS(&pAdapter))))
+			{
+				DXGI_ADAPTER_DESC1 adapterDesc = {};
+				pAdapter->GetDesc1(&adapterDesc);
+				LogFileFmtAdd("Graphics Device:%s", LogWideToUtf8(adapterDesc.Description).c_str());
+			}
+		}
 
 		// Alt+Enter による、DXGI の切り替えは使わない
 		pFactory->MakeWindowAssociation(g_MainWindowHandle, DXGI_MWA_NO_ALT_ENTER);
@@ -347,12 +625,20 @@ int DirectX_Init()
 		if (g_FenceEvent == nullptr) return -1;
 	}
 
-	if (GraphicPresent_Init() != 0) return -1;
-	if (GraphicPrimitive_Init() != 0) return -1;
-	if (GraphicImage_Init() != 0) return -1;
-	if (GraphicFilter_Init() != 0) return -1;
+	// 使えるフォーマットと、機能レベル
+	LogFormats();
+	LogFileFmtAdd("使用する機能レベル:%s", GetFeatureLevelName());
+	LogFileFmtAdd("同時にレンダリングできるバッファの数:%d", (int)D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT);
+	LogFileFmtAdd("最大テクスチャサイズ　幅:%d 高さ:%d", (int)D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION, (int)D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
+
+	if (LogInitStep("画像の単純転送処理の初期化... ", GraphicPresent_Init) != 0) return -1;
+	if (LogInitStep("標準描画用の頂点バッファの作成.... ", GraphicPrimitive_Init) != 0) return -1;
+	if (LogInitStep("画像描画用のパイプラインの作成.... ", GraphicImage_Init) != 0) return -1;
+	if (LogInitStep("フィルター用のパイプラインの作成.... ", GraphicFilter_Init) != 0) return -1;
+	LogFileFmtAdd("フォントの初期化を行います");
 	if (GraphicText_Init() != 0) return -1;
-	if (GraphicMask_Init() != 0) return -1;
+	LogFileFmtAdd("フォントの初期化は正常に終了しました");
+	if (LogInitStep("マスク用のパイプラインの作成.... ", GraphicMask_Init) != 0) return -1;
 
 	return 0;
 }
@@ -446,22 +732,18 @@ void Graphic_FlushBatchNoMask()
 	switch (g_BatchKind)
 	{
 	case BatchKind::Triangle:
-		if (!g_TriangleVertices.empty())
+		if (g_TriangleBatchCount != 0)
 		{
-			const UINT count = (UINT)g_TriangleVertices.size();
+			// 頂点は、積むときに、GPU のバッファへ直接書いてある( ここでは、描くだけ )
+			const UINT count = g_TriangleBatchCount;
+			g_TriangleBatchCount = 0;
 			if (g_TriangleVBUsed + count > (g_FrameSlot + 1) * MaxFrameTriangleVertexCount)
 			{
 				LogFrameBufferOverflow("Draw batch dropped: per-frame triangle buffer is full\n");
-				g_TriangleVertices.clear();
 				break;
 			}
 			const UINT64 offsetBytes = sizeof(ColorVertex2D) * (UINT64)g_TriangleVBUsed;
 			const UINT sizeBytes = (UINT)(sizeof(ColorVertex2D) * count);
-
-			void* mapped = nullptr;
-			g_pTriangleVB->Map(0, nullptr, &mapped);
-			memcpy((char*)mapped + offsetBytes, g_TriangleVertices.data(), sizeBytes);
-			g_pTriangleVB->Unmap(0, nullptr);
 
 			D3D12_VERTEX_BUFFER_VIEW vbv = {};
 			vbv.BufferLocation = g_pTriangleVB->GetGPUVirtualAddress() + offsetBytes;
@@ -482,27 +764,22 @@ void Graphic_FlushBatchNoMask()
 			g_pCmdList->DrawInstanced(count, 1, 0, 0);
 			if (useDepth) Screen_RestoreBoundTarget();
 			g_TriangleVBUsed += count;
-			g_TriangleVertices.clear();
 		}
 		break;
 
 	case BatchKind::Line:
-		if (!g_LineVertices.empty())
+		if (g_LineBatchCount != 0)
 		{
-			const UINT count = (UINT)g_LineVertices.size();
+			// 頂点は、積むときに、GPU のバッファへ直接書いてある( ここでは、描くだけ )
+			const UINT count = g_LineBatchCount;
+			g_LineBatchCount = 0;
 			if (g_LineVBUsed + count > (g_FrameSlot + 1) * MaxFrameLineVertexCount)
 			{
 				LogFrameBufferOverflow("Draw batch dropped: per-frame line buffer is full\n");
-				g_LineVertices.clear();
 				break;
 			}
 			const UINT64 offsetBytes = sizeof(ColorVertex2D) * (UINT64)g_LineVBUsed;
 			const UINT sizeBytes = (UINT)(sizeof(ColorVertex2D) * count);
-
-			void* mapped = nullptr;
-			g_pLineVB->Map(0, nullptr, &mapped);
-			memcpy((char*)mapped + offsetBytes, g_LineVertices.data(), sizeBytes);
-			g_pLineVB->Unmap(0, nullptr);
 
 			D3D12_VERTEX_BUFFER_VIEW vbv = {};
 			vbv.BufferLocation = g_pLineVB->GetGPUVirtualAddress() + offsetBytes;
@@ -523,7 +800,6 @@ void Graphic_FlushBatchNoMask()
 			g_pCmdList->DrawInstanced(count, 1, 0, 0);
 			if (useDepth) Screen_RestoreBoundTarget();
 			g_LineVBUsed += count;
-			g_LineVertices.clear();
 		}
 		break;
 
@@ -630,9 +906,3 @@ void Graphic_FlushBatchNoMask()
 
 	g_BatchKind = BatchKind::None;
 }
-
-
-
-
-
-

@@ -73,22 +73,47 @@ void AlphaTest(float a)
 	if (!passed) discard;
 }
 
-float4 PSMain(PSInput input) : SV_TARGET
+// 描画の種類( rt。本家の RENDER_BLEND_TYPE と同じ。image.hlsl と同じ )
+float4 PolyMain(PSInput input, uint rt)
 {
 	// 3つとも読んで、描画モードで選ぶ( 分岐の中で Sample を使わないため )
 	float4 colorPoint = g_Texture.Sample(g_SamplerPoint, input.uv);
 	float4 colorLinear = g_Texture.Sample(g_SamplerLinear, input.uv);
 	float4 colorAniso = g_Texture.Sample(g_SamplerAniso, input.uv);
-	float4 texColor = input.info.y < 0.5f ? colorPoint : (input.info.y < 1.5f ? colorLinear : colorAniso);
+	// 描画モード。画像なしのときは、4 が足してある( 画像なしの反転は、頂点の色を反転するため )
+	const bool noTex = input.info.y > 3.5f;
+	const float drawMode = noTex ? input.info.y - 4.0f : input.info.y;
+	float4 texColor = drawMode < 0.5f ? colorPoint : (drawMode < 1.5f ? colorLinear : colorAniso);
 	// 画像の RGB を無視する( SetIgnoreDrawGraphColor )
 	if ((g_AlphaTestMode & 0x100u) != 0u) texColor.rgb = float3(1.0f, 1.0f, 1.0f);
+	// 反転( 本家の INVERSE_COLOR )：画像ありは、画像の RGB を反転してから、頂点の色を掛ける。画像なしは、頂点の色を反転する
+	float4 vertexColor = input.color;
+	if (rt == 2 || rt == 5)
+	{
+		if (noTex) vertexColor.rgb = 1.0f - vertexColor.rgb;
+		else texColor.rgb = 1.0f - texColor.rgb;
+	}
 
 	// テクスチャのαを無視する( TransFlag 偽 )
 	if (input.info.x > 0.5f) texColor.a = 1.0f;
 
 	// テクスチャの色 × 頂点の色( 画像なしのときは、白い 1x1 の画像なので、頂点の色になる )
-	float4 result = texColor * input.color;
+	float4 result = texColor * vertexColor;
+	if (rt == 3 || rt == 6) result.rgb *= 4.0f;
+	if (rt == 1) result = lerp(float4(1.0f, 1.0f, 1.0f, 1.0f), result, result.a);
 	AlphaTest(result.a);
+	// 乗算済みα( PRE_MUL_ALPHA )：頂点のαを掛ける
+	if (rt >= 4) result.rgb *= input.color.a;
 	return result;
 }
+
+float4 PSMain(PSInput input) : SV_TARGET { return PolyMain(input, 0); }
+float4 PSMain_1(PSInput input) : SV_TARGET { return PolyMain(input, 1); }
+float4 PSMain_2(PSInput input) : SV_TARGET { return PolyMain(input, 2); }
+float4 PSMain_3(PSInput input) : SV_TARGET { return PolyMain(input, 3); }
+float4 PSMain_4(PSInput input) : SV_TARGET { return PolyMain(input, 4); }
+float4 PSMain_5(PSInput input) : SV_TARGET { return PolyMain(input, 5); }
+float4 PSMain_6(PSInput input) : SV_TARGET { return PolyMain(input, 6); }
+
+
 

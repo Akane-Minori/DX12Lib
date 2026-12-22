@@ -6,6 +6,7 @@
 #include "../screen/screen.h"
 #include "../screen/screen_internal.h"
 #include <cmath>
+#include <cstring>
 #include <vector>
 #include "primitive_internal.h"
 
@@ -40,7 +41,7 @@ static void PrepareTriangleBatch(size_t vertexCount, int blend)
 {
 	const int alphaTest = DrawSetting_GetAlphaTestKey();
 	bool needFlush = (g_BatchKind != BatchKind::Triangle) || (g_BatchBlend != blend) || (g_BatchAlphaTest != alphaTest)
-		|| (g_TriangleVertices.size() + vertexCount > MaxPrimitiveVertexCount);
+		|| (g_TriangleBatchCount + vertexCount > MaxPrimitiveVertexCount);
 	if (needFlush) FlushCurrentBatch();
 
 	g_BatchKind = BatchKind::Triangle;
@@ -48,23 +49,103 @@ static void PrepareTriangleBatch(size_t vertexCount, int blend)
 	g_BatchAlphaTest = alphaTest;
 }
 
-void GraphicPrimitive_PushTriangles(const ColorVertex2D* vertices, size_t vertexCount, int blend)
-{
-	PrepareTriangleBatch(vertexCount, blend);
-	g_TriangleVertices.insert(g_TriangleVertices.end(), vertices, vertices + vertexCount);
-}
-
-void GraphicPrimitive_PushLines(const ColorVertex2D* vertices, size_t vertexCount, int blend)
+static void PrepareLineBatch(size_t vertexCount, int blend)
 {
 	const int alphaTest = DrawSetting_GetAlphaTestKey();
 	bool needFlush = (g_BatchKind != BatchKind::Line) || (g_BatchBlend != blend) || (g_BatchAlphaTest != alphaTest)
-		|| (g_LineVertices.size() + vertexCount > MaxPrimitiveVertexCount);
+		|| (g_LineBatchCount + vertexCount > MaxPrimitiveVertexCount);
 	if (needFlush) FlushCurrentBatch();
 
 	g_BatchKind = BatchKind::Line;
 	g_BatchBlend = blend;
 	g_BatchAlphaTest = alphaTest;
-	g_LineVertices.insert(g_LineVertices.end(), vertices, vertices + vertexCount);
+}
+
+// 頂点を vertexCount 個、バッチに足す。書き込み先( GPU のバッファ )を返す。このフレームの領域が一杯なら nullptr( 個数は数える )
+ColorVertex2D* GraphicPrimitive_ReserveTriangles(size_t vertexCount, int blend)
+{
+	PrepareTriangleBatch(vertexCount, blend);
+	const UINT index = g_TriangleVBUsed + g_TriangleBatchCount;
+	g_TriangleBatchCount += (UINT)vertexCount;
+	if (index + vertexCount > (g_FrameSlot + 1) * MaxFrameTriangleVertexCount) return nullptr;
+	return g_pTriangleVBMapped + index;
+}
+
+ColorVertex2D* GraphicPrimitive_ReserveLines(size_t vertexCount, int blend)
+{
+	PrepareLineBatch(vertexCount, blend);
+	const UINT index = g_LineVBUsed + g_LineBatchCount;
+	g_LineBatchCount += (UINT)vertexCount;
+	if (index + vertexCount > (g_FrameSlot + 1) * MaxFrameLineVertexCount) return nullptr;
+	return g_pLineVBMapped + index;
+}
+
+void GraphicPrimitive_PushTriangles(const ColorVertex2D* vertices, size_t vertexCount, int blend)
+{
+	ColorVertex2D* dst = GraphicPrimitive_ReserveTriangles(vertexCount, blend);
+	if (dst != nullptr) std::memcpy(dst, vertices, sizeof(ColorVertex2D) * vertexCount);
+}
+
+void GraphicPrimitive_PushLines(const ColorVertex2D* vertices, size_t vertexCount, int blend)
+{
+	ColorVertex2D* dst = GraphicPrimitive_ReserveLines(vertexCount, blend);
+	if (dst != nullptr) std::memcpy(dst, vertices, sizeof(ColorVertex2D) * vertexCount);
+}
+
+
+// 共通の部品( 図形を GPU のバッファへ直接書く。vector を使わない )
+static inline ColorVertex2D* WriteColorRect(ColorVertex2D* d, float x1, float y1, float x2, float y2, const float c[4])
+{
+	float nx1, ny1, nx2, ny2;
+	Graphic_ScreenToNDC(x1, y1, nx1, ny1);
+	Graphic_ScreenToNDC(x2, y2, nx2, ny2);
+	d[0] = { nx1, ny1, c[0], c[1], c[2], c[3] };
+	d[1] = { nx2, ny1, c[0], c[1], c[2], c[3] };
+	d[2] = { nx1, ny2, c[0], c[1], c[2], c[3] };
+	d[3] = { nx2, ny2, c[0], c[1], c[2], c[3] };
+	d[4] = { nx1, ny2, c[0], c[1], c[2], c[3] };
+	d[5] = { nx2, ny1, c[0], c[1], c[2], c[3] };
+	return d + 6;
+}
+
+// DrawLine と同じ座標の補正をして、線1本分( 2頂点 )を作る。始点と終点が同じなら false( 何も描かない )
+static inline bool MakeLineVerts(int x1, int y1, int x2, int y2, const float c[4], ColorVertex2D out[2])
+{
+	if (x1 == x2 && y1 == y2) return false;
+	float fx1 = (float)x1 + 0.5f, fy1 = (float)y1 + 0.5f;
+	float fx2 = (float)x2 + 0.5f, fy2 = (float)y2 + 0.5f;
+	if (x1 == x2)
+	{
+		const float d = (y1 < y2) ? -0.1f : 0.1f;
+		fy1 += d; fy2 += d;
+	}
+	if (y1 == y2)
+	{
+		const float d = (x1 < x2) ? -0.1f : 0.1f;
+		fx1 += d; fx2 += d;
+	}
+	float nx1, ny1, nx2, ny2;
+	Graphic_ScreenToNDC(fx1, fy1, nx1, ny1);
+	Graphic_ScreenToNDC(fx2, fy2, nx2, ny2);
+	out[0] = { nx1, ny1, c[0], c[1], c[2], c[3] };
+	out[1] = { nx2, ny2, c[0], c[1], c[2], c[3] };
+	return true;
+}
+
+// 折れ線( 閉じた多角形の枠 )を、1回の Reserve でまとめて積む。pts は {x,y} の並び、n は頂点数( 最大 4 )
+static void DrawClosedOutline(const int (*pts)[2], int n, unsigned int Color)
+{
+	float c[4]; ColorToFloat4(Color, c);
+	ColorVertex2D tmp[8];
+	int count = 0;
+	for (int i = 0; i < n; i++)
+	{
+		const int j = (i + 1) % n;
+		if (MakeLineVerts(pts[i][0], pts[i][1], pts[j][0], pts[j][1], c, tmp + count)) count += 2;
+	}
+	if (count == 0) return;
+	ColorVertex2D* dst = GraphicPrimitive_ReserveLines((size_t)count, DrawSetting_GetRenderBlend(false));
+	if (dst != nullptr) std::memcpy(dst, tmp, sizeof(ColorVertex2D) * count);	// tmp はスタック上の小さな配列( ヒープなし )
 }
 
 
@@ -96,11 +177,13 @@ int DrawLine(int x1, int y1, int x2, int y2, unsigned int Color, int Thickness)
 	Graphic_ScreenToNDC(fx2, fy2, nx2, ny2);
 
 	const int blend = DrawSetting_GetRenderBlend(false);
-	ColorVertex2D verts[2] = {
-		{ nx1, ny1, c[0], c[1], c[2], c[3] },
-		{ nx2, ny2, c[0], c[1], c[2], c[3] },
-	};
-	GraphicPrimitive_PushLines(verts, 2, blend);
+	// 一時配列を使わず、GPU のバッファに直接書く
+	ColorVertex2D* verts = GraphicPrimitive_ReserveLines(2, blend);
+	if (verts != nullptr)
+	{
+		verts[0] = { nx1, ny1, c[0], c[1], c[2], c[3] };
+		verts[1] = { nx2, ny2, c[0], c[1], c[2], c[3] };
+	}
 	// Thicknessは未対応(常に1px)
 	return 0;
 }
@@ -118,17 +201,17 @@ int DrawBox(int x1, int y1, int x2, int y2, unsigned int Color, int FillFlag, in
 		Graphic_ScreenToNDC((float)x2, (float)y2, nx2, ny2);
 
 		const int blend = DrawSetting_GetRenderBlend(false);
-		// 一時配列を使わず、バッチに直接書く
-		PrepareTriangleBatch(6, blend);
-		const size_t first = g_TriangleVertices.size();
-		g_TriangleVertices.resize(first + 6);
-		ColorVertex2D* verts = g_TriangleVertices.data() + first;
-		verts[0] = { nx1, ny1, c[0], c[1], c[2], c[3] };
-		verts[1] = { nx2, ny1, c[0], c[1], c[2], c[3] };
-		verts[2] = { nx1, ny2, c[0], c[1], c[2], c[3] };
-		verts[3] = { nx2, ny1, c[0], c[1], c[2], c[3] };
-		verts[4] = { nx2, ny2, c[0], c[1], c[2], c[3] };
-		verts[5] = { nx1, ny2, c[0], c[1], c[2], c[3] };
+		// 一時配列を使わず、GPU のバッファに直接書く
+		ColorVertex2D* verts = GraphicPrimitive_ReserveTriangles(6, blend);
+		if (verts != nullptr)
+		{
+			verts[0] = { nx1, ny1, c[0], c[1], c[2], c[3] };
+			verts[1] = { nx2, ny1, c[0], c[1], c[2], c[3] };
+			verts[2] = { nx1, ny2, c[0], c[1], c[2], c[3] };
+			verts[3] = { nx2, ny1, c[0], c[1], c[2], c[3] };
+			verts[4] = { nx2, ny2, c[0], c[1], c[2], c[3] };
+			verts[5] = { nx1, ny2, c[0], c[1], c[2], c[3] };
+		}
 	}
 	else
 	{
@@ -160,18 +243,18 @@ int DrawTriangle(int x1, int y1, int x2, int y2, int x3, int y3, unsigned int Co
 		Graphic_ScreenToNDC((float)x3, (float)y3, n3x, n3y);
 
 		const int blend = DrawSetting_GetRenderBlend(false);
-		ColorVertex2D verts[3] = {
-			{ n1x, n1y, c[0], c[1], c[2], c[3] },
-			{ n2x, n2y, c[0], c[1], c[2], c[3] },
-			{ n3x, n3y, c[0], c[1], c[2], c[3] },
-		};
-		GraphicPrimitive_PushTriangles(verts, 3, blend);
+		ColorVertex2D* verts = GraphicPrimitive_ReserveTriangles(3, blend);
+		if (verts != nullptr)
+		{
+			verts[0] = { n1x, n1y, c[0], c[1], c[2], c[3] };
+			verts[1] = { n2x, n2y, c[0], c[1], c[2], c[3] };
+			verts[2] = { n3x, n3y, c[0], c[1], c[2], c[3] };
+		}
 	}
 	else
 	{
-		DrawLine(x1, y1, x2, y2, Color);
-		DrawLine(x2, y2, x3, y3, Color);
-		DrawLine(x3, y3, x1, y1, Color);
+		const int pts[3][2] = { { x1, y1 }, { x2, y2 }, { x3, y3 } };
+		DrawClosedOutline(pts, 3, Color);	// 3辺を、1回の Reserve で積む
 	}
 	return 0;
 }
@@ -326,37 +409,16 @@ int DrawOval(int x, int y, int rx, int ry, unsigned int Color, int FillFlag, int
 
 
 // ------------------------------------------------------------------------------------------------
-// 色付きの四角(三角形2個)を out に足す。頂点の並びは本家と同じ
-// ------------------------------------------------------------------------------------------------
-static void AddColorRect(std::vector<ColorVertex2D>& out, float x1, float y1, float x2, float y2, const float c[4])
-{
-	float nx1, ny1, nx2, ny2;
-	Graphic_ScreenToNDC(x1, y1, nx1, ny1);
-	Graphic_ScreenToNDC(x2, y2, nx2, ny2);
-	const ColorVertex2D v[6] = {
-		{ nx1, ny1, c[0], c[1], c[2], c[3] },
-		{ nx2, ny1, c[0], c[1], c[2], c[3] },
-		{ nx1, ny2, c[0], c[1], c[2], c[3] },
-		{ nx2, ny2, c[0], c[1], c[2], c[3] },
-		{ nx1, ny2, c[0], c[1], c[2], c[3] },
-		{ nx2, ny1, c[0], c[1], c[2], c[3] },
-	};
-	out.insert(out.end(), v, v + 6);
-}
-
-// ------------------------------------------------------------------------------------------------
 // 塗りつぶしの四角を描画
 // ------------------------------------------------------------------------------------------------
 int DrawFillBox(int x1, int y1, int x2, int y2, unsigned int Color)
 {
-	// x、y が逆なら入れ替える。描画範囲での切り取りは scissor(SetDrawArea)が行う
 	int b;
 	if (x1 > x2) { b = x1; x1 = x2; x2 = b; }
 	if (y1 > y2) { b = y1; y1 = y2; y2 = b; }
 	float c[4]; ColorToFloat4(Color, c);
-	std::vector<ColorVertex2D> v;
-	AddColorRect(v, (float)x1, (float)y1, (float)x2, (float)y2, c);
-	GraphicPrimitive_PushTriangles(v.data(), v.size(), DrawSetting_GetRenderBlend(false));
+	ColorVertex2D* d = GraphicPrimitive_ReserveTriangles(6, DrawSetting_GetRenderBlend(false));
+	if (d != nullptr) WriteColorRect(d, (float)x1, (float)y1, (float)x2, (float)y2, c);
 	return 0;
 }
 
@@ -365,9 +427,6 @@ int DrawFillBox(int x1, int y1, int x2, int y2, unsigned int Color)
 // ------------------------------------------------------------------------------------------------
 int DrawLineBox(int x1, int y1, int x2, int y2, unsigned int Color, int Thickness)
 {
-	// Thickness <= 1：幅1pxの枠で、囲む範囲は [x1,x2) x [y1,y2)
-	// Thickness >= 2：外側 OutT、内側 InT で決まる幅の枠( 4辺は角で重ならない )
-	// 本家は、x か y のどちらかが逆なら、2点をまるごと入れ替える
 	if (x1 > x2 || y1 > y2)
 	{
 		int bx = x1, by = y1;
@@ -376,35 +435,27 @@ int DrawLineBox(int x1, int y1, int x2, int y2, unsigned int Color, int Thicknes
 	}
 	const float fx1 = (float)x1, fy1 = (float)y1, fx2 = (float)x2, fy2 = (float)y2;
 	float c[4]; ColorToFloat4(Color, c);
-	std::vector<ColorVertex2D> v;
-	v.reserve(24);
+
+	ColorVertex2D* d = GraphicPrimitive_ReserveTriangles(24, DrawSetting_GetRenderBlend(false));
+	if (d == nullptr) return 0;
 
 	if (Thickness <= 1)
 	{
-		// 上
-		AddColorRect(v, fx1,        fy1,        fx2,        fy1 + 1.0f, c);
-		// 右
-		AddColorRect(v, fx2 - 1.0f, fy1 + 1.0f, fx2,        fy2,        c);
-		// 左
-		AddColorRect(v, fx1,        fy1 + 1.0f, fx1 + 1.0f, fy2,        c);
-		// 下
-		AddColorRect(v, fx1 + 1.0f, fy2 - 1.0f, fx2 - 1.0f, fy2,        c);
+		d = WriteColorRect(d, fx1,        fy1,        fx2,        fy1 + 1.0f, c);	// 上
+		d = WriteColorRect(d, fx2 - 1.0f, fy1 + 1.0f, fx2,        fy2,        c);	// 右
+		d = WriteColorRect(d, fx1,        fy1 + 1.0f, fx1 + 1.0f, fy2,        c);	// 左
+		d = WriteColorRect(d, fx1 + 1.0f, fy2 - 1.0f, fx2 - 1.0f, fy2,        c);	// 下
 	}
 	else
 	{
 		float OutT, InT;
 		if (Thickness & 1) { OutT = (float)(Thickness >> 1);       InT = (float)((Thickness >> 1) + 1); }
 		else               { OutT = (float)((Thickness >> 1) - 1); InT = (float)((Thickness >> 1) + 1); }
-		// 上
-		AddColorRect(v, fx1 - OutT, fy1 - OutT, fx2 + OutT, fy1 + InT,  c);
-		// 右
-		AddColorRect(v, fx2 - InT,  fy1 + InT,  fx2 + OutT, fy2 + OutT, c);
-		// 左
-		AddColorRect(v, fx1 - OutT, fy1 + InT,  fx1 + InT,  fy2 + OutT, c);
-		// 下
-		AddColorRect(v, fx1 + InT,  fy2 - InT,  fx2 - InT,  fy2 + OutT, c);
+		d = WriteColorRect(d, fx1 - OutT, fy1 - OutT, fx2 + OutT, fy1 + InT,  c);	// 上
+		d = WriteColorRect(d, fx2 - InT,  fy1 + InT,  fx2 + OutT, fy2 + OutT, c);	// 右
+		d = WriteColorRect(d, fx1 - OutT, fy1 + InT,  fx1 + InT,  fy2 + OutT, c);	// 左
+		d = WriteColorRect(d, fx1 + InT,  fy2 - InT,  fx2 - InT,  fy2 + OutT, c);	// 下
 	}
-	GraphicPrimitive_PushTriangles(v.data(), v.size(), DrawSetting_GetRenderBlend(false));
 	return 0;
 }
 
@@ -435,10 +486,8 @@ int DrawQuadrangle(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y
 	}
 	else
 	{
-		DrawLine(x1, y1, x2, y2, Color);
-		DrawLine(x2, y2, x3, y3, Color);
-		DrawLine(x3, y3, x4, y4, Color);
-		DrawLine(x4, y4, x1, y1, Color);
+		const int pts[4][2] = { { x1, y1 }, { x2, y2 }, { x3, y3 }, { x4, y4 } };
+		DrawClosedOutline(pts, 4, Color);
 	}
 	return 0;
 }
@@ -450,39 +499,37 @@ static void DrawOvalF32(float cx, float cy, float rx, float ry, unsigned int Col
 {
 	const int Segments = 32;
 	float c[4]; ColorToFloat4(Color, c);
-	std::vector<ColorVertex2D> out;
+	const int blend = DrawSetting_GetRenderBlend(false);
+	ColorVertex2D* d = FillFlag ? GraphicPrimitive_ReserveTriangles(Segments * 3, blend)
+	                            : GraphicPrimitive_ReserveLines(Segments * 2, blend);
+	if (d == nullptr) return;
+
+	float ncx = 0.0f, ncy = 0.0f;
+	if (FillFlag) Graphic_ScreenToNDC(cx, cy, ncx, ncy);
+
 	float px = cx + rx, py = cy;
 	for (int i = 1; i <= Segments; ++i)
 	{
 		const double angle = (2.0 * 3.14159265358979 * i) / Segments;
 		const float curX = cx + rx * (float)cos(angle);
 		const float curY = cy + ry * (float)sin(angle);
-		float nx[3], ny[3];
-		Graphic_ScreenToNDC(px, py, nx[0], ny[0]);
-		Graphic_ScreenToNDC(curX, curY, nx[1], ny[1]);
+		float nx0, ny0, nx1, ny1;
+		Graphic_ScreenToNDC(px, py, nx0, ny0);
+		Graphic_ScreenToNDC(curX, curY, nx1, ny1);
 		if (FillFlag)
 		{
-			Graphic_ScreenToNDC(cx, cy, nx[2], ny[2]);
-			const ColorVertex2D t[3] = {
-				{ nx[2], ny[2], c[0], c[1], c[2], c[3] },
-				{ nx[0], ny[0], c[0], c[1], c[2], c[3] },
-				{ nx[1], ny[1], c[0], c[1], c[2], c[3] },
-			};
-			out.insert(out.end(), t, t + 3);
+			*d++ = { ncx, ncy, c[0], c[1], c[2], c[3] };
+			*d++ = { nx0, ny0, c[0], c[1], c[2], c[3] };
+			*d++ = { nx1, ny1, c[0], c[1], c[2], c[3] };
 		}
 		else
 		{
-			const ColorVertex2D l[2] = {
-				{ nx[0], ny[0], c[0], c[1], c[2], c[3] },
-				{ nx[1], ny[1], c[0], c[1], c[2], c[3] },
-			};
-			out.insert(out.end(), l, l + 2);
+			*d++ = { nx0, ny0, c[0], c[1], c[2], c[3] };
+			*d++ = { nx1, ny1, c[0], c[1], c[2], c[3] };
 		}
 		px = curX;
 		py = curY;
 	}
-	if (FillFlag) GraphicPrimitive_PushTriangles(out.data(), out.size(), DrawSetting_GetRenderBlend(false));
-	else          GraphicPrimitive_PushLines(out.data(), out.size(), DrawSetting_GetRenderBlend(false));
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -602,18 +649,17 @@ int DrawPixelSet(const POINTDATA* PointData, int Num)
 	if (Num <= 0) return 0;
 	if (PointData == NULL) return -1;
 	const int blend = DrawSetting_GetRenderBlend(false);
-	std::vector<ColorVertex2D> v;
 	for (int i = 0; i < Num; i += SetDrawChunk)
 	{
 		const int n = (Num - i) < SetDrawChunk ? (Num - i) : SetDrawChunk;
-		v.clear();
+		ColorVertex2D* d = GraphicPrimitive_ReserveTriangles((size_t)n * 6, blend);
+		if (d == nullptr) continue;
 		for (int j = 0; j < n; j++)
 		{
 			const POINTDATA& p = PointData[i + j];
 			float c[4]; SetColorPal(p.color, p.pal, c);
-			AddColorRect(v, (float)p.x, (float)p.y, (float)p.x + 1.0f, (float)p.y + 1.0f, c);
+			d = WriteColorRect(d, (float)p.x, (float)p.y, (float)p.x + 1.0f, (float)p.y + 1.0f, c);
 		}
-		GraphicPrimitive_PushTriangles(v.data(), v.size(), blend);
 	}
 	return 0;
 }
@@ -623,15 +669,14 @@ int DrawPixelSet(const POINTDATA* PointData, int Num)
 // ------------------------------------------------------------------------------------------------
 int DrawLineSet(const LINEDATA* LineData, int Num)
 {
-	// 本家と同じく、x が同じなら終点の y を、y が同じなら終点の x を、0.1 だけ始点側へ寄せる
 	if (Num <= 0) return 0;
 	if (LineData == NULL) return -1;
 	const int blend = DrawSetting_GetRenderBlend(false);
-	std::vector<ColorVertex2D> v;
 	for (int i = 0; i < Num; i += SetDrawChunk)
 	{
 		const int n = (Num - i) < SetDrawChunk ? (Num - i) : SetDrawChunk;
-		v.clear();
+		ColorVertex2D* d = GraphicPrimitive_ReserveLines((size_t)n * 2, blend);
+		if (d == nullptr) continue;
 		for (int j = 0; j < n; j++)
 		{
 			const LINEDATA& l = LineData[i + j];
@@ -643,13 +688,9 @@ int DrawLineSet(const LINEDATA* LineData, int Num)
 			float nx1, ny1, nx2, ny2;
 			Graphic_ScreenToNDC(fx1, fy1, nx1, ny1);
 			Graphic_ScreenToNDC(fx2, fy2, nx2, ny2);
-			const ColorVertex2D lv[2] = {
-				{ nx1, ny1, c[0], c[1], c[2], c[3] },
-				{ nx2, ny2, c[0], c[1], c[2], c[3] },
-			};
-			v.insert(v.end(), lv, lv + 2);
+			*d++ = { nx1, ny1, c[0], c[1], c[2], c[3] };
+			*d++ = { nx2, ny2, c[0], c[1], c[2], c[3] };
 		}
-		GraphicPrimitive_PushLines(v.data(), v.size(), blend);
 	}
 	return 0;
 }
@@ -659,22 +700,20 @@ int DrawLineSet(const LINEDATA* LineData, int Num)
 // ------------------------------------------------------------------------------------------------
 int DrawBoxSet(const RECTDATA* RectData, int Num)
 {
-	// 本家は、x、y を小さい順に直した値を作りますが、頂点には元の座標を使う。同じ範囲を塗るので、そのまま使う
 	if (Num <= 0) return 0;
 	if (RectData == NULL) return -1;
 	const int blend = DrawSetting_GetRenderBlend(false);
-	std::vector<ColorVertex2D> v;
 	for (int i = 0; i < Num; i += SetDrawChunk)
 	{
 		const int n = (Num - i) < SetDrawChunk ? (Num - i) : SetDrawChunk;
-		v.clear();
+		ColorVertex2D* d = GraphicPrimitive_ReserveTriangles((size_t)n * 6, blend);
+		if (d == nullptr) continue;
 		for (int j = 0; j < n; j++)
 		{
 			const RECTDATA& r = RectData[i + j];
 			float c[4]; SetColorPal(r.color, r.pal, c);
-			AddColorRect(v, (float)r.x1, (float)r.y1, (float)r.x2, (float)r.y2, c);
+			d = WriteColorRect(d, (float)r.x1, (float)r.y1, (float)r.x2, (float)r.y2, c);
 		}
-		GraphicPrimitive_PushTriangles(v.data(), v.size(), blend);
 	}
 	return 0;
 }
@@ -748,14 +787,46 @@ static void AA_RingFromPolygon(AARing& ring, const float* px, const float* py, i
 	}
 }
 
+// n 個の頂点の cos / sin( 角度 0 から )。毎回計算しないよう、n ごとに、初めて使うときに作って残す
+struct AATrig { std::vector<float> c, s; };
+
+static const AATrig& AA_GetTrig(int n)
+{
+	static thread_local AATrig table[AA_MAX_POSNUM + 1];
+	AATrig& t = table[n];
+	if ((int)t.c.size() != n)
+	{
+		t.c.resize(n); t.s.resize(n);
+		for (int i = 0; i < n; i++)
+		{
+			const double a = 2.0 * AA_PI * i / n + 0.0;
+			t.c[i] = (float)std::cos(a);
+			t.s[i] = (float)std::sin(a);
+		}
+	}
+	return t;
+}
+
 // 楕円(円)から作る。n 個の頂点を、Angle(ラジアン)から時計回りに並べる
 static void AA_RingFromEllipse(AARing& ring, float cx, float cy, float rx, float ry, int n, double angle)
 {
 	ring.x.resize(n); ring.y.resize(n); ring.mx.resize(n); ring.my.resize(n);
+	// 角度 0 のときは、表を使う( 計算は同じ式なので、値は変わらない )
+	const AATrig* trig = (angle == 0.0 && n >= 1 && n <= AA_MAX_POSNUM) ? &AA_GetTrig(n) : nullptr;
 	for (int i = 0; i < n; i++)
 	{
-		const double a = 2.0 * AA_PI * i / n + angle;
-		const float c = (float)std::cos(a), s = (float)std::sin(a);
+		float c, s;
+		if (trig != nullptr)
+		{
+			c = trig->c[i];
+			s = trig->s[i];
+		}
+		else
+		{
+			const double a = 2.0 * AA_PI * i / n + angle;
+			c = (float)std::cos(a);
+			s = (float)std::sin(a);
+		}
 		ring.x[i] = cx + rx * c;
 		ring.y[i] = cy + ry * s;
 		// 楕円の外向きの法線
@@ -792,7 +863,8 @@ static void AA_Band(AAVerts& out, const AAVerts& A, const AAVerts& B)
 // 塗りつぶし：外へ inset のところはアルファ0、内へ inset のところはアルファ1(輪郭が、その真ん中)
 static void AA_BuildFill(AAVerts& out, const AARing& ring, float inset)
 {
-	AAVerts outer, inner;
+	// 呼ぶたびに確保しないよう、使い回す( 関数の中から、この関数は呼ばれない )
+	static thread_local AAVerts outer, inner;
 	AA_Layer(ring, inset, 0.0f, outer);
 	AA_Layer(ring, -inset, 1.0f, inner);
 	AA_Band(out, outer, inner);
@@ -820,7 +892,7 @@ static void AA_BuildStroke(AAVerts& out, const AARing& ring, float t)
 {
 	float pos[4], alpha[4];
 	AA_StrokeProfile(t, pos, alpha);
-	AAVerts layer[4];
+	static thread_local AAVerts layer[4];
 	for (int k = 0; k < 4; k++) AA_Layer(ring, pos[k], alpha[k], layer[k]);
 	for (int k = 0; k < 3; k++) AA_Band(out, layer[k], layer[k + 1]);
 }
@@ -862,16 +934,15 @@ static void AA_Emit(const AAVerts& v, unsigned int Color)
 	if (v.empty()) return;
 	float c[4];
 	ColorToFloat4(Color, c);
-	std::vector<ColorVertex2D> verts(v.size());
+	// アンチエイリアスの縁は、NOBLEND でもαで混ぜる
+	ColorVertex2D* d = GraphicPrimitive_ReserveTriangles(v.size(), DrawSetting_GetRenderBlend(true));
+	if (d == nullptr) return;
 	for (size_t i = 0; i < v.size(); i++)
 	{
 		float nx, ny;
 		Graphic_ScreenToNDC(v[i].x, v[i].y, nx, ny);
-		const ColorVertex2D cv = { nx, ny, c[0], c[1], c[2], c[3] * v[i].a };
-		verts[i] = cv;
+		d[i] = { nx, ny, c[0], c[1], c[2], c[3] * v[i].a };
 	}
-	// アンチエイリアスの縁は、NOBLEND でもαで混ぜる
-	GraphicPrimitive_PushTriangles(verts.data(), verts.size(), DrawSetting_GetRenderBlend(true));
 }
 
 static int AA_ClampPosnum(int posnum)
@@ -966,8 +1037,10 @@ int DrawCircleAA(float x, float y, float r, int posnum, unsigned int Color, int 
 	posnum = AA_ClampPosnum(posnum);
 	const float cx = x + 0.5f, cy = y + 0.5f;
 
-	AARing ring;
-	AAVerts v;
+	// 呼ぶたびに確保しないよう、使い回す
+	static thread_local AARing ring;
+	static thread_local AAVerts v;
+	v.clear();
 	if (!FillFlag && LineThickness > 0.0f && r > LineThickness * 0.5f)
 	{
 		// 中心線の半径は r
@@ -999,8 +1072,10 @@ int DrawOvalAA(float x, float y, float rx, float ry, int posnum, unsigned int Co
 	posnum = AA_ClampPosnum(posnum);
 	const float cx = x + 0.5f, cy = y + 0.5f;
 
-	AARing ring;
-	AAVerts v;
+	// 呼ぶたびに確保しないよう、使い回す
+	static thread_local AARing ring;
+	static thread_local AAVerts v;
+	v.clear();
 	if (!FillFlag && LineThickness > 0.0f && std::fmin(rx, ry) > LineThickness * 0.5f)
 	{
 		AA_RingFromEllipse(ring, cx, cy, rx, ry, posnum, 0.0);
@@ -1037,4 +1112,6 @@ unsigned int GetPixel(int x, int y)
 	if (!Screen_ReadPixel(x, y, rgba)) return 0xffffffff;
 	return 0xff000000u | ((unsigned int)rgba[0] << 16) | ((unsigned int)rgba[1] << 8) | (unsigned int)rgba[2];
 }
+
+
 

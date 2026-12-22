@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <cstddef>
 #include "../../system/types.h"
@@ -38,9 +38,21 @@ int LoadDivBmpToGraph(const char* FileName, int AllNum, int XNum, int YNum, int 
 int LoadDivBmpToGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int SizeX, int SizeY, int* HandleArray, int TextureFlag, int ReverseFlag, int XStride = 0, int YStride = 0);
 int LoadReverseDivGraph(const char* FileName, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag = 0, int XStride = 0, int YStride = 0);
 int LoadReverseDivGraphWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, int XSize, int YSize, int* HandleArray, int NotUse3DFlag = 0, int XStride = 0, int YStride = 0);
+// 分割の大きさと間隔を float で指定する版( 切り出し位置を、小数のまま持つ )
+int LoadDivGraphF(const char* FileName, int AllNum, int XNum, int YNum, float XSize, float YSize, int* HandleArray, int NotUse3DFlag = 0, float XStride = 0.0f, float YStride = 0.0f);
+int LoadDivGraphFWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, float XSize, float YSize, int* HandleArray, int NotUse3DFlag = 0, float XStride = 0.0f, float YStride = 0.0f);
+int LoadDivBmpToGraphF(const char* FileName, int AllNum, int XNum, int YNum, float SizeX, float SizeY, int* HandleArray, int TextureFlag, int ReverseFlag, float XStride = 0.0f, float YStride = 0.0f);
+int LoadDivBmpToGraphFWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, float SizeX, float SizeY, int* HandleArray, int TextureFlag, int ReverseFlag, float XStride = 0.0f, float YStride = 0.0f);
+int LoadReverseDivGraphF(const char* FileName, int AllNum, int XNum, int YNum, float XSize, float YSize, int* HandleArray, int NotUse3DFlag = 0, float XStride = 0.0f, float YStride = 0.0f);
+int LoadReverseDivGraphFWithStrLen(const char* FileName, size_t FileNameLength, int AllNum, int XNum, int YNum, float XSize, float YSize, int* HandleArray, int NotUse3DFlag = 0, float XStride = 0.0f, float YStride = 0.0f);
 
 // 画像ファイルから、既存のグラフィックハンドルへ画像を読み直す( 大きさが違えば -1、成功は 0。分割版は、配列の各ハンドルに読み直す )
 int ReloadGraph(const char* FileName, int GrHandle, int ReverseFlag = 0);
+
+// グラフィック復元関数を登録する( NULL でデフォルトに戻す )、実行する
+int SetRestoreGraphCallback(void (*Callback)(void));
+int SetRestoreShredPoint(void (*ShredPoint)(void));
+int RunRestoreShred(void);
 int ReloadGraphWithStrLen(const char* FileName, size_t FileNameLength, int GrHandle, int ReverseFlag = 0);
 int ReloadReverseGraph(const char* FileName, int GrHandle);
 int ReloadReverseGraphWithStrLen(const char* FileName, size_t FileNameLength, int GrHandle);
@@ -76,6 +88,9 @@ int DrawTurnGraphToZBuffer(int x, int y, int GrHandle, int WriteZMode);
 int DrawReverseGraphToZBuffer(int x, int y, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
 int DrawExtendGraphToZBuffer(int x1, int y1, int x2, int y2, int GrHandle, int WriteZMode);
 int DrawRotaGraphToZBuffer(int x, int y, double ExRate, double Angle, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraphFastToZBuffer(int x, int y, float ExRate, float Angle, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraphFast2ToZBuffer(int x, int y, int cx, int cy, float ExtRate, float Angle, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
+int DrawRotaGraphFast3ToZBuffer(int x, int y, int cx, int cy, float ExtRateX, float ExtRateY, float Angle, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
 int DrawRotaGraph2ToZBuffer(int x, int y, int cx, int cy, double ExtRate, double Angle, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
 int DrawRotaGraph3ToZBuffer(int x, int y, int cx, int cy, double ExtRateX, double ExtRateY, double Angle, int GrHandle, int WriteZMode, int ReverseXFlag = FALSE, int ReverseYFlag = FALSE);
 int DrawModiGraphToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int GrHandle, int WriteZMode);
@@ -241,3 +256,5 @@ int GetCreateDrawValidGraphChannelNum(void);
 // グラフィックハンドルの画像を、指定の色( 0〜255 )で塗りつぶす
 int FillGraph(int GrHandle, int Red, int Green, int Blue, int Alpha = 255);
 int FillRectGraph(int GrHandle, int x, int y, int Width, int Height, int Red, int Green, int Blue, int Alpha = 255);
+
+

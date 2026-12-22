@@ -11,6 +11,12 @@
 #include "image_vs.h"
 #include "image_ps.h"
 #include "image_simple_ps.h"
+#include "image_ps_1.h"
+#include "image_ps_2.h"
+#include "image_ps_3.h"
+#include "image_ps_4.h"
+#include "image_ps_5.h"
+#include "image_ps_6.h"
 
 // 1回のバッチで連続描画できる画像の上限( 1024 個 = 128KB。大きいと、積む領域が CPU キャッシュから溢れて、積むのが遅くなる )
 const UINT MaxImageInstanceCount = 1024;
@@ -60,6 +66,13 @@ struct GraphicHandleData
 	// テクスチャ内での左上の位置(px)。派生ハンドルでなければ 0
 	int SrcX;
 	int SrcY;
+	// float で切り出した派生ハンドル( LoadDivGraphF 系、本家の IsFloat )の場合のみ使用。
+	// IsFloat が false のときは、上の整数の値が、そのまま float の値になる( GraphicHandle_Get～F で取る )
+	bool  IsFloat;
+	float SrcXF;
+	float SrcYF;
+	float WidthF;
+	float HeightF;
 
 	// MakeScreenで作成した「描画対象にできるグラフィックハンドル」の場合のみ使用
 	// MakeScreen の画面の形式( それ以外の画像は RGBA8。calloc で 0 のとき RGBA8 )
@@ -88,6 +101,12 @@ struct GraphicHandleData
 	int ZBufferFormat;
 	D3D12_RESOURCE_STATES CurrentState;
 };
+
+// 派生ハンドルの位置と大きさを float で得る( 整数の派生ハンドルは、整数の値を float にして返す )
+inline float GraphicHandle_GetSrcXF(const GraphicHandleData& h) { return h.IsFloat ? h.SrcXF : (float)h.SrcX; }
+inline float GraphicHandle_GetSrcYF(const GraphicHandleData& h) { return h.IsFloat ? h.SrcYF : (float)h.SrcY; }
+inline float GraphicHandle_GetWidthF(const GraphicHandleData& h) { return h.IsFloat ? h.WidthF : (float)h.Width; }
+inline float GraphicHandle_GetHeightF(const GraphicHandleData& h) { return h.IsFloat ? h.HeightF : (float)h.Height; }
 
 // 画像ハンドルの管理テーブルを取得する(種類は DX_HANDLETYPE_GRAPH。GraphicImage_Init で初期化する)
 HandleTable* GraphicImage_GetTable();
@@ -192,6 +211,8 @@ extern std::vector<PolyVertex> g_PolyVertices;
 extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchPolySrv;
 // 画像なしの描画に使う白い画像が、今あるか( GetGraphNum で数から除く )
 bool GraphicPoly_HasWhiteImage();
+// 積み済みの頂点( 三角形のリスト )を、画像 GrHandle を貼ってそのまま積む( TransFlag は真 )。積めたら 0、画像が無いなら -1
+int GraphicPoly_PushTriangles(int GrHandle, const PolyVertex* Vertices, size_t VertexNum);
 // LoadPauseGraph の画像を、ウィンドウに出す( 本家の DrawBackGraph )。出せたら 0、画像が無いか出せないなら -1
 int GraphicImage_DrawPauseGraph();
 // LoadPauseGraph の画像があって、アプリが非アクティブなら、ScreenFlip を取りやめる( TRUE )
@@ -239,3 +260,18 @@ const GraphicCreateSetting* GraphicImage_GetCreateSetting();
 
 // VERTEX2D の配列を描く( DrawPolygon2D 系と DrawPrimitive2D 系の共通の処理。graphic/image/image_polygon.cpp )
 int PolyDraw2D(const VERTEX2D* VertexArray, int VertexNum, const void* IndexArray, bool Index32, int IndexNum, int PrimitiveType, int GrHandle, int TransFlag);
+
+// 描画の種類( 本家の RENDER_BLEND_TYPE )に合った、ピクセルシェーダーを返す
+static inline D3D12_SHADER_BYTECODE GraphicImage_SelectPS(int Blend)
+{
+	switch (Graphic_GetBlendRenderType(Blend))
+	{
+	case 1: return { g_ImagePS1, sizeof(g_ImagePS1) };
+	case 2: return { g_ImagePS2, sizeof(g_ImagePS2) };
+	case 3: return { g_ImagePS3, sizeof(g_ImagePS3) };
+	case 4: return { g_ImagePS4, sizeof(g_ImagePS4) };
+	case 5: return { g_ImagePS5, sizeof(g_ImagePS5) };
+	case 6: return { g_ImagePS6, sizeof(g_ImagePS6) };
+	default: return { g_ImagePS, sizeof(g_ImagePS) };
+	}
+}

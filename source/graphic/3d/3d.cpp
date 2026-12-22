@@ -1,5 +1,5 @@
 ﻿// 3D 用の関数( 本家の「３Ｄ関係関数」「プリミティブ描画」など、docs の 3D 側に載っているもの )
-// Zバッファの設定、Zバッファの大きさ、同時描画画面数など。値を持つ変数は、それぞれ draw_setting.cpp と screen_base.cpp にある
+// Zバッファの設定、Zバッファの大きさ、同時描画画面数など。値を持つ変数は、3D の Zバッファの設定はこのファイル、2D の設定は draw_setting.cpp、ほかは screen_base.cpp にある
 
 #include "../draw_setting/draw_setting.h"
 #include "../draw_setting/draw_setting_internal.h"
@@ -8,6 +8,9 @@
 #include "../image/image_internal.h"
 #include "../screen/screen.h"
 #include "../screen/screen_internal.h"
+
+// 3D の Zバッファの設定( 値は、渡されたまま持つ。draw_setting_internal.h に extern がある )
+int g_ZEnable3D = FALSE, g_ZWrite3D = FALSE, g_ZCmpType3D = DX_CMP_LESSEQUAL, g_ZBias3D = 0;
 
 // ------------------------------------------------------------------------------------------------
 // Zバッファの設定( 本家と同じ：前と同じ値なら何もしない。変えるときは、溜まっている描画を先に出す )
@@ -145,4 +148,3 @@ int DrawPrimitive2D(const VERTEX2D* VertexArray, int VertexNum, int PrimitiveTyp
 {
 	return PolyDraw2D(VertexArray, VertexNum, nullptr, false, 0, PrimitiveType, GrHandle, TransFlag);
 }
-

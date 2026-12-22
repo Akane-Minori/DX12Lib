@@ -1,4 +1,4 @@
-﻿#include "window.h"
+#include "window.h"
 #include "../system/system_internal.h"
 #include "../system/charcode/charcode.h"
 #include "window_internal.h"
@@ -7,6 +7,7 @@
 #include "../graphic/mask/mask.h"
 #include "../graphic/graphic_internal.h"
 #include "input/input_internal.h"
+#include "../system/log/log.h"
 
 #define GLFW_EXPOSE_NATIVE_WIN32
 #define GLFW_INCLUDE_NONE
@@ -18,6 +19,7 @@
 #include <cwchar>
 #include <cstring>
 #include <climits>
+#include <string>
 
 
 GLFWwindow* g_pWindow;
@@ -239,11 +241,26 @@ static void ClampWindowToDesktop()
     if (NewX != X || NewY != Y) glfwSetWindowPos(g_pWindow, NewX, NewY);
 }
 
+// ウインドウのスタイルに WS_POPUP を足す( 本家のウインドウモードのスタイルは WS_POPUP | WS_CAPTION | ... )
+// GLFW のウインドウは WS_POPUP ではないので、Windows の既定の最大サイズ( 画面 + 枠 )に切り詰められる。
+// 画面より大きいウインドウ( SetGraphMode で画面より大きくしたとき、DPI の拡大率が 150% など )が、本家と同じ大きさにならない。
+// GLFW が glfwSetWindowAttrib でスタイルを書き直すので、そのあとで呼ぶ
+static void MakeWindowPopupStyle()
+{
+    HWND Hwnd = glfwGetWin32Window(g_pWindow);
+    if (Hwnd == nullptr) return;
+    const LONG_PTR Style = GetWindowLongPtrW(Hwnd, GWL_STYLE);
+    if (Style & WS_POPUP) return;
+    SetWindowLongPtrW(Hwnd, GWL_STYLE, Style | WS_POPUP);
+    SetWindowPos(Hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
 // 今の設定を、ウインドウに反映する( KeepSize は、今の大きさを保てる場合は保つ )
 static void ApplyWindowStyle(bool KeepSize)
 {
     if (g_pWindow == nullptr) return;
     g_ApplyingStyle = TRUE;
+    LogFileAdd(g_WindowModeFlag ? "ウインドウスタイルをウインドウモード用に変更します... " : "ウインドウスタイルをフルスクリーンモード用に変更します... ");
 
     if (glfwGetWindowAttrib(g_pWindow, GLFW_MAXIMIZED)) glfwRestoreWindow(g_pWindow);
     glfwSetWindowAspectRatio(g_pWindow, GLFW_DONT_CARE, GLFW_DONT_CARE);
@@ -256,6 +273,7 @@ static void ApplyWindowStyle(bool KeepSize)
 
         glfwSetWindowAttrib(g_pWindow, GLFW_DECORATED, GLFW_TRUE);
         glfwSetWindowAttrib(g_pWindow, GLFW_RESIZABLE, g_SizeChangeEnableFlag ? GLFW_TRUE : GLFW_FALSE);
+        MakeWindowPopupStyle();
         glfwSetWindowSize(g_pWindow, Width, Height);
         CenterWindow(Width, Height);
         ClampWindowToDesktop();
@@ -275,6 +293,7 @@ static void ApplyWindowStyle(bool KeepSize)
         }
     }
 
+    LogFileAdd("完了\n");
     g_ApplyingStyle = FALSE;
 }
 
@@ -290,6 +309,8 @@ static void OnWindowSize(GLFWwindow* Window, int Width, int Height)
 int ChangeWindowMode(int Flag)
 {
     Flag = Flag ? TRUE : FALSE;
+    LogFileFmtAdd("ChangeWindowMode実行 ");
+    LogFileFmtAdd(Flag ? "ウインドウモードフラグが立てられました" : "ウインドウモードフラグが倒されました");
     if (Flag == g_WindowModeFlag) return 0;
     g_WindowModeFlag = Flag;
 
@@ -500,6 +521,49 @@ void Window_ScreenToClientPos(int ScreenX, int ScreenY, double* ClientX, double*
     *ClientY = static_cast<double>(ScreenY) * Height / g_WindowHeight + Y;
 }
 
+// UTF-16 を UTF-8 にする( ログ用 )
+static std::string LogWideToUtf8(const wchar_t* Text)
+{
+    const int Bytes = WideCharToMultiByte(CP_UTF8, 0, Text, -1, nullptr, 0, nullptr, nullptr);
+    if (Bytes <= 1) return std::string();
+    std::string Result(static_cast<size_t>(Bytes), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, Text, -1, &Result[0], Bytes, nullptr, nullptr);
+    Result.resize(static_cast<size_t>(Bytes - 1));
+    return Result;
+}
+
+// ディスプレイの情報をログに書く
+static void LogDisplayInfo()
+{
+    LogFileFmtAdd("ディスプレイ情報のセットアップ開始");
+    SetupDisplayInfo();
+
+    int DeviceNum = 0;
+    for (DWORD i = 0; ; i++)
+    {
+        DISPLAY_DEVICEW Device = {};
+        Device.cb = sizeof(Device);
+        if (EnumDisplayDevicesW(nullptr, i, &Device, 0) == 0) break;
+        DeviceNum++;
+    }
+
+    LogFileTabAdd();
+    LogFileFmtAdd("モニターの数：%d  ディスプレイデバイスの数：%d", static_cast<int>(g_Displays.size()), DeviceNum);
+    const UINT Dpi = GetDpiForSystem();
+    for (size_t i = 0; i < g_Displays.size(); i++)
+    {
+        const DisplayData& Display = g_Displays[i];
+        DEVMODEW Mode = {};
+        Mode.dmSize = sizeof(Mode);
+        const bool Valid = EnumDisplaySettingsW(Display.Name, ENUM_CURRENT_SETTINGS, &Mode) != 0;
+        LogFileFmtAdd("No.%d  モニター名：%s　%dx%d　%dbit　%dHz  %ux%udpi", static_cast<int>(i), LogWideToUtf8(Display.Name).c_str(),
+            static_cast<int>(Display.DesktopRect.right - Display.DesktopRect.left), static_cast<int>(Display.DesktopRect.bottom - Display.DesktopRect.top),
+            Valid ? static_cast<int>(Mode.dmBitsPerPel) : 32, Display.DesktopRefreshRate, Dpi, Dpi);
+    }
+    LogFileTabSub();
+    LogFileFmtAdd("ディスプレイ情報のセットアップ完了");
+}
+
 // ------------------------------------------------------------------------------------------------
 // ウィンドウ作成
 // ------------------------------------------------------------------------------------------------
@@ -509,6 +573,11 @@ int Window_Init()
 
     // glfwInit で DPI の扱いが変わるので、それより前に調べた情報は捨てる
     ReleaseDisplayInfo();
+
+    // ( GLFW が、ウインドウクラスの登録を行う )
+    LogFileFmtAdd("ウインドウクラスを登録します... 登録に成功しました");
+    LogFileFmtAdd(g_WindowModeFlag ? "ウインドウモード起動用のウインドウを作成します" : "フルスクリーンモード用のウインドウを作成します");
+    LogDisplayInfo();
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     // 形を整えてから表示する
@@ -541,6 +610,14 @@ int Window_Init()
         }
     }
 
+    // 本家と同じ順番：作ったウインドウの矩形、作成の成功、表示、スタイルの変更( 最初の大きさと位置は、ApplyWindowStyle が決める )
+    {
+        RECT Rect = {};
+        GetWindowRect(g_MainWindowHandle, &Rect);
+        LogFileFmtAdd("ウインドウ矩形 ( %d, %d )-( %d, %d )", static_cast<int>(Rect.left), static_cast<int>(Rect.top), static_cast<int>(Rect.right), static_cast<int>(Rect.bottom));
+    }
+    LogFileFmtAdd("ウインドウの作成に成功しました");
+    LogFileFmtAdd("ウインドウを表示します");
     ApplyWindowStyle(false);
     glfwSetWindowSizeCallback(g_pWindow, OnWindowSize);
     glfwSetWindowRefreshCallback(g_pWindow, OnWindowRefresh);
@@ -557,13 +634,16 @@ int Window_Init()
 void Window_End()
 {
     // ウィンドウを壊す前に、入力の後始末をする
+    LogFileFmtAdd("ウィンドウ関連の終了処理... ウインドウを閉じようとしています");
     Input_DetachWindow();
+    LogFileFmtAdd("ウインドウが破棄されようとしています");
     glfwDestroyWindow(g_pWindow);
     g_pWindow = nullptr;
     // 壊したウィンドウを、設定の関数が触らないようにする
     g_MainWindowHandle = nullptr;
     glfwTerminate();
     ReleaseDisplayInfo();
+    LogFileFmtAdd("完了");
 
 
 }
@@ -887,6 +967,7 @@ int SetClipboardTextWithStrLen(const char* Text, size_t TextLength)
     if (Text == nullptr || TextLength > static_cast<size_t>(INT_MAX)) return -1;
     return StoreClipboardText(Text, static_cast<int>(TextLength));
 }
+
 
 
 

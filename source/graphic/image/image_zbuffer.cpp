@@ -60,6 +60,30 @@ int DrawRotaGraph3ToZBuffer(int x, int y, int cx, int cy, double ExtRateX, doubl
 	return 0;
 }
 
+int DrawRotaGraphFastToZBuffer(int x, int y, float ExRate, float Angle, int GrHandle, int WriteZMode, int ReverseXFlag, int ReverseYFlag)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawRotaGraphFast(x, y, ExRate, Angle, GrHandle, TRUE, ReverseXFlag, ReverseYFlag);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawRotaGraphFast2ToZBuffer(int x, int y, int cx, int cy, float ExtRate, float Angle, int GrHandle, int WriteZMode, int ReverseXFlag, int ReverseYFlag)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawRotaGraphFast2(x, y, cx, cy, ExtRate, Angle, GrHandle, TRUE, ReverseXFlag, ReverseYFlag);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
+int DrawRotaGraphFast3ToZBuffer(int x, int y, int cx, int cy, float ExtRateX, float ExtRateY, float Angle, int GrHandle, int WriteZMode, int ReverseXFlag, int ReverseYFlag)
+{
+	DrawSetting_ZBufferDrawBegin(WriteZMode);
+	DrawRotaGraphFast3(x, y, cx, cy, ExtRateX, ExtRateY, Angle, GrHandle, TRUE, ReverseXFlag, ReverseYFlag);
+	DrawSetting_ZBufferDrawEnd();
+	return 0;
+}
+
 int DrawModiGraphToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int GrHandle, int WriteZMode)
 {
 	DrawSetting_ZBufferDrawBegin(WriteZMode);
@@ -67,3 +91,4 @@ int DrawModiGraphToZBuffer(int x1, int y1, int x2, int y2, int x3, int y3, int x
 	DrawSetting_ZBufferDrawEnd();
 	return 0;
 }
+

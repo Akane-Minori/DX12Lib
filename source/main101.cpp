@@ -1,4 +1,4 @@
-// ================================================================================================
+﻿// ================================================================================================
 // DX12Lib の確認用プログラム( 垂直同期・FPS・ウインドウ、文字列の ToZBuffer 系 36 個、公開関数 )
 // 起動すると、垂直同期・FPS・ウインドウの確認を実行して、結果をコンソールに出す( 行頭は「time:」)。
 // 続けて、3 フレーム目に文字列の ToZBuffer 系の確認を実行する( 行頭は「ztext:」)。W キーで、この確認だけをもう一度実行する。ESC で終了。
@@ -22,6 +22,7 @@
 #include "system/system_internal.h"
 #include "graphic/image/image_internal.h"
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -1063,6 +1064,76 @@ static bool WriteColorPng4x2(const char* path, const unsigned int* col)
 	return WriteTestPng(path, 4, 2, 3, px);
 }
 
+// ---- LoadDivGraphF 系：分割の大きさと間隔を float で指定する ----
+static void AddFloat(const char* label, float got, float expected)
+{
+	const bool ok = std::fabs(got - expected) < 0.0001f;
+	if (!ok) g_AddNgCount++;
+	printf("add: %-60s = %.3f (expected %.3f)%s\n", label, got, expected, ok ? "" : " <-- NG");
+}
+
+static void CheckLoadDivF()
+{
+	const unsigned int col[4] = { 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00 };
+	const char* path = "main101_tmp_divf.png";
+	AddInt("divF: write png", WriteColorPng4x2(path, col) ? 1 : 0, 1);
+	const std::string padded = std::string(path) + "###";  // 長さより後ろの「###」は、ファイル名に含めない
+	const size_t len = std::strlen(path);
+
+	// 整数の版と同じ大きさ( 2.0 )で分けたとき、整数の版と同じ画素になる
+	int divF[2] = { -1, -1 }, divFS[2] = { -1, -1 }, divRevF[2] = { -1, -1 }, divRevFS[2] = { -1, -1 }, divBmpF[2] = { -1, -1 }, divBmpFS[2] = { -1, -1 };
+	AddInt("LoadDivGraphF", LoadDivGraphF(path, 2, 2, 1, 2.0f, 2.0f, divF), 0);
+	AddInt("LoadDivGraphFWithStrLen", LoadDivGraphFWithStrLen(padded.c_str(), len, 2, 2, 1, 2.0f, 2.0f, divFS), 0);
+	AddInt("LoadReverseDivGraphF", LoadReverseDivGraphF(path, 2, 2, 1, 2.0f, 2.0f, divRevF), 0);
+	AddInt("LoadReverseDivGraphFWithStrLen", LoadReverseDivGraphFWithStrLen(padded.c_str(), len, 2, 2, 1, 2.0f, 2.0f, divRevFS), 0);
+	AddInt("LoadDivBmpToGraphF( reverse FALSE )", LoadDivBmpToGraphF(path, 2, 2, 1, 2.0f, 2.0f, divBmpF, TRUE, FALSE), 0);
+	AddInt("LoadDivBmpToGraphFWithStrLen( reverse TRUE )", LoadDivBmpToGraphFWithStrLen(padded.c_str(), len, 2, 2, 1, 2.0f, 2.0f, divBmpFS, TRUE, TRUE), 0);
+	const int* sets[6] = { divF, divFS, divRevF, divRevFS, divBmpF, divBmpFS };
+	const char* names[6] = { "LoadDivGraphF", "LoadDivGraphFWithStrLen", "LoadReverseDivGraphF", "LoadReverseDivGraphFWithStrLen", "LoadDivBmpToGraphF( FALSE )", "LoadDivBmpToGraphFWithStrLen( TRUE )" };
+	const bool reversed[6] = { false, false, true, true, false, true };
+	for (int k = 0; k < 6; k++)
+	{
+		const int bx = 10 + 30 * k;
+		DrawGraph(bx, 30, sets[k][0], FALSE);
+		DrawGraph(bx + 10, 30, sets[k][1], FALSE);
+		char label[96];
+		snprintf(label, sizeof(label), "%s [0] x0", names[k]);
+		AddPixel(label, bx, 30, reversed[k] ? col[1] : col[0]);
+		snprintf(label, sizeof(label), "%s [1] x1", names[k]);
+		AddPixel(label, bx + 11, 30, reversed[k] ? col[2] : col[3]);
+	}
+
+	// 大きさが小数のとき：GetGraphSizeF は小数のまま、GetGraphSize は整数( 切り捨て )
+	int frac[2] = { -1, -1 };
+	AddInt("LoadDivGraphF( 1.5 x 2 )", LoadDivGraphF(path, 2, 2, 1, 1.5f, 2.0f, frac, FALSE, 2.0f, 0.0f), 0);
+	float fw = 0.0f, fh = 0.0f;
+	int iw = 0, ih = 0;
+	AddInt("GetGraphSizeF( float 1.5 x 2 )", GetGraphSizeF(frac[0], &fw, &fh), 0);
+	AddInt("GetGraphSize( float 1.5 x 2 )", GetGraphSize(frac[0], &iw, &ih), 0);
+	AddFloat("GetGraphSizeF width( float 1.5 x 2 )", fw, 1.5f);
+	AddFloat("GetGraphSizeF height( float 1.5 x 2 )", fh, 2.0f);
+	AddInt("GetGraphSize width( float 1.5 x 2 )", iw, 1);
+	AddInt("GetGraphSize height( float 1.5 x 2 )", ih, 2);
+	// 整数で分けたハンドルは、整数の大きさを、そのまま float で返す
+	AddInt("GetGraphSizeF( int 2 x 2 )", GetGraphSizeF(divF[0], &fw, &fh), 0);
+	AddFloat("GetGraphSizeF width( int 2 x 2 )", fw, 2.0f);
+	AddFloat("GetGraphSizeF height( int 2 x 2 )", fh, 2.0f);
+
+	// 失敗するもの
+	int ng[2] = { -1, -1 };
+	AddInt("LoadDivBmpToGraphF( too large )", LoadDivBmpToGraphF(path, 2, 2, 1, 3.0f, 2.0f, ng, TRUE, FALSE), -1);
+	AddInt("LoadDivGraphF( size 0 )", LoadDivGraphF(path, 2, 2, 1, 0.0f, 2.0f, ng), -1);
+	AddInt("LoadDivGraphF( no file )", LoadDivGraphF("main101_no_such_file.png", 2, 2, 1, 2.0f, 2.0f, ng), -1);
+	AddInt("LoadDivGraphFWithStrLen( null )", LoadDivGraphFWithStrLen(nullptr, 0, 2, 2, 1, 2.0f, 2.0f, ng), -1);
+	AddInt("LoadReverseDivGraphFWithStrLen( null )", LoadReverseDivGraphFWithStrLen(nullptr, 0, 2, 2, 1, 2.0f, 2.0f, ng), -1);
+	AddInt("LoadDivBmpToGraphFWithStrLen( null )", LoadDivBmpToGraphFWithStrLen(nullptr, 0, 2, 2, 1, 2.0f, 2.0f, ng, TRUE, FALSE), -1);
+
+	for (int k = 0; k < 6; k++) { DeleteGraph(sets[k][0]); DeleteGraph(sets[k][1]); }
+	DeleteGraph(frac[0]);
+	DeleteGraph(frac[1]);
+	std::remove(path);
+}
+
 // 読み直した 1 枚を描いて、左端と右端の画素を調べる( 次の読み直しの前に、描いた直後に調べる )
 static void CheckReloadOne(const char* label, int handle, int x, int y, unsigned int left, unsigned int right)
 {
@@ -1253,6 +1324,165 @@ static void CheckCircleShape()
 	}
 }
 
+// ---- DrawQuadrangleAA、DrawRoundRectAA、BeginAADraw、EndAADraw、DrawQuadrangleToZBuffer、DrawRoundRectToZBuffer ----
+// 縁のぼかしの画素は、ここでは調べない。内側と外側の画素、戻り値、設定が戻ること、縁に画素があることを調べる。
+static int CountLit(int x1, int y1, int x2, int y2)
+{
+	int n = 0;
+	for (int y = y1; y <= y2; y++)
+		for (int x = x1; x <= x2; x++)
+			if ((GetPixel(x, y) & 0xFFFFFF) != 0) n++;
+	return n;
+}
+
+static void CheckAAShapes()
+{
+	const unsigned int white = GetColor(255, 255, 255);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	SetDrawBright(255, 255, 255);
+	SetUseZBufferFlag(FALSE);
+
+	// 四角形( 塗りつぶし )
+	ClearDrawScreen();
+	AddInt("DrawQuadrangleAA( fill ): return", DrawQuadrangleAA(20.0f, 20.0f, 60.0f, 20.0f, 60.0f, 60.0f, 20.0f, 60.0f, white, TRUE), 0);
+	AddPixel("DrawQuadrangleAA( fill ): inside", 40, 40, 0xFFFFFF);
+	AddPixel("DrawQuadrangleAA( fill ): outside left-top", 10, 10, 0);
+	AddPixel("DrawQuadrangleAA( fill ): outside right", 70, 40, 0);
+	AddPixel("DrawQuadrangleAA( fill ): outside bottom", 40, 70, 0);
+
+	// 頂点の順番が逆でも同じ
+	ClearDrawScreen();
+	DrawQuadrangleAA(20.0f, 20.0f, 20.0f, 60.0f, 60.0f, 60.0f, 60.0f, 20.0f, white, TRUE);
+	AddPixel("DrawQuadrangleAA( fill, reversed order ): inside", 40, 40, 0xFFFFFF);
+	AddPixel("DrawQuadrangleAA( fill, reversed order ): outside", 70, 40, 0);
+
+	// 四角形( 線、太い )：中は空、辺の上は塗られる
+	ClearDrawScreen();
+	AddInt("DrawQuadrangleAA( line, thick ): return", DrawQuadrangleAA(20.0f, 20.0f, 60.0f, 20.0f, 60.0f, 60.0f, 20.0f, 60.0f, white, FALSE, 8.0f), 0);
+	AddPixel("DrawQuadrangleAA( line, thick ): inside is empty", 40, 40, 0);
+	AddPixel("DrawQuadrangleAA( line, thick ): on edge", 20, 40, 0xFFFFFF);
+	AddPixel("DrawQuadrangleAA( line, thick ): outside", 10, 40, 0);
+
+	// 四角形( 線、細い )：辺の近くに画素がある
+	ClearDrawScreen();
+	DrawQuadrangleAA(20.0f, 20.0f, 60.0f, 20.0f, 60.0f, 60.0f, 20.0f, 60.0f, white, FALSE, 1.0f);
+	AddPixel("DrawQuadrangleAA( line, thin ): inside is empty", 40, 40, 0);
+	AddInt("DrawQuadrangleAA( line, thin ): pixels near left edge", CountLit(18, 38, 22, 42) > 0 ? 1 : 0, 1);
+
+	// 四角形( 線 )：小さくて AA をやめる場合も描かれる
+	ClearDrawScreen();
+	AddInt("DrawQuadrangleAA( line, small ): return", DrawQuadrangleAA(30.0f, 30.0f, 34.0f, 30.0f, 34.0f, 34.0f, 30.0f, 34.0f, white, FALSE, 1.0f), 0);
+	AddInt("DrawQuadrangleAA( line, small ): pixels", CountLit(28, 28, 36, 36) > 0 ? 1 : 0, 1);
+
+	// 角丸四角形( 塗りつぶし )
+	ClearDrawScreen();
+	AddInt("DrawRoundRectAA( fill ): return", DrawRoundRectAA(20.0f, 20.0f, 100.0f, 60.0f, 10.0f, 10.0f, 8, white, TRUE), 0);
+	AddPixel("DrawRoundRectAA( fill ): inside", 60, 40, 0xFFFFFF);
+	AddPixel("DrawRoundRectAA( fill ): top edge middle", 60, 22, 0xFFFFFF);
+	AddPixel("DrawRoundRectAA( fill ): rounded corner is empty", 21, 21, 0);
+	AddPixel("DrawRoundRectAA( fill ): outside", 110, 40, 0);
+
+	// 角丸四角形：x1 > x2、y1 > y2 は入れ替わる
+	ClearDrawScreen();
+	DrawRoundRectAA(100.0f, 60.0f, 20.0f, 20.0f, 10.0f, 10.0f, 8, white, TRUE);
+	AddPixel("DrawRoundRectAA( fill, swapped corners ): inside", 60, 40, 0xFFFFFF);
+	AddPixel("DrawRoundRectAA( fill, swapped corners ): outside", 110, 40, 0);
+
+	// 角丸四角形( 線、太い )
+	ClearDrawScreen();
+	AddInt("DrawRoundRectAA( line, thick ): return", DrawRoundRectAA(20.0f, 20.0f, 100.0f, 60.0f, 10.0f, 10.0f, 8, white, FALSE, 6.0f), 0);
+	AddPixel("DrawRoundRectAA( line, thick ): inside is empty", 60, 40, 0);
+	AddPixel("DrawRoundRectAA( line, thick ): on top edge", 60, 21, 0xFFFFFF);
+	AddPixel("DrawRoundRectAA( line, thick ): outside", 60, 10, 0);
+
+	// 角丸四角形( 線、細い )
+	ClearDrawScreen();
+	DrawRoundRectAA(20.0f, 20.0f, 100.0f, 60.0f, 10.0f, 10.0f, 8, white, FALSE, 1.0f);
+	AddPixel("DrawRoundRectAA( line, thin ): inside is empty", 60, 40, 0);
+	AddInt("DrawRoundRectAA( line, thin ): pixels near top edge", CountLit(58, 18, 62, 22) > 0 ? 1 : 0, 1);
+}
+
+// BeginAADraw / EndAADraw：戻り値と、描画モードと輝度が戻ること。間に描いても描かれる
+static void CheckAABeginEnd()
+{
+	const unsigned int white = GetColor(255, 255, 255);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	SetDrawMode(DX_DRAWMODE_NEAREST);
+	SetDrawBright(100, 150, 200);
+	ClearDrawScreen();
+
+	AddInt("BeginAADraw: return", BeginAADraw(), 0);
+	AddInt("DrawQuadrangleAA( in Begin ): return", DrawQuadrangleAA(20.0f, 20.0f, 60.0f, 20.0f, 60.0f, 60.0f, 20.0f, 60.0f, white, TRUE), 0);
+	AddInt("DrawRoundRectAA( in Begin ): return", DrawRoundRectAA(70.0f, 20.0f, 110.0f, 60.0f, 8.0f, 8.0f, 8, white, TRUE), 0);
+	AddInt("EndAADraw: return", EndAADraw(), 0);
+
+	AddInt("EndAADraw: DrawMode is restored", GetDrawMode(), DX_DRAWMODE_NEAREST);
+	int r = 0, g = 0, b = 0;
+	GetDrawBright(&r, &g, &b);
+	AddInt("EndAADraw: DrawBright R is restored", r, 100);
+	AddInt("EndAADraw: DrawBright G is restored", g, 150);
+	AddInt("EndAADraw: DrawBright B is restored", b, 200);
+	AddInt("in Begin: quadrangle is drawn", CountLit(30, 30, 50, 50) > 0 ? 1 : 0, 1);
+	AddInt("in Begin: round rect is drawn", CountLit(80, 30, 100, 50) > 0 ? 1 : 0, 1);
+
+	SetDrawMode(DX_DRAWMODE_BILINEAR);
+	SetDrawBright(255, 255, 255);
+}
+
+// DrawQuadrangleToZBuffer、DrawRoundRectToZBuffer：MASK は図形の位置の深度を 0.0 に、CLEAR は 0.9 にする。色は変わらない
+static void CheckShapeToZBuffer(const char* name, int (*draw)(int), int inX, int inY, int outX, int outY)
+{
+	const unsigned int red = GetColor(200, 0, 0);
+	const unsigned int blue = GetColor(0, 0, 200);
+	char label[160];
+
+	SetupState();
+	ClearDrawScreen();
+	std::snprintf(label, sizeof(label), "%s( MASK ): return", name);
+	AddInt(label, draw(DX_ZWRITE_MASK), 0);
+	std::snprintf(label, sizeof(label), "%s( MASK ): color kept", name);
+	AddPixel(label, inX, inY, 0);
+	ZFill(0.5f, red);
+	std::snprintf(label, sizeof(label), "%s( MASK ): inside is hidden", name);
+	AddPixel(label, inX, inY, 0);
+	std::snprintf(label, sizeof(label), "%s( MASK ): outside passes", name);
+	AddPixel(label, outX, outY, red & 0xFFFFFF);
+
+	SetupState();
+	ClearDrawScreen();
+	ZFill(0.5f, red);
+	std::snprintf(label, sizeof(label), "%s( CLEAR ): return", name);
+	AddInt(label, draw(DX_ZWRITE_CLEAR), 0);
+	ZFill(0.7f, blue);
+	std::snprintf(label, sizeof(label), "%s( CLEAR ): inside passes z 0.7", name);
+	AddPixel(label, inX, inY, blue & 0xFFFFFF);
+	std::snprintf(label, sizeof(label), "%s( CLEAR ): outside stays", name);
+	AddPixel(label, outX, outY, red & 0xFFFFFF);
+}
+
+static void CheckAAToZBuffer()
+{
+	const int prev = GetDrawScreen();
+	const int zscr = MakeScreen(RegionW, RegionH, FALSE);
+	SetDrawScreen(zscr);
+	ClearDrawScreen();
+
+	CheckShapeToZBuffer("DrawQuadrangleToZBuffer", [](int m) -> int { return DrawQuadrangleToZBuffer(20, 20, 60, 20, 60, 60, 20, 60, TRUE, m); }, 40, 40, 80, 40);
+	CheckShapeToZBuffer("DrawRoundRectToZBuffer", [](int m) -> int { return DrawRoundRectToZBuffer(20, 20, 100, 60, 10, 10, TRUE, m); }, 60, 40, 110, 40);
+
+	SetUseZBufferFlag(FALSE);
+	SetDrawZ(0.2f);
+	SetDrawScreen(prev);
+	DeleteGraph(zscr);
+}
+
+static void CheckAADraw()
+{
+	CheckAAShapes();
+	CheckAABeginEnd();
+	CheckAAToZBuffer();
+}
+
 // ---- 本家にあって docs に無い関数( リソースからの読み込み、メインウインドウ、NotWinFlag )----
 static void CheckNotInDocs()
 {
@@ -1350,6 +1580,365 @@ static void CheckIgnoreDrawGraphColor(int scr)
 
 	DeleteGraph(img);
 	SetIgnoreDrawGraphColor(FALSE);
+}
+
+// ---- ブレンドモード( 描画の種類、α が 0 の画素、AA の前処理 )----
+static void CheckAAModeSwitch(const char* name, int mode, int param, int inMode, int inParam)
+{
+	char label[160];
+	int m = 0, p = 0;
+	SetDrawBlendMode(mode, param);
+	BeginAADraw();
+	GetDrawBlendMode(&m, &p);
+	std::snprintf(label, sizeof(label), "%s: mode in Begin", name);
+	AddInt(label, m, inMode);
+	std::snprintf(label, sizeof(label), "%s: param in Begin", name);
+	AddInt(label, p, inParam);
+	EndAADraw();
+	GetDrawBlendMode(&m, &p);
+	std::snprintf(label, sizeof(label), "%s: mode after End", name);
+	AddInt(label, m, mode);
+	std::snprintf(label, sizeof(label), "%s: param after End", name);
+	AddInt(label, p, param);
+}
+
+static void BlendBack(unsigned int color)
+{
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	DrawBox(0, 0, 320, 200, color, TRUE);
+}
+
+static void CheckBlendModes(int scr)
+{
+	const unsigned int black = GetColor(0, 0, 0), white = GetColor(255, 255, 255), red = GetColor(255, 0, 0), blue = GetColor(0, 0, 255);
+	const int prevMode = GetDrawMode();
+	SetDrawScreen(scr);
+	SetDrawBright(255, 255, 255);
+	SetDrawMode(DX_DRAWMODE_NEAREST);
+
+	// 画像：左半分が不透明な赤、右半分が透明( 8x8 )
+	const int img = MakeScreen(8, 8, TRUE);
+	SetDrawScreen(img);
+	ClearDrawScreen();
+	DrawBox(0, 0, 4, 8, red, TRUE);
+	// 画像：乗算済みαの赤( RGBA = 128, 0, 0, 128 )。SRCCOLOR は、色と BlendParam( α )を、そのまま書く
+	const int pma = MakeScreen(8, 8, TRUE);
+	SetDrawScreen(pma);
+	ClearDrawScreen();
+	SetDrawBlendMode(DX_BLENDMODE_SRCCOLOR, 128);
+	DrawBox(0, 0, 8, 8, GetColor(128, 0, 0), TRUE);
+	SetDrawScreen(scr);
+
+	BlendBack(white);
+	SetDrawBlendMode(DX_BLENDMODE_MUL, 255);
+	DrawBox(10, 10, 18, 18, red, TRUE);
+	DrawGraph(30, 10, img, TRUE);
+	AddPixel("blend MUL: box", 12, 14, 0xFF0000);
+	AddPixel("blend MUL: image", 32, 14, 0xFF0000);
+	// MUL は、α が 0 の画素も掛ける( 本家の表：通常のシェーダー、α0 を描かない指定は偽 )。透明な画素の RGB は 0 なので、黒になる
+	AddPixel("blend MUL: transparent half", 36, 14, 0x000000);
+
+	BlendBack(black);
+	SetDrawBlendMode(DX_BLENDMODE_INVSRC, 255);
+	DrawBox(10, 10, 18, 18, red, TRUE);
+	DrawGraph(30, 10, img, TRUE);
+	IgnoreTestPoly(50.0f, 10.0f, img);
+	AddPixel("blend INVSRC: box", 12, 14, 0x00FFFF);
+	AddPixel("blend INVSRC: image", 32, 14, 0x00FFFF);
+	AddPixel("blend INVSRC: DrawPolygon2D", 52, 14, 0x00FFFF);
+
+	BlendBack(black);
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA_X4, 255);
+	DrawBox(10, 10, 18, 18, GetColor(32, 32, 32), TRUE);
+	AddPixel("blend ALPHA_X4: box ( 32 x 4 )", 12, 14, 0x808080);
+
+	// 乗算済みα：α が 2 回掛かると、黒の上で 40 0000 になる
+	BlendBack(black);
+	SetDrawBlendMode(DX_BLENDMODE_PMA_ALPHA, 255);
+	DrawGraph(30, 10, pma, TRUE);
+	IgnoreTestPoly(50.0f, 10.0f, pma);
+	SetDrawBlendMode(DX_BLENDMODE_PMA_ALPHA, 128);
+	DrawBox(10, 10, 18, 18, white, TRUE);
+	AddPixel("blend PMA_ALPHA: premultiplied image on black", 32, 14, 0x800000);
+	AddPixel("blend PMA_ALPHA: premultiplied DrawPolygon2D", 52, 14, 0x800000);
+	AddPixel("blend PMA_ALPHA( 128 ): white box", 12, 14, 0x808080);
+	BlendBack(white);
+	SetDrawBlendMode(DX_BLENDMODE_PMA_ALPHA, 255);
+	DrawGraph(30, 10, pma, TRUE);
+	AddPixel("blend PMA_ALPHA: premultiplied image on white", 32, 14, 0xFF7F7F);
+
+	// AA の描画：ブレンドモードの置き換え
+	BlendBack(black);
+	SetDrawBlendMode(DX_BLENDMODE_INVSRC, 255);
+	DrawQuadrangleAA(20.0f, 20.0f, 60.0f, 20.0f, 60.0f, 60.0f, 20.0f, 60.0f, red, TRUE);
+	int m = 0, p = 0;
+	GetDrawBlendMode(&m, &p);
+	AddPixel("AA( INVSRC -> ALPHA ): not inverted", 40, 40, 0xFF0000);
+	AddInt("AA( INVSRC ): mode is restored", m, DX_BLENDMODE_INVSRC);
+	AddInt("AA( INVSRC ): DrawMode is restored", GetDrawMode(), DX_DRAWMODE_NEAREST);
+
+	BlendBack(black);
+	SetDrawBlendMode(DX_BLENDMODE_PMA_ALPHA, 128);
+	DrawQuadrangleAA(20.0f, 20.0f, 60.0f, 20.0f, 60.0f, 60.0f, 20.0f, 60.0f, white, TRUE);
+	AddPixel("AA( PMA_ALPHA 128 ): inside", 40, 40, 0x808080);
+
+	CheckAAModeSwitch("AA switch INVSRC", DX_BLENDMODE_INVSRC, 100, DX_BLENDMODE_ALPHA, 100);
+	CheckAAModeSwitch("AA switch PMA_INVSRC", DX_BLENDMODE_PMA_INVSRC, 100, DX_BLENDMODE_PMA_ALPHA, 100);
+	CheckAAModeSwitch("AA switch MUL", DX_BLENDMODE_MUL, 100, DX_BLENDMODE_MULA, 255);
+
+	// α が 0 の画素は描かない( Z バッファにも書かない )
+	const int zscr = MakeScreen(RegionW, RegionH, FALSE);
+	SetDrawScreen(zscr);
+	ClearDrawScreen();
+	SetUseZBufferFlag(TRUE);
+	SetWriteZBufferFlag(TRUE);
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+	SetDrawZ(0.3f);
+	DrawGraph(10, 10, img, TRUE);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	SetDrawZ(0.5f);
+	DrawBox(0, 0, RegionW, RegionH, blue, TRUE);
+	AddPixel("alpha 0: opaque half writes Z", 12, 14, 0xFF0000);
+	AddPixel("alpha 0: transparent half does not write Z", 16, 14, 0x0000FF);
+	SetUseZBufferFlag(FALSE);
+	SetWriteZBufferFlag(FALSE);
+	SetDrawZ(0.2f);
+
+	SetDrawScreen(scr);
+	SetDrawMode(prevMode);
+	DeleteGraph(zscr);
+	DeleteGraph(img);
+	DeleteGraph(pma);
+}
+
+// ---- 全ブレンドモード、ブレンド画像と乗算済みα、線テクスチャの縁 ----
+static void AddPixelNear(const char* label, int x, int y, unsigned int expected)
+{
+	const unsigned int got = GetPixel(x, y) & 0xFFFFFF;
+	bool ok = true;
+	for (int shift = 0; shift <= 16; shift += 8)
+	{
+		const int diff = (int)((got >> shift) & 0xFF) - (int)((expected >> shift) & 0xFF);
+		if (diff < -1 || diff > 1) ok = false;
+	}
+	if (!ok) g_AddNgCount++;
+	printf("add: %-60s = %06X (expected %06X +-1)%s\n", label, got, expected, ok ? "" : " <-- NG");
+}
+
+// 8x8 の、全体が 1 色( R, G, B, A )の画像。SRCCOLOR は、色と BlendParam( α )を、そのまま書く
+static int MakeColorImage(int r, int g, int b, int a)
+{
+	const int img = MakeScreen(8, 8, TRUE);
+	SetDrawScreen(img);
+	ClearDrawScreen();
+	SetDrawBlendMode(DX_BLENDMODE_SRCCOLOR, a);
+	DrawBox(0, 0, 8, 8, GetColor(r, g, b), TRUE);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	return img;
+}
+
+static void CheckAllBlendModes(int scr)
+{
+	// 期待値は、本家の g_DefaultBlendDescArray とシェーダーの式から計算した値( CUSTOM は pub: で確認 )
+	// 背景 ( 64, 128, 192 )、図形の色 ( 96, 64, 32 )、画像 ( 96, 64, 32, 128 )、BlendParam 128
+	static const struct { int mode; unsigned int shape, image; } table[] =
+	{
+		{  0, 0x604020, 0x506070 },  // DX_BLENDMODE_NOBLEND
+		{  1, 0x506070, 0x487098 },  // DX_BLENDMODE_ALPHA
+		{  2, 0x70A0D0, 0x5890C8 },  // DX_BLENDMODE_ADD
+		{  3, 0x1060B0, 0x2870B8 },  // DX_BLENDMODE_SUB
+		{  4, 0x182018, 0x182018 },  // DX_BLENDMODE_MUL
+		{  5, 0x70A0D0, 0x5890C8 },  // DX_BLENDMODE_SUB2
+		{  6, 0x604020, 0x604020 },  // DX_BLENDMODE_XOR
+		{  7, 0x604020, 0x604020 },  // DX_BLENDMODE_7
+		{  8, 0x4080C0, 0x4080C0 },  // DX_BLENDMODE_DESTCOLOR
+		{  9, 0x482008, 0x482008 },  // DX_BLENDMODE_INVDESTCOLOR
+		{ 10, 0x70A0D0, 0x5890C8 },  // DX_BLENDMODE_INVSRC
+		{ 11, 0x2C506C, 0x366896 },  // DX_BLENDMODE_MULA
+		{ 12, 0xA0C0A0, 0x70A0B0 },  // DX_BLENDMODE_ALPHA_X4
+		{ 13, 0xC0FFFF, 0x80C0E0 },  // DX_BLENDMODE_ADD_X4
+		{ 14, 0x604020, 0x604020 },  // DX_BLENDMODE_SRCCOLOR
+		{ 15, 0x808080, 0x90A0B0 },  // DX_BLENDMODE_HALF_ADD
+		{ 16, 0x1060B0, 0x2870B8 },  // DX_BLENDMODE_SUB1
+		{ 17, 0x506070, 0x6080A0 },  // DX_BLENDMODE_PMA_ALPHA
+		{ 18, 0x70A0D0, 0x70A0D0 },  // DX_BLENDMODE_PMA_ADD
+		{ 19, 0x1060B0, 0x1060B0 },  // DX_BLENDMODE_PMA_SUB
+		{ 20, 0x70A0D0, 0x80C0FF },  // DX_BLENDMODE_PMA_INVSRC
+		{ 21, 0xE1C0A0, 0xF1E0D0 },  // DX_BLENDMODE_PMA_ALPHA_X4
+		{ 22, 0xFFFFFF, 0xFFFFFF },  // DX_BLENDMODE_PMA_ADD_X4
+		{ 23, 0x000000, 0x000000 },  // DX_BLENDMODE_LIVE2D_ZERO
+		{ 24, 0x808080, 0x90A0B0 },  // DX_BLENDMODE_LIVE2D_NORMAL
+		{ 25, 0xA0C0E0, 0xA0C0E0 },  // DX_BLENDMODE_LIVE2D_ADD
+		{ 26, 0x386078, 0x4880A8 },  // DX_BLENDMODE_LIVE2D_MULT
+		{ 27, 0x2860A8, 0x2860A8 },  // DX_BLENDMODE_LIVE2D_MASK
+		{ 28, 0x506070, 0x487098 },  // DX_BLENDMODE_SPINE_NORMAL
+		{ 29, 0x70A0D0, 0x5890C8 },  // DX_BLENDMODE_SPINE_ADDITIVE
+		{ 30, 0x386078, 0x4880A8 },  // DX_BLENDMODE_SPINE_MULTIPLY
+		{ 33, 0x4080C0, 0x4080C0 },  // DX_BLENDMODE_DST_RGB_SRC_A
+		{ 34, 0x4080C0, 0x4080C0 },  // DX_BLENDMODE_INVDESTCOLOR_A
+		{ 35, 0x4080C0, 0x4080C0 },  // DX_BLENDMODE_MUL_A
+		{ 36, 0x204060, 0x102030 },  // DX_BLENDMODE_PMA_INVDESTCOLOR_A
+		{ 37, 0x204060, 0x102030 },  // DX_BLENDMODE_PMA_MUL_A
+	};
+	const int img = MakeColorImage(96, 64, 32, 128);
+	SetDrawScreen(scr);
+	char label[160];
+	for (const auto& t : table)
+	{
+		BlendBack(GetColor(64, 128, 192));
+		SetDrawBlendMode(t.mode, 128);
+		DrawBox(10, 10, 18, 18, GetColor(96, 64, 32), TRUE);
+		DrawGraph(30, 10, img, TRUE);
+		IgnoreTestPoly(50.0f, 10.0f, img);
+		std::snprintf(label, sizeof(label), "mode %d: box", t.mode);
+		AddPixelNear(label, 12, 14, t.shape);
+		std::snprintf(label, sizeof(label), "mode %d: image", t.mode);
+		AddPixelNear(label, 32, 14, t.image);
+		std::snprintf(label, sizeof(label), "mode %d: DrawPolygon2D", t.mode);
+		AddPixelNear(label, 52, 14, t.image);
+	}
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	DeleteGraph(img);
+}
+
+// SPINE_SCREEN はブレンド設定を作れないので、本家と同じく、前に描いた設定のまま描かれる
+static void CheckSpineScreen(int scr)
+{
+	static const struct { const char* name; int prev; unsigned int shape, image; } table[] =
+	{
+		{ "after ALPHA", DX_BLENDMODE_ALPHA, 0x506070, 0x487098 },
+		{ "after ADD", DX_BLENDMODE_ADD, 0x70A0D0, 0x5890C8 },
+	};
+	const int img = MakeColorImage(96, 64, 32, 128);
+	SetDrawScreen(scr);
+	char label[160];
+	for (const auto& t : table)
+	{
+		BlendBack(GetColor(64, 128, 192));
+		SetDrawBlendMode(t.prev, 128);
+		DrawBox(100, 100, 108, 108, GetColor(96, 64, 32), TRUE);
+		SetDrawBlendMode(DX_BLENDMODE_SPINE_SCREEN, 128);
+		DrawBox(10, 10, 18, 18, GetColor(96, 64, 32), TRUE);
+		DrawGraph(30, 10, img, TRUE);
+		IgnoreTestPoly(50.0f, 10.0f, img);
+		std::snprintf(label, sizeof(label), "mode 31 %s: box", t.name);
+		AddPixelNear(label, 12, 14, t.shape);
+		std::snprintf(label, sizeof(label), "mode 31 %s: image", t.name);
+		AddPixelNear(label, 32, 14, t.image);
+		std::snprintf(label, sizeof(label), "mode 31 %s: DrawPolygon2D", t.name);
+		AddPixelNear(label, 52, 14, t.image);
+	}
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	DeleteGraph(img);
+}
+
+// ブレンド画像あり + 乗算済みα：α で割って戻してから混ぜて、最後のαを掛ける
+static void CheckBlendGraphPMA(int scr)
+{
+	const int img = MakeColorImage(96, 64, 32, 128);
+	const int blend = MakeColorImage(32, 64, 96, 128);
+	SetDrawScreen(scr);
+	static const struct { const char* name; int type, p0, p1; unsigned int expected; } table[] =
+	{
+		{ "PMA + blend graph NORMAL( 128 )", DX_BLENDGRAPHTYPE_NORMAL, 128, 0, 0x404040 },
+		{ "PMA + blend graph ALPHA", DX_BLENDGRAPHTYPE_ALPHA, 0, 0, 0x302010 },
+		{ "PMA + blend graph WIPE( all shown )", DX_BLENDGRAPHTYPE_WIPE, 0, 64, 0x604020 },
+	};
+	for (const auto& t : table)
+	{
+		BlendBack(GetColor(0, 0, 0));
+		SetDrawBlendMode(DX_BLENDMODE_PMA_ALPHA, 255);
+		SetBlendGraphParam(blend, t.type, t.p0, t.p1);
+		DrawGraph(30, 10, img, TRUE);
+		SetBlendGraphParam(-1, DX_BLENDGRAPHTYPE_NORMAL, 0);
+		AddPixelNear(t.name, 32, 14, t.expected);
+	}
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	DeleteGraph(img);
+	DeleteGraph(blend);
+}
+
+// ブレンド画像：RGBA を混ぜること、混ぜてから明るさを掛けること、ワイプの境界値の向き
+static void CheckBlendGraphOrder(int scr)
+{
+	const int img = MakeColorImage(96, 64, 32, 255);
+	const int half = MakeColorImage(96, 64, 32, 128);
+	const int clear = MakeColorImage(32, 64, 96, 0);
+	const int solid = MakeColorImage(32, 64, 96, 255);
+	const int mid = MakeColorImage(32, 64, 96, 128);
+	SetDrawScreen(scr);
+	const struct { const char* name; int image, blend, type, p0, p1, r, g, b; unsigned int expected; } table[] =
+	{
+		{ "blend graph NORMAL lerps alpha", img, clear, DX_BLENDGRAPHTYPE_NORMAL, 128, 0, 255, 255, 255, 0x202020 },
+		{ "blend graph bright after lerp", img, solid, DX_BLENDGRAPHTYPE_NORMAL, 255, 0, 255, 128, 0, 0x202000 },
+		{ "wipe border 255 hides", img, mid, DX_BLENDGRAPHTYPE_WIPE, 255, 64, 255, 255, 255, 0x000000 },
+		{ "wipe range 0 shows without blend", half, mid, DX_BLENDGRAPHTYPE_WIPE, 50, 0, 255, 255, 255, 0x604020 },
+		{ "wipe range 0 hides", half, mid, DX_BLENDGRAPHTYPE_WIPE, 100, 0, 255, 255, 255, 0x000000 },
+	};
+	for (const auto& t : table)
+	{
+		BlendBack(GetColor(0, 0, 0));
+		SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+		SetDrawBright(t.r, t.g, t.b);
+		SetBlendGraphParam(t.blend, t.type, t.p0, t.p1);
+		DrawGraph(30, 10, t.image, TRUE);
+		SetBlendGraphParam(-1, DX_BLENDGRAPHTYPE_NORMAL, 0);
+		SetDrawBright(255, 255, 255);
+		AddPixelNear(t.name, 32, 14, t.expected);
+	}
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	DeleteGraph(img);
+	DeleteGraph(half);
+	DeleteGraph(clear);
+	DeleteGraph(solid);
+	DeleteGraph(mid);
+}
+
+// 線テクスチャの縁：乗算済みα用( RGBA が表の値 )を PMA_ALPHA で描くと、通常用を ALPHA で描いたのと同じ色になる
+static void CheckAAEdgePMA(int scr)
+{
+	SetDrawScreen(scr);
+	const unsigned int color = GetColor(255, 200, 100);
+	static const char* const names[] = { "quadrangle fill", "quadrangle line thick", "quadrangle line thin",
+		"round rect fill", "round rect line thick", "round rect line thin" };
+	for (int shape = 0; shape < 6; shape++)
+	{
+		std::vector<unsigned int> first;
+		int diffCount = 0, partial = 0;
+		for (int pass = 0; pass < 2; pass++)
+		{
+			BlendBack(GetColor(0, 0, 64));
+			SetDrawBlendMode(pass == 0 ? DX_BLENDMODE_ALPHA : DX_BLENDMODE_PMA_ALPHA, 255);
+			if (shape < 3)
+				DrawQuadrangleAA(20.3f, 24.7f, 90.6f, 18.2f, 84.1f, 79.4f, 26.8f, 70.5f, color, shape == 0 ? TRUE : FALSE, shape == 1 ? 6.0f : 1.0f);
+			else
+				DrawRoundRectAA(20.3f, 18.7f, 90.6f, 79.4f, 16.0f, 14.0f, 12, color, shape == 3 ? TRUE : FALSE, shape == 4 ? 6.0f : 1.0f);
+			size_t n = 0;
+			for (int y = 8; y < 92; y++)
+				for (int x = 8; x < 102; x++, n++)
+				{
+					const unsigned int c = GetPixel(x, y) & 0xFFFFFF;
+					if (pass == 0)
+					{
+						first.push_back(c);
+						const unsigned int red = (c >> 16) & 0xFF;
+						if (red > 0 && red < 255) partial++;
+						continue;
+					}
+					for (int shift = 0; shift <= 16; shift += 8)
+					{
+						const int diff = (int)((c >> shift) & 0xFF) - (int)((first[n] >> shift) & 0xFF);
+						if (diff < -1 || diff > 1) { diffCount++; break; }
+					}
+				}
+		}
+		char label[160];
+		std::snprintf(label, sizeof(label), "AA edge %s: has soft edge pixels", names[shape]);
+		AddInt(label, partial > 0 ? 1 : 0, 1);
+		std::snprintf(label, sizeof(label), "AA edge %s: PMA differs from ALPHA ( pixels )", names[shape]);
+		AddInt(label, diffCount, 0);
+	}
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 }
 
 // 転送先ウインドウに写った色を、画面から読む( 画面に出ている色。0x00BBGGRR )
@@ -1750,10 +2339,179 @@ static void CheckOggVorbis()
 	AddInt("ogg: LoadSoundMem( not found )", LoadSoundMem("main101_no_such.ogg"), -1);
 }
 
+// ------------------------------------------------------------------------------------------------
+// 算術演算( system/math )の確認：本家と同じ式で出した値と、全ビットが一致するか
+// 参照側は、積の途中結果を volatile に置いて、掛け算と足し算が 1 つにまとめられない( FMA にならない )ようにする
+// ------------------------------------------------------------------------------------------------
+static unsigned int g_MathSeed = 12345u;
+
+static float MathRand()
+{
+	g_MathSeed = g_MathSeed * 1664525u + 1013904223u;
+	return (float)((int)(g_MathSeed >> 8) % 20001 - 10000) / 137.0f;
+}
+
+static float MathMul(float a, float b)
+{
+	volatile float r = a * b;
+	return r;
+}
+
+static MATRIX MathRefMult(const MATRIX& a, const MATRIX& b)
+{
+	MATRIX r;
+	for (int i = 0; i < 4; i++)
+	{
+		for (int j = 0; j < 4; j++)
+		{
+			volatile float s = MathMul(a.m[i][0], b.m[0][j]);
+			s = s + MathMul(a.m[i][1], b.m[1][j]);
+			s = s + MathMul(a.m[i][2], b.m[2][j]);
+			s = s + MathMul(a.m[i][3], b.m[3][j]);
+			r.m[i][j] = s;
+		}
+	}
+	return r;
+}
+
+static void CheckMath()
+{
+	const int N = 2000;
+	int ngMult = 0, ngAdd = 0, ngScale = 0, ngTrans = 0, ngVec = 0, ngXform = 0;
+	for (int n = 0; n < N; n++)
+	{
+		MATRIX a, b;
+		for (int i = 0; i < 16; i++)
+		{
+			(&a.m[0][0])[i] = MathRand();
+			(&b.m[0][0])[i] = MathRand();
+		}
+		const float sc = MathRand();
+
+		const MATRIX r = MMult(a, b), q = MathRefMult(a, b);
+		if (std::memcmp(&r, &q, sizeof(MATRIX)) != 0) ngMult++;
+
+		const MATRIX ad = MAdd(a, b), sk = MScale(a, sc), tr = MTranspose(a);
+		for (int i = 0; i < 4; i++)
+		{
+			for (int j = 0; j < 4; j++)
+			{
+				if (ad.m[i][j] != a.m[i][j] + b.m[i][j]) ngAdd++;
+				if (sk.m[i][j] != MathMul(a.m[i][j], sc)) ngScale++;
+				if (tr.m[i][j] != a.m[j][i]) ngTrans++;
+			}
+		}
+
+		const VECTOR u = VGet(MathRand(), MathRand(), MathRand()), v = VGet(MathRand(), MathRand(), MathRand());
+		const VECTOR cr = VCross(u, v), sb = VSub(u, v), sd = VAdd(u, v), ss = VScale(u, sc);
+		if (cr.x != MathMul(u.y, v.z) - MathMul(u.z, v.y) || cr.y != MathMul(u.z, v.x) - MathMul(u.x, v.z) || cr.z != MathMul(u.x, v.y) - MathMul(u.y, v.x)) ngVec++;
+		if (sb.x != u.x - v.x || sb.y != u.y - v.y || sb.z != u.z - v.z) ngVec++;
+		if (sd.x != u.x + v.x || sd.y != u.y + v.y || sd.z != u.z + v.z) ngVec++;
+		if (ss.x != MathMul(u.x, sc) || ss.y != MathMul(u.y, sc) || ss.z != MathMul(u.z, sc)) ngVec++;
+		{
+			volatile float d = MathMul(u.x, v.x);
+			d = d + MathMul(u.y, v.y);
+			d = d + MathMul(u.z, v.z);
+			if (VDot(u, v) != d) ngVec++;
+		}
+
+		const VECTOR xf = VTransform(u, a), xs = VTransformSR(u, a);
+		const float* m = &a.m[0][0];
+		const float fx = MathMul(u.x, m[0]) + MathMul(u.y, m[4]) + MathMul(u.z, m[8]);
+		const float fy = MathMul(u.x, m[1]) + MathMul(u.y, m[5]) + MathMul(u.z, m[9]);
+		const float fz = MathMul(u.x, m[2]) + MathMul(u.y, m[6]) + MathMul(u.z, m[10]);
+		if (xs.x != fx || xs.y != fy || xs.z != fz) ngXform++;
+		if (xf.x != fx + m[12] || xf.y != fy + m[13] || xf.z != fz + m[14]) ngXform++;
+	}
+	AddInt("math: MMult, 2000 cases bit mismatch", ngMult, 0);
+	AddInt("math: MAdd mismatch", ngAdd, 0);
+	AddInt("math: MScale mismatch", ngScale, 0);
+	AddInt("math: MTranspose mismatch", ngTrans, 0);
+	AddInt("math: VCross/VSub/VAdd/VScale/VDot mismatch", ngVec, 0);
+	AddInt("math: VTransform/VTransformSR mismatch", ngXform, 0);
+
+	// VNorm、VSize( 本家：小さすぎると、VNorm は (-1,-1,-1)、VSize は 0 )
+	{
+		const VECTOR z = VNorm(VGet(0.0f, 0.0f, 0.0f));
+		AddInt("math: VNorm zero vector", z.x == -1.0f && z.y == -1.0f && z.z == -1.0f ? 1 : 0, 1);
+		AddInt("math: VSize tiny vector", VSize(VGet(0.0001f, 0.0f, 0.0f)) == 0.0f ? 1 : 0, 1);
+		const VECTOR n = VNorm(VGet(3.0f, 4.0f, 0.0f));
+		AddInt("math: VNorm (3,4,0)", n.x == 3.0f / 5.0f && n.y == 4.0f / 5.0f && n.z == 0.0f ? 1 : 0, 1);
+		AddInt("math: VSize (3,4,0)", VSize(VGet(3.0f, 4.0f, 0.0f)) == 5.0f ? 1 : 0, 1);
+		AddInt("math: VSquareSize (1,2,3)", VSquareSize(VGet(1.0f, 2.0f, 3.0f)) == 14.0f ? 1 : 0, 1);
+		AddInt("math: VCos (1,0,0),(0,1,0)", VCos(VGet(1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f)) == 0.0f ? 1 : 0, 1);
+		AddInt("math: VCos same direction is clamped to 1", VCos(VGet(1.0f, 2.0f, 3.0f), VGet(2.0f, 4.0f, 6.0f)) <= 1.0f ? 1 : 0, 1);
+		AddFloat("math: VRad (1,0,0),(0,1,0)", VRad(VGet(1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f)), 1.5707964f);
+	}
+
+	// 回転行列：本家は double の sin、cos を float にして入れる
+	{
+		const float ang = 0.7f;
+		const float s = (float)std::sin((double)ang), c = (float)std::cos((double)ang);
+		const MATRIX rx = MGetRotX(ang), ry = MGetRotY(ang), rz = MGetRotZ(ang);
+		AddInt("math: MGetRotX", rx.m[1][1] == c && rx.m[1][2] == s && rx.m[2][1] == -s && rx.m[2][2] == c && rx.m[0][0] == 1.0f && rx.m[3][3] == 1.0f ? 1 : 0, 1);
+		AddInt("math: MGetRotY", ry.m[0][0] == c && ry.m[0][2] == -s && ry.m[2][0] == s && ry.m[2][2] == c && ry.m[1][1] == 1.0f ? 1 : 0, 1);
+		AddInt("math: MGetRotZ", rz.m[0][0] == c && rz.m[0][1] == s && rz.m[1][0] == -s && rz.m[1][1] == c && rz.m[2][2] == 1.0f ? 1 : 0, 1);
+
+		// Z 軸まわりの MGetRotAxis は MGetRotZ とほぼ同じ( 計算の順が違うので、完全一致までは求めない )
+		const MATRIX ra = MGetRotAxis(VGet(0.0f, 0.0f, 1.0f), ang);
+		int ng = 0;
+		for (int i = 0; i < 4; i++)
+		{
+			for (int j = 0; j < 4; j++)
+			{
+				if (std::fabs(ra.m[i][j] - rz.m[i][j]) > 0.00001f) ng++;
+			}
+		}
+		AddInt("math: MGetRotAxis(Z) is near MGetRotZ", ng, 0);
+
+		// MGetRotVec2：(1,0,0) を (0,1,0) に向ける回転で、(1,0,0) を変換すると (0,1,0) になる
+		const MATRIX rv = MGetRotVec2(VGet(1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f));
+		const VECTOR tv = VTransformSR(VGet(1.0f, 0.0f, 0.0f), rv);
+		AddInt("math: MGetRotVec2 (1,0,0)->(0,1,0)", std::fabs(tv.x) < 0.0001f && std::fabs(tv.y - 1.0f) < 0.0001f && std::fabs(tv.z) < 0.0001f ? 1 : 0, 1);
+	}
+
+	// そのほかの行列
+	{
+		const VECTOR vx = VGet(1.0f, 2.0f, 3.0f), vy = VGet(4.0f, 5.0f, 6.0f), vz = VGet(7.0f, 8.0f, 9.0f), vp = VGet(0.5f, 1.5f, 2.5f);
+		const MATRIX id = MGetIdent(), sc = MGetScale(vx), tl = MGetTranslate(vp), a1 = MGetAxis1(vx, vy, vz, vp), a2 = MGetAxis2(vx, vy, vz, vp);
+		AddInt("math: MGetIdent", id.m[0][0] == 1.0f && id.m[1][1] == 1.0f && id.m[2][2] == 1.0f && id.m[3][3] == 1.0f && id.m[0][1] == 0.0f && id.m[3][0] == 0.0f ? 1 : 0, 1);
+		AddInt("math: MGetScale", sc.m[0][0] == 1.0f && sc.m[1][1] == 2.0f && sc.m[2][2] == 3.0f && sc.m[3][3] == 1.0f && sc.m[0][1] == 0.0f ? 1 : 0, 1);
+		AddInt("math: MGetTranslate", tl.m[3][0] == 0.5f && tl.m[3][1] == 1.5f && tl.m[3][2] == 2.5f && tl.m[3][3] == 1.0f && tl.m[0][0] == 1.0f ? 1 : 0, 1);
+		AddInt("math: MGetAxis1", a1.m[0][1] == 2.0f && a1.m[1][0] == 4.0f && a1.m[2][2] == 9.0f && a1.m[3][0] == 0.5f && a1.m[3][3] == 1.0f ? 1 : 0, 1);
+		AddInt("math: MGetAxis2", a2.m[0][1] == 4.0f && a2.m[1][0] == 2.0f && a2.m[2][2] == 9.0f && a2.m[3][0] == -(0.5f * 1.0f + 1.5f * 2.0f + 2.5f * 3.0f) && a2.m[3][3] == 1.0f ? 1 : 0, 1);
+	}
+
+	// 逆行列：元の行列にかけると単位行列。特異な行列は、MInverse が単位行列、CreateInverseMatrix が -1( Out は変わらない )
+	{
+		const MATRIX base = MMult(MMult(MGetRotAxis(VGet(1.0f, 2.0f, 3.0f), 0.7f), MGetScale(VGet(2.0f, 3.0f, 4.0f))), MGetTranslate(VGet(5.0f, -6.0f, 7.0f)));
+		const MATRIX prod = MMult(base, MInverse(base));
+		int ng = 0;
+		for (int i = 0; i < 4; i++)
+		{
+			for (int j = 0; j < 4; j++)
+			{
+				if (std::fabs(prod.m[i][j] - (i == j ? 1.0f : 0.0f)) > 0.0001f) ng++;
+			}
+		}
+		AddInt("math: MInverse, base * inverse is identity", ng, 0);
+
+		MATRIX zero;
+		std::memset(&zero, 0, sizeof(zero));
+		MATRIX out = MGetScale(VGet(9.0f, 9.0f, 9.0f));
+		const int res = CreateInverseMatrix(&out, &zero);
+		AddInt("math: CreateInverseMatrix singular returns -1", res, -1);
+		AddInt("math: CreateInverseMatrix singular leaves Out", out.m[0][0] == 9.0f ? 1 : 0, 1);
+		const MATRIX inv = MInverse(zero);
+		AddInt("math: MInverse singular is identity", inv.m[0][0] == 1.0f && inv.m[1][1] == 1.0f && inv.m[0][1] == 0.0f && inv.m[3][3] == 1.0f ? 1 : 0, 1);
+	}
+}
+
 static void CheckPrivate2()
 {
 	g_AddNgCount = 0;
 	CheckCharCodeDefault();
+	CheckMath();
 	CheckWindowPosition();
 	CheckScreenFlipTarget();
 	CheckNearestScaling();
@@ -1765,11 +2523,26 @@ static void CheckPrivate2()
 
 	CheckSaveStrLen();
 	CheckLoadStrLen();
+	CheckLoadDivF();
 	CheckReload();
 	CheckSaveValidGraph(scr);
 	CheckNotInDocs();
 	CheckCircleShape();
+	CheckAADraw();
 	CheckIgnoreDrawGraphColor(scr);
+	CheckBlendModes(scr);
+	{
+		const int prevMode = GetDrawMode();
+		SetDrawMode(DX_DRAWMODE_NEAREST);
+		SetDrawBright(255, 255, 255);
+		CheckAllBlendModes(scr);
+		CheckSpineScreen(scr);
+		CheckBlendGraphPMA(scr);
+		CheckBlendGraphOrder(scr);
+		CheckAAEdgePMA(scr);
+		SetDrawMode(prevMode);
+		SetDrawScreen(scr);
+	}
 
 	DeleteMaskScreen();
 	CreateMaskScreen();
