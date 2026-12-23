@@ -148,24 +148,8 @@ int GetDrawArea(RECT* Rect);
 int SetDrawAreaFull(void);
 
 // ---- Zバッファ ----
-// Zバッファの設定( 2D描画と3D描画の両方に反映する。前と同じ値なら何もしない )
-// Zバッファを有効にするか( 既定 FALSE )
-int SetUseZBufferFlag(int Flag);
-// Zバッファに書き込むか( 既定 FALSE )
-int SetWriteZBufferFlag(int Flag);
-// Z値の比較モード( DX_CMP_* 。既定 DX_CMP_LESSEQUAL )
-int SetZBufferCmpType(int CmpType);
-// Zバイアス( 既定 0 )
-int SetZBias(int Bias);
-// 3D描画だけに反映する版
-int SetUseZBuffer3D(int Flag);
-int SetWriteZBuffer3D(int Flag);
-int SetZBufferCmpType3D(int CmpType);
-int SetZBias3D(int Bias);
 // 2D描画のZ値( 既定 0.2 )
 int SetDrawZ(float Z);
-// Z値を反転した方式( リバースZ )にするか( 初期化前のみ有効。初期化後は -1。既定 FALSE )
-int SetUseReversedZ(int Flag);
 
 // ToZBuffer 系関数の WriteZMode
 // 書き込めないようにマスクする
@@ -222,7 +206,12 @@ int GetDrawBright(int* Red, int* Green, int* Blue);
 int GetDrawMode(void);
 int GetBackgroundColor(int* Red, int* Green, int* Blue, int* Alpha);
 
-
-
-
-
+// Zバッファの設定( 2D描画と3D描画の両方に反映する。前と同じ値なら何もしない )
+// Zバッファを有効にするか( 既定 FALSE )
+int SetUseZBufferFlag(int Flag);
+// Zバッファに書き込むか( 既定 FALSE )
+int SetWriteZBufferFlag(int Flag);
+// Z値の比較モード( DX_CMP_* 。既定 DX_CMP_LESSEQUAL )
+int SetZBufferCmpType(int CmpType);
+// Zバイアス( 既定 0 )
+int SetZBias(int Bias);

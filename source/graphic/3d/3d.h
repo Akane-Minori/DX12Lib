@@ -1,18 +1,8 @@
 ﻿#pragma once
 
 #include "../../system/types.h"
+#include "../image/image.h"    // VERTEX2D
 #include "camera/camera.h"
+#include "light/light.h"
+#include "polygon/polygon.h"
 
-struct VERTEX3D
-{
-    // 座標
-    VECTOR pos;
-    // 法線
-    VECTOR norm;
-    // ディフューズカラー
-    COLOR_U8 dif;
-    // スペキュラカラー
-    COLOR_U8 spc;
-    // テクスチャ座標
-    float u, v;
-};

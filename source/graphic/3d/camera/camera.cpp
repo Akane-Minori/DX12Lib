@@ -1,6 +1,6 @@
 ﻿// 3D のカメラと、変換行列( 本家の DxGraphics の「カメラ関数」 )
 // 式は本家のまま。足す順、掛ける順を変えない。
-// ( まだ 3D の描画が無いので、行列を変えたときに、溜まっている描画を出す処理は入れていない )
+// ( まだ 3D の描画が無いので、3D の行列を変えたときに、溜まっている描画を出す処理は入れていない。2D の行列は出す )
 
 #pragma fp_contract(off)
 
@@ -11,6 +11,7 @@
 #include "../../../system/math/math.h"
 #include "../../draw_setting/draw_setting_internal.h"
 #include "../../screen/screen.h"
+#include "../../graphic_internal.h"
 
 #define CAMERA_PI			(3.1415926535897932384626433832795 )
 #define DEFAULT_FOV			(60.0F * 3.1415926535897932384626433832795F / 180.0F)
@@ -67,6 +68,13 @@ struct CameraSetting
 
 static CameraDrawSetting g_Draw;
 static CameraSetting g_Camera;
+// 行列を設定するたびに増える番号
+static unsigned int g_MatrixSerial = 0;
+
+unsigned int Camera_GetMatrixSerial() { return g_MatrixSerial; }
+// SetTransformTo2D の行列
+static int g_Valid2DMatrix = FALSE;
+static MATRIX g_2DMatrix;
 
 static VECTOR_D VGetD(double x, double y, double z) { VECTOR_D r = { x, y, z }; return r; }
 static VECTOR_D VConvFtoD(VECTOR v) { return VGetD(v.x, v.y, v.z); }
@@ -290,6 +298,7 @@ static int Graphics_DrawSetting_SetTransformToProjection_Direct( const MATRIX_D 
 	// データを保存
 	g_Draw.ProjectionMatrix = *Matrix ;
 	ConvertMatrixDtoF( &g_Draw.ProjectionMatrixF, &g_Draw.ProjectionMatrix ) ;
+	g_MatrixSerial++ ;
 	g_Draw.ValidBlend3DMatrix = FALSE ;
 
 	// 全ての３Ｄ行列を掛け合わせた行列を更新
@@ -726,6 +735,7 @@ int SetTransformToWorld( const MATRIX *Matrix )
 	// データを保存
 	g_Draw.WorldMatrixF = *Matrix ;
 	ConvertMatrixFtoD( &g_Draw.WorldMatrix, &g_Draw.WorldMatrixF ) ;
+	g_MatrixSerial++ ;
 	g_Draw.ValidBlend3DMatrix = FALSE ;
 
 	// 全ての３Ｄ行列を掛け合わせた行列を更新
@@ -741,6 +751,7 @@ int SetTransformToWorldD( const MATRIX_D *Matrix )
 	// データを保存
 	g_Draw.WorldMatrix = *Matrix ;
 	ConvertMatrixDtoF( &g_Draw.WorldMatrixF, &g_Draw.WorldMatrix ) ;
+	g_MatrixSerial++ ;
 	g_Draw.ValidBlend3DMatrix = FALSE ;
 
 	// 全ての３Ｄ行列を掛け合わせた行列を更新
@@ -772,6 +783,7 @@ int SetTransformToView( const MATRIX *Matrix )
 	// データを保存
 	g_Draw.ViewMatrixF      = *Matrix ;
 	ConvertMatrixFtoD( &g_Draw.ViewMatrix, &g_Draw.ViewMatrixF ) ;
+	g_MatrixSerial++ ;
 	g_Draw.ValidBlend3DMatrix = FALSE ;
 
 	// 全ての３Ｄ行列を掛け合わせた行列を更新
@@ -787,6 +799,7 @@ int SetTransformToViewD( const MATRIX_D *Matrix )
 	// データを保存
 	g_Draw.ViewMatrix       = *Matrix ;
 	ConvertMatrixDtoF( &g_Draw.ViewMatrixF, &g_Draw.ViewMatrix ) ;
+	g_MatrixSerial++ ;
 	g_Draw.ValidBlend3DMatrix = FALSE ;
 
 	// 全ての３Ｄ行列を掛け合わせた行列を更新
@@ -844,6 +857,7 @@ int SetTransformToViewport( const MATRIX *Matrix )
 	// データを保存
 	g_Draw.ViewportMatrixF   = *Matrix ;
 	ConvertMatrixFtoD( &g_Draw.ViewportMatrix, &g_Draw.ViewportMatrixF ) ;
+	g_MatrixSerial++ ;
 	g_Draw.ValidBlend3DMatrix = FALSE ;
 
 	// 全ての３Ｄ行列を掛け合わせた行列を更新
@@ -859,6 +873,7 @@ int SetTransformToViewportD( const MATRIX_D *Matrix )
 	// データを保存
 	g_Draw.ViewportMatrix   = *Matrix ;
 	ConvertMatrixDtoF( &g_Draw.ViewportMatrixF, &g_Draw.ViewportMatrix ) ;
+	g_MatrixSerial++ ;
 	g_Draw.ValidBlend3DMatrix = FALSE ;
 
 	// 全ての３Ｄ行列を掛け合わせた行列を更新
@@ -1743,11 +1758,45 @@ VECTOR_D ConvScreenPosToWorldPos_ZLinearD( VECTOR_D ScreenPos )
 	return WorldPos ;
 }
 
+// ---- 2D 描画の変換行列 ---------------------------------------------------------------------
+
+int SetTransformTo2D( const MATRIX *Matrix )
+{
+	// 描画待機している描画物を、変える前の行列で描く
+	FlushCurrentBatch();
+	g_Valid2DMatrix = TRUE;
+	g_2DMatrix = *Matrix;
+	return 0;
+}
+
+int SetTransformTo2DD( const MATRIX_D *Matrix )
+{
+	MATRIX MatrixF;
+	ConvertMatrixDtoF( &MatrixF, Matrix );
+	return SetTransformTo2D( &MatrixF );
+}
+
+int ResetTransformTo2D( void )
+{
+	FlushCurrentBatch();
+	g_Valid2DMatrix = FALSE;
+	CreateIdentityMatrix( &g_2DMatrix );
+	return 0;
+}
+
+bool Camera_Get2DMatrix( MATRIX *Out )
+{
+	if (g_Valid2DMatrix) *Out = g_2DMatrix;
+	else CreateIdentityMatrix( Out );
+	return g_Valid2DMatrix != FALSE;
+}
+
 // ---- 初期化 --------------------------------------------------------------------------------
 
 void Camera_Initialize()
 {
 	std::memset(&g_Draw, 0, sizeof(g_Draw));
+	g_MatrixSerial++;
 	std::memset(&g_Camera, 0, sizeof(g_Camera));
 	g_Draw.ProjectionMatrixMode = 0;
 	g_Draw.ProjNear = 10.0;
@@ -1757,6 +1806,8 @@ void Camera_Initialize()
 	g_Draw.ProjSize = 1.0;
 	CreateIdentityMatrixD(&g_Draw.ProjMatrix);
 	g_Draw.Draw3DScale = 1.0f;
+	g_Valid2DMatrix = FALSE;
+	CreateIdentityMatrix(&g_2DMatrix);
 }
 
 void Camera_SetupDefault()
@@ -1788,3 +1839,5 @@ void Camera_SetupDefault()
 	SetupCamera_Perspective(DEFAULT_FOV);
 	SetCameraNearFar(D * 0.1f + DEFAULT_NEAR, D + DEFAULT_FAR);
 }
+
+

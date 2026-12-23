@@ -1,4 +1,6 @@
-#include "primitive.h"
+﻿#include "primitive.h"
+#include "../image/image_internal.h"    // PolyDraw2D
+#include "../3d/3d_internal.h"
 #include "../draw_setting/draw_setting.h"
 #include "../draw_setting/draw_setting_internal.h"
 #include "../../system/system_internal.h"
@@ -9,6 +11,7 @@
 #include <cstring>
 #include <vector>
 #include "primitive_internal.h"
+#include "../3d/camera/camera_internal.h"
 
 // ------------------------------------------------------------------------------------------------
 // 16進数を配列に変換
@@ -37,14 +40,15 @@ static void ColorToFloat4(unsigned int Color, float out[4])
 // 図形バッチに頂点を積む
 // ------------------------------------------------------------------------------------------------
 // 頂点を積む前の、バッチの切り替え
-static void PrepareTriangleBatch(size_t vertexCount, int blend)
+static void PrepareTriangleBatch(size_t vertexCount, int blend, int cull)
 {
 	const int alphaTest = DrawSetting_GetAlphaTestKey();
-	bool needFlush = (g_BatchKind != BatchKind::Triangle) || (g_BatchBlend != blend) || (g_BatchAlphaTest != alphaTest)
+	bool needFlush = (g_BatchKind != BatchKind::Triangle) || (g_BatchBlend != blend) || (g_BatchAlphaTest != alphaTest) || (g_BatchCull != cull)
 		|| (g_TriangleBatchCount + vertexCount > MaxPrimitiveVertexCount);
 	if (needFlush) FlushCurrentBatch();
 
 	g_BatchKind = BatchKind::Triangle;
+	g_BatchCull = cull;
 	g_BatchBlend = blend;
 	g_BatchAlphaTest = alphaTest;
 }
@@ -62,9 +66,9 @@ static void PrepareLineBatch(size_t vertexCount, int blend)
 }
 
 // 頂点を vertexCount 個、バッチに足す。書き込み先( GPU のバッファ )を返す。このフレームの領域が一杯なら nullptr( 個数は数える )
-ColorVertex2D* GraphicPrimitive_ReserveTriangles(size_t vertexCount, int blend)
+ColorVertex2D* GraphicPrimitive_ReserveTriangles(size_t vertexCount, int blend, int cull)
 {
-	PrepareTriangleBatch(vertexCount, blend);
+	PrepareTriangleBatch(vertexCount, blend, cull);
 	const UINT index = g_TriangleVBUsed + g_TriangleBatchCount;
 	g_TriangleBatchCount += (UINT)vertexCount;
 	if (index + vertexCount > (g_FrameSlot + 1) * MaxFrameTriangleVertexCount) return nullptr;
@@ -568,7 +572,11 @@ int DrawRoundRect(int x1, int y1, int x2, int y2, int rx, int ry, unsigned int C
 	// 塗り：DrawBox 3個( 中央、左、右 )。線：描画範囲を絞って DrawBox の枠を3回。
 	// 4隅：描画範囲を角に絞って、楕円を描く( 中心は右が x2-rx-1、下が y2-ry-1 )。
 	// ※ 線の3回は、本家と同じく元の描画範囲と重ねずに SetDrawArea する( 範囲の外にもはみ出る )
-	// ※ 2D行列は、こちらに無いので、AA版への切り替えは無し
+	// 2D の変換行列があるときは、本家と同じく AA 版で描く
+	MATRIX matrix2D;
+	if (Camera_Get2DMatrix(&matrix2D))
+		return DrawRoundRectAA((float)x1, (float)y1, (float)x2, (float)y2, (float)rx, (float)ry, 16, Color, FillFlag, 1.0f);
+
 	// 元の描画範囲を保存( 描画先全体のままなら full )
 	RECT backup = { 0, 0, 0, 0 };
 	const bool full = !DrawSetting_GetDrawArea(&backup);
@@ -706,7 +714,7 @@ int DrawBoxSet(const RECTDATA* RectData, int Num)
 	for (int i = 0; i < Num; i += SetDrawChunk)
 	{
 		const int n = (Num - i) < SetDrawChunk ? (Num - i) : SetDrawChunk;
-		ColorVertex2D* d = GraphicPrimitive_ReserveTriangles((size_t)n * 6, blend);
+		ColorVertex2D* d = GraphicPrimitive_ReserveTriangles((size_t)n * 6, blend, Culling_GetDrawMode());
 		if (d == nullptr) continue;
 		for (int j = 0; j < n; j++)
 		{
@@ -1113,5 +1121,8 @@ unsigned int GetPixel(int x, int y)
 	return 0xff000000u | ((unsigned int)rgba[0] << 16) | ((unsigned int)rgba[1] << 8) | (unsigned int)rgba[2];
 }
 
-
-
+// ２Ｄプリミティブの描画
+int DrawPrimitive2D(const VERTEX2D* VertexArray, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag)
+{
+	return PolyDraw2D(VertexArray, VertexNum, nullptr, false, 0, PrimitiveType, GrHandle, TransFlag);
+}

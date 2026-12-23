@@ -1,6 +1,8 @@
 ﻿#include "draw_setting.h"
 // シグネチャの整合性チェックのため
 #include "draw_setting_internal.h"
+#include "../3d/3d.h"
+#include "../3d/3d_internal.h"
 #include "../graphic_internal.h"
 #include "../screen/screen.h"
 #include "../screen/screen_internal.h"
@@ -19,8 +21,8 @@ static int g_AlphaTestParam = 0;
 // SetIgnoreDrawGraphColor の値( 0 以外：画像の RGB を無視する )
 static int g_IgnoreGraphColor = FALSE;
 
-// 2D の Zバッファの設定( 3D は別に持つ。定義は graphic/3d/3d.cpp。値は、渡されたまま持つ )
-// ( 設定する関数は、graphic/3d/3d.cpp にある。draw_setting_internal.h に extern がある )
+// 2D の Zバッファの設定( 3D は別に持つ。定義は graphic/3d/polygon/polygon.cpp。値は、渡されたまま持つ )
+// ( 設定する関数は、このファイルと graphic/3d/polygon/polygon.cpp にある。draw_setting_internal.h に extern がある )
 int g_ZEnable2D = FALSE, g_ZWrite2D = FALSE, g_ZCmpType2D = DX_CMP_LESSEQUAL, g_ZBias2D = 0;
 static float g_DrawZ = 0.2f;
 int g_ReversedZ = FALSE;
@@ -513,3 +515,41 @@ bool DrawSetting_GetBlendGraph(BlendGraphSetting* Setting)
 void DrawSetting_GetBlendGraphRaw(BlendGraphSetting* Setting) { *Setting = g_BlendGraph; }
 void DrawSetting_SetBlendGraphRaw(const BlendGraphSetting& Setting) { g_BlendGraph = Setting; }
 
+// ------------------------------------------------------------------------------------------------
+// Zバッファの設定( 本家と同じ：前と同じ値なら何もしない。変えるときは、溜まっている描画を先に出す。2D と 3D の両方に反映する )
+// ------------------------------------------------------------------------------------------------
+int SetUseZBufferFlag(int Flag)
+{
+	if (g_ZEnable2D == Flag && g_ZEnable3D == Flag) return 0;
+	FlushCurrentBatch();
+	g_ZEnable2D = Flag;
+	g_ZEnable3D = Flag;
+	return 0;
+}
+
+int SetWriteZBufferFlag(int Flag)
+{
+	if (g_ZWrite2D == Flag && g_ZWrite3D == Flag) return 0;
+	FlushCurrentBatch();
+	g_ZWrite2D = Flag;
+	g_ZWrite3D = Flag;
+	return 0;
+}
+
+int SetZBufferCmpType(int CmpType)
+{
+	if (g_ZCmpType2D == CmpType && g_ZCmpType3D == CmpType) return 0;
+	FlushCurrentBatch();
+	g_ZCmpType2D = CmpType;
+	g_ZCmpType3D = CmpType;
+	return 0;
+}
+
+int SetZBias(int Bias)
+{
+	if (g_ZBias2D == Bias && g_ZBias3D == Bias) return 0;
+	FlushCurrentBatch();
+	g_ZBias2D = Bias;
+	g_ZBias3D = Bias;
+	return 0;
+}

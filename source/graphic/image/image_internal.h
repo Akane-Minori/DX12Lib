@@ -1,5 +1,7 @@
-#pragma once
+﻿#pragma once
 #include <d3d12.h>
+#include <memory>
+#include <string>
 #include <vector>
 #include <wrl/client.h>
 
@@ -43,6 +45,18 @@ struct ImageInstanceData
 	float BlendOriginX, BlendOriginY, BlendWidth, BlendHeight;
 	// instData7( ブレンド画像の、テクスチャ内の矩形。0〜1 )
 	float BlendUvLeft, BlendUvTop, BlendUvWidth, BlendUvHeight;
+};
+
+// 画像の読み込み元( 本家の IMAGEDATA_READBASE。デフォルトの復元で、ここから読み直す )。派生ハンドルは、元と同じものを共有する
+struct GraphicImageReadBase
+{
+	// ファイルから読み込んだ場合のフルパス( メモリからの場合は空 )
+	std::string FileName;
+	// メモリから読み込んだ場合の、ファイルイメージの控え
+	std::vector<unsigned char> MemImage;
+	// 読み込んだときの設定
+	bool ReverseFlag;
+	bool ConvertPremultipliedAlpha;
 };
 
 // 読み込んだ画像1枚分の情報
@@ -100,6 +114,13 @@ struct GraphicHandleData
 	// 専用のZバッファの形式( 0：16ビット、1：24ビット、2：32ビット。calloc で 0 のとき 16 ビット )
 	int ZBufferFormat;
 	D3D12_RESOURCE_STATES CurrentState;
+	// 読み込み元( MakeGraph、MakeScreen の画像は、空 )と、このハンドルの左上の、読み込み元の画像内の位置
+	std::shared_ptr<const GraphicImageReadBase> ReadBase;
+	int UseBaseXI;
+	int UseBaseYI;
+	// 作ったときの透過色( 0xRRGGBB )と、ブレンド画像かどうか( 本家と同じく、復元でも、この値を使う )
+	int TransColor;
+	bool BlendGraphFlag;
 };
 
 // 派生ハンドルの位置と大きさを float で得る( 整数の派生ハンドルは、整数の値を float にして返す )
@@ -183,6 +204,15 @@ int GraphicImage_UpdateRegion(int GrHandle, int X, int Y, int Width, int Height,
 // 画像を RGBA8 で読み込む( 反転・透過色・ブレンド画像・乗算済みα の処理まで済み )。戻り値は stbi_image_free で解放する。失敗は nullptr
 unsigned char* GraphicImage_LoadPixels(const char* FileName, bool Reverse, const void* FileImage, int FileImageSize, int* pWidth, int* pHeight);
 
+// 読み込み元を作る( 今の読み込み設定を控える )。FileImage が nullptr なら、FileName のファイル。控えない設定なら nullptr
+std::shared_ptr<const GraphicImageReadBase> GraphicImage_MakeReadBase(const char* FileName, bool Reverse, const void* FileImage, int FileImageSize);
+// 今の透過色とブレンド画像の設定を、ハンドルに控える
+void GraphicImage_SetCreateColorInfo(GraphicHandleData* pHandle);
+// ハンドルの透過色とブレンド画像の設定で、画素を読む( 透過色を使うかと、乗算済みαは今の設定。本家の Reload と同じ )
+unsigned char* GraphicImage_LoadHandlePixels(const GraphicHandleData& Handle, const char* FileName, bool Reverse, const void* FileImage, int FileImageSize, int* pWidth, int* pHeight);
+// 読み込み元から画素を読み直す( 透過色の色とブレンド画像はハンドルの値、透過色を使うかは今の設定。本家と同じ )。戻り値は stbi_image_free で解放する。失敗は nullptr
+unsigned char* GraphicImage_LoadReadBasePixels(const GraphicHandleData& Handle, int* pWidth, int* pHeight);
+
 // ---- ポリゴン描画用( DrawPolygon 系。image_polygon.cpp ) ----
 // 頂点1つ分( 頂点バッファにそのまま積む。44 バイト )
 struct PolyVertex
@@ -220,7 +250,7 @@ int GraphicImage_PauseGraphFlipCancel();
 // ProcessMessage から呼ぶ：非アクティブになったとき、また、非アクティブの間に再描画が必要になったとき( SetAlwaysRunFlag が FALSE で最小化されていない )に、画像を出す
 void GraphicImage_PauseGraphUpdate();
 // ポリゴン描画用の描画設定(PSO)を取得する( 作り方は GraphicImage_GetPSO と同じ )
-ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0);
+ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0, int Cull = 0);
 
 // 画像描画用のバッチに矩形を積む(image_draw.cppから呼ぶ)
 // ( 直前と同じテクスチャ・同じブレンド設定の場合は自動的に1回のDrawInstancedにまとめられる。
@@ -275,3 +305,5 @@ static inline D3D12_SHADER_BYTECODE GraphicImage_SelectPS(int Blend)
 	default: return { g_ImagePS, sizeof(g_ImagePS) };
 	}
 }
+
+

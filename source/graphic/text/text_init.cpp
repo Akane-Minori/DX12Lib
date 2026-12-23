@@ -476,6 +476,49 @@ int DeleteFontToHandle(int FontHandle)
 }
 
 // 全てのフォントハンドルを削除して、既定のフォントを、今の設定で作り直す
+int InitCacheFontToHandle()
+{
+	HandleTable* table = GraphicText_GetTable();
+	if (table == nullptr || table->InitializeFlag == 0) return -1;
+
+	// 作り直すと添字の範囲が変わることがあるので、AreaMax は毎回読む( 本家と同じ )
+	for (int i = table->AreaMin; i <= table->AreaMax; i++)
+	{
+		const FontHandleData* data = (const FontHandleData*)table->Handle[i];
+		if (data == nullptr) continue;
+
+		// 削除するとデータが無くなるので、先に控える
+		char fontName[FONT_NAME_BUFFER_SIZE];
+		std::memcpy(fontName, data->FontName, sizeof(fontName));
+		const int handle = data->Info.Handle;
+		const int size = data->Size;
+		const int thick = data->Thick;
+		const int fontType = data->FontType;
+		const int charSet = data->CharSet;
+		const int edgeSize = data->EdgeSize;
+		const int italic = data->Italic;
+		const int space = data->Space;
+		const int lineSpaceValid = data->LineSpaceValid;
+		const int lineSpace = data->LineSpace;
+		const int useCharCodeFormat = data->UseCharCodeFormat;
+
+		// 本家と同じく、一度削除する( SetFontLostFlag の変数は TRUE になる。既定のフォントは、次に使うときに別に作られる )
+		HandleTable_Sub(table, handle, 0, 0);
+		if (CreateFontHandle(fontName, size, thick, fontType, charSet, edgeSize, italic, handle) == -1) continue;
+
+		FontHandleData* created = (FontHandleData*)HandleTable_Find(table, handle);
+		if (created == nullptr) continue;
+		created->Space = space;
+		if (lineSpaceValid)
+		{
+			created->LineSpaceValid = 1;
+			created->LineSpace = lineSpace;
+		}
+		created->UseCharCodeFormat = useCharCodeFormat;
+	}
+	return 0;
+}
+
 int InitFontToHandle(void)
 {
 	HandleTable* table = GraphicText_GetTable();
@@ -595,4 +638,5 @@ int SetDefaultFontStateWithStrLen(const char* FontName, size_t FontNameLength, i
 	std::free(name);
 	return result;
 }
+
 

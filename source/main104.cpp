@@ -3,9 +3,11 @@
 // 引数なしで 1 回実行して、「camera:」の行を貼ってください( リバースＺ と通常の両方を確認します )。
 // ================================================================================================
 #include "DxLib.h"
+#include "graphic/3d/3d_internal.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <process.h>
 
 #pragma fp_contract(off)
@@ -2276,6 +2278,672 @@ static int CheckExtra(int Screen)
 	return ng;
 }
 
+// テスト用の BMP( 24 ビット、32x32。左半分が色 A、右半分が色 B )を書く
+static bool WriteTestBmp(const char* Name, unsigned int A, unsigned int B)
+{
+	unsigned char f[54 + 32 * 32 * 3] = { 'B', 'M' };
+	const unsigned int head[] = { (unsigned int)sizeof(f), 0, 54, 40, 32, 32 };
+	std::memcpy(f + 2, head, sizeof(head));
+	f[26] = 1; f[28] = 24;
+	for (int y = 0; y < 32; y++)
+		for (int x = 0; x < 32; x++)
+		{
+			const unsigned int c = x < 16 ? A : B;
+			std::memcpy(f + 54 + (y * 32 + x) * 3, &c, 3);
+		}
+	FILE* fp = nullptr;
+	if (fopen_s(&fp, Name, "wb") != 0) return false;
+	const bool ok = fwrite(f, 1, sizeof(f), fp) == sizeof(f);
+	fclose(fp);
+	return ok;
+}
+
+// 画像を裏画面に描いて、左右の半分の中央の色を比べる
+static int CheckColor(int GrHandle, int Width, unsigned int Left, unsigned int Right)
+{
+	ClearDrawScreen();
+	DrawGraph(0, 0, GrHandle, FALSE);
+	const unsigned int l = (unsigned int)GetPixel(Width / 4, 8) & 0xFFFFFF;
+	const unsigned int r = (unsigned int)GetPixel(Width * 3 / 4, 8) & 0xFFFFFF;
+	return (l == Left && r == Right) ? 0 : 1;
+}
+
+// 内部の関数( メモリ上の画像ファイルから画像を作る。image_load.cpp )
+int GraphicImage_CreateFromMemory(const void* FileImage, int FileImageSize);
+
+// 白地に透過ありで描いて、左右の色を比べる
+static int CheckTrans(int GrHandle, unsigned int Left, unsigned int Right)
+{
+	ClearDrawScreen();
+	DrawBox(0, 0, 32, 32, GetColor(255, 255, 255), TRUE);
+	DrawGraph(0, 0, GrHandle, TRUE);
+	const unsigned int l = (unsigned int)GetPixel(8, 8) & 0xFFFFFF;
+	const unsigned int r = (unsigned int)GetPixel(24, 8) & 0xFFFFFF;
+	return (l == Left && r == Right) ? 0 : 1;
+}
+
+// 読み込み元を控えない設定、透過色、ブレンド画像、メモリ、復元前の描画を確認する
+static int CheckRestoreSetting()
+{
+	const unsigned int red = 0xFF0000, green = 0x00FF00, white = 0xFFFFFF, gray = 0x0A141E;
+	const char* a = "restore104_c.bmp";
+	int ng = 0;
+	SetDrawScreen(DX_SCREEN_BACK);
+	if (!WriteTestBmp(a, green, red)) ng++;
+
+	// 読み込み元を控えない
+	if (SetUseGraphBaseDataBackup(FALSE) != 0 || GetUseGraphBaseDataBackup() != FALSE) ng++;
+	const int noBackup = LoadGraph(a);
+	if (SetUseGraphBaseDataBackup(TRUE) != 0 || GetUseGraphBaseDataBackup() != TRUE) ng++;
+
+	// 透過色( 緑 )とブレンド画像。読み込んだ後で、透過色を変える
+	SetTransColor(0, 255, 0);
+	const int trans = LoadGraph(a);
+	const int blend = LoadBlendGraph(a);
+	SetTransColor(0, 0, 0);
+
+	// メモリから
+	unsigned char file[54 + 32 * 32 * 3];
+	FILE* fp = nullptr;
+	if (fopen_s(&fp, a, "rb") != 0 || fread(file, 1, sizeof(file), fp) != sizeof(file)) ng++;
+	if (fp != nullptr) fclose(fp);
+	const int memory = GraphicImage_CreateFromMemory(file, (int)sizeof(file));
+	std::memset(file, 0, sizeof(file));	// 控えから復元できること
+
+	const int all[] = { noBackup, trans, blend, memory };
+	for (const int h : all) if (FillGraph(h, 10, 20, 30, 255) != 0) ng++;
+
+	// 復元の前に描いた絵は、変わらない
+	ClearDrawScreen();
+	DrawGraph(0, 0, memory, FALSE);
+	if (RunRestoreShred() != 0) ng++;
+	if (((unsigned int)GetPixel(8, 8) & 0xFFFFFF) != gray) ng++;
+
+	ng += CheckColor(noBackup, 32, gray, gray);
+	ng += CheckColor(memory, 32, green, red);
+	ng += CheckTrans(trans, white, red);
+	ng += CheckTrans(blend, white, red);
+
+	// Reload は、作ったときの透過色( 緑 )を使う。今の透過色は黒
+	SetTransColor(0, 255, 0);
+	const int made = MakeGraph(32, 32);
+	SetTransColor(0, 0, 0);
+	if (ReloadGraph(a, trans) != 0 || ReloadGraph(a, made) != 0) ng++;
+	ng += CheckTrans(trans, white, red);
+	ng += CheckTrans(made, white, red);
+	DeleteGraph(made);
+
+	// 透過色を使わない設定で復元すると、透過色は抜けない
+	if (SetUseTransColor(FALSE) != 0 || RunRestoreShred() != 0) ng++;
+	ng += CheckTrans(trans, green, red);
+	SetUseTransColor(TRUE);
+
+	std::remove(a);
+	for (const int h : all) DeleteGraph(h);
+	printf("camera: restore ( setting ) : %s ( NG %d )\n", ng == 0 ? "OK" : "NG", ng);
+	return ng;
+}
+
+// デフォルトの復元を、描画結果で確認する
+static int CheckRestore()
+{
+	const unsigned int red = 0xFF0000, green = 0x00FF00, blue = 0x0000FF, white = 0xFFFFFF;
+	const char* a = "restore104_a.bmp";
+	const char* b = "restore104_b.bmp";
+	int ng = 0;
+	SetDrawScreen(DX_SCREEN_BACK);
+	if (!WriteTestBmp(a, red, green) || !WriteTestBmp(b, blue, white)) ng++;
+
+	const int plain = LoadGraph(a);
+	const int reverse = LoadReverseGraph(a);
+	const int derived = DerivationGraph(16, 0, 16, 32, plain);
+	int div[2] = { -1, -1 };
+	LoadDivGraph(a, 2, 2, 1, 16, 32, div);
+	const int reloaded = LoadGraph(a);
+	if (ReloadGraph(b, reloaded) != 0) ng++;
+
+	const int all[] = { plain, reverse, div[0], div[1], reloaded };
+	for (const int h : all) if (FillGraph(h, 10, 20, 30, 255) != 0) ng++;
+	ng += CheckColor(plain, 32, 0x0A141E, 0x0A141E);	// 塗れていること
+
+	if (SetRestoreGraphCallback(nullptr) != 0 || RunRestoreShred() != 0) ng++;
+	ng += CheckColor(plain, 32, red, green);
+	ng += CheckColor(reverse, 32, green, red);
+	ng += CheckColor(derived, 16, green, green);
+	ng += CheckColor(div[0], 16, red, red);
+	ng += CheckColor(div[1], 16, green, green);
+	ng += CheckColor(reloaded, 32, blue, white);
+
+	// ファイルが無くなった画像は、そのまま
+	std::remove(a);
+	FillGraph(plain, 10, 20, 30, 255);
+	if (RunRestoreShred() != 0) ng++;
+	ng += CheckColor(plain, 32, 0x0A141E, 0x0A141E);
+	ng += CheckColor(reloaded, 32, blue, white);
+	std::remove(b);
+
+	DeleteGraph(plain); DeleteGraph(reverse); DeleteGraph(derived);
+	DeleteGraph(div[0]); DeleteGraph(div[1]); DeleteGraph(reloaded);
+	printf("camera: restore ( default RunRestoreShred ) : %s ( NG %d )\n", ng == 0 ? "OK" : "NG", ng);
+	return ng;
+}
+
+// 画面の左上の範囲に、黒でない点があるか
+static bool HasDrawnPixel(int Width, int Height)
+{
+	for (int y = 0; y < Height; y++)
+		for (int x = 0; x < Width; x++)
+			if ((GetPixel(x, y) & 0xFFFFFF) != 0) return true;
+	return false;
+}
+
+// RunRestoreShred がフォントを作り直すことを確認する
+static int CheckRestoreFont()
+{
+	int ng = 0;
+	static int lost;
+	const int font = CreateFontToHandle(nullptr, 24, 4);
+	if (SetFontSpaceToHandle(3, font) != 0 || SetFontLineSpaceToHandle(40, font) != 0) ng++;
+	if (SetFontLostFlag(font, &lost) != 0 || lost != 0) ng++;
+	const int width = GetDrawStringWidthToHandle("ABC", 3, font);
+	const int defaultFont = GetDefaultFontHandle();
+
+	if (SetRestoreGraphCallback(OnRestore) != 0 || RunRestoreShred() != 0) ng++;
+	SetRestoreGraphCallback(nullptr);
+
+	if (CheckFontHandleValid(font) != 1) ng++;
+	if (GetFontSpaceToHandle(font) != 3) ng++;
+	if (GetFontLineSpaceToHandle(font) != 40) ng++;
+	if (GetDrawStringWidthToHandle("ABC", 3, font) != width) ng++;
+	// 本家は一度削除して作り直すので、LostFlag は TRUE になる
+	if (lost != 1) ng++;
+	// 前の既定のフォントは普通のフォントとして残り、既定のフォントは別に作られる
+	if (CheckFontHandleValid(defaultFont) != 1 || GetDefaultFontHandle() == defaultFont) ng++;
+
+	SetDrawScreen(DX_SCREEN_BACK);
+	ClearDrawScreen();
+	DrawStringToHandle(0, 0, "ABC", GetColor(255, 255, 255), font);
+	if (!HasDrawnPixel(64, 32)) ng++;
+
+	DeleteFontToHandle(font);
+	printf("camera: restore ( font ) : %s ( NG %d )\n", ng == 0 ? "OK" : "NG", ng);
+	return ng;
+}
+
+// ( x, y ) の色が、描いた白か
+static bool IsWhite(int x, int y) { return (GetPixel(x, y) & 0xFFFFFF) == 0xFFFFFF; }
+
+// SetUseBackCulling を確認する。右回りと左回りの三角形を描いて、消える方が本家と同じかを調べる
+static int CheckCulling()
+{
+	int ng = 0;
+	const unsigned int white = GetColor(255, 255, 255);
+	SetDrawScreen(DX_SCREEN_BACK);
+
+	// 右回り( 画面上 )と、左回りの頂点
+	const float pos[2][3][2] = { { { 0, 0 }, { 40, 0 }, { 0, 40 } }, { { 0, 0 }, { 0, 40 }, { 40, 0 } } };
+	VERTEX2D v2[2][3];
+	VERTEX v[2][3];
+	std::memset(v2, 0, sizeof(v2));
+	std::memset(v, 0, sizeof(v));
+	for (int w = 0; w < 2; w++)
+	{
+		for (int i = 0; i < 3; i++)
+		{
+			v2[w][i].pos = VGet(pos[w][i][0], pos[w][i][1], 0.0f);
+			v2[w][i].rhw = 1.0f;
+			v2[w][i].dif = GetColorU8(255, 255, 255, 255);
+			v[w][i].x = pos[w][i][0];
+			v[w][i].y = pos[w][i][1];
+			v[w][i].r = v[w][i].g = v[w][i].b = v[w][i].a = 255;
+		}
+	}
+	const unsigned short index[3] = { 0, 1, 2 };
+	const unsigned int index32[3] = { 0, 1, 2 };
+
+	auto check = [&](const char* name, int mode, int winding, bool visible, const std::function<void()>& draw)
+	{
+		ClearDrawScreen();
+		draw();
+		if (IsWhite(10, 10) != visible)
+		{
+			printf("camera: culling %s ( mode %d, winding %d ) : NG\n", name, mode, winding);
+			ng++;
+		}
+	};
+
+	// 0：なし、1：左回りを消す、2：右回りを消す。それ以外の値は、なし
+	for (int mode = 0; mode <= 3; mode++)
+	{
+		if (SetUseBackCulling(mode) != 0 || GetUseBackCulling() != mode) ng++;
+		for (int w = 0; w < 2; w++)
+		{
+			const bool visible = !((mode == DX_CULLING_LEFT && w == 1) || (mode == DX_CULLING_RIGHT && w == 0));
+			check("DrawPolygon", mode, w, visible, [&] { DrawPolygon(v[w], 1, DX_NONE_GRAPH, FALSE); });
+			check("DrawPolygon2D", mode, w, visible, [&] { DrawPolygon2D(v2[w], 1, DX_NONE_GRAPH, FALSE); });
+			check("DrawPolygonIndexed2D", mode, w, visible, [&] { DrawPolygonIndexed2D(v2[w], 3, index, 1, DX_NONE_GRAPH, FALSE); });
+			check("DrawPolygon32bitIndexed2D", mode, w, visible, [&] { DrawPolygon32bitIndexed2D(v2[w], 3, index32, 1, DX_NONE_GRAPH, FALSE); });
+			check("DrawPrimitive2D strip", mode, w, visible, [&] { DrawPrimitive2D(v2[w], 3, DX_PRIMTYPE_TRIANGLESTRIP, DX_NONE_GRAPH, FALSE); });
+			check("DrawPrimitive2D fan", mode, w, visible, [&] { DrawPrimitive2D(v2[w], 3, DX_PRIMTYPE_TRIANGLEFAN, DX_NONE_GRAPH, FALSE); });
+
+			// DrawBoxSet は、x1 > x2 にすると左回りになる
+			RECTDATA rect = { w == 0 ? 0 : 40, 0, w == 0 ? 40 : 0, 40, white, 255 };
+			check("DrawBoxSet", mode, w, visible, [&] { DrawBoxSet(&rect, 1); });
+
+			// 効かない描画
+			const float (*p)[2] = pos[w];
+			check("DrawTriangle", mode, w, true, [&] { DrawTriangle(0, 0, (int)p[1][0], (int)p[1][1], (int)p[2][0], (int)p[2][1], white, TRUE); });
+			check("DrawTriangleAA", mode, w, true, [&] { DrawTriangleAA(0, 0, p[1][0], p[1][1], p[2][0], p[2][1], white, TRUE); });
+		}
+	}
+
+	// 描画を出す前に設定を変えても、前に描いた分は、前の設定のまま
+	ClearDrawScreen();
+	SetUseCullingFlag(DX_CULLING_NONE);
+	DrawPolygon2D(v2[1], 1, DX_NONE_GRAPH, FALSE);
+	SetUseCullingFlag(DX_CULLING_LEFT);
+	if (!IsWhite(10, 10)) ng++;
+	SetUseCullingFlag(DX_CULLING_NONE);
+
+	printf("camera: culling : %s ( NG %d )\n", ng == 0 ? "OK" : "NG", ng);
+	return ng;
+}
+
+// SetTextureAddressTransform 系を、本家の式と全ビットで比べる
+static void RefUVMul(MATRIX* Out, const MATRIX* A, const MATRIX* B)
+{
+	MATRIX M;
+	for (int i = 0; i < 4; i++)
+		for (int j = 0; j < 4; j++)
+			M.m[i][j] = A->m[i][0] * B->m[0][j] + A->m[i][1] * B->m[1][j] + A->m[i][2] * B->m[2][j] + A->m[i][3] * B->m[3][j];
+	*Out = M;
+}
+
+static MATRIX RefUVMove(float x, float y)
+{
+	MATRIX M = {};
+	M.m[0][0] = M.m[1][1] = M.m[2][2] = M.m[3][3] = 1.0f;
+	M.m[3][0] = x;
+	M.m[3][1] = y;
+	return M;
+}
+
+static int CheckTextureTransform()
+{
+	int ng = 0;
+	int refUse = FALSE;
+	MATRIX ref = RefUVMove(0.0f, 0.0f);
+	ResetTextureAddressTransform();
+	unsigned int seed = 12345;
+	auto next = [&]() { seed = seed * 1103515245u + 12345u; return (seed >> 8) & 0x7fff; };
+	// base のときと、乱数のときを混ぜる( 分岐を全部通すため )
+	auto value = [&](float base) { return next() % 3 == 0 ? base : (float)((int)next() - 16384) / 1024.0f; };
+
+	for (int n = 0; n < 10000; n++)
+	{
+		const unsigned int op = next() % 8;
+		if (op == 0)
+		{
+			MATRIX m;
+			for (int i = 0; i < 4; i++)
+				for (int j = 0; j < 4; j++) m.m[i][j] = value(0.0f);
+			if (SetTextureAddressTransformMatrix(m) != 0) ng++;
+			refUse = TRUE;
+			ref = m;
+		}
+		else
+		{
+			float tu = 0.0f, tv = 0.0f, su = 1.0f, sv = 1.0f, cu = 0.0f, cv = 0.0f, rot = 0.0f;
+			if (op == 1)
+			{
+				if (ResetTextureAddressTransform() != 0) ng++;
+			}
+			else
+			{
+				tu = value(0.0f); tv = value(0.0f);
+				su = value(1.0f); sv = value(1.0f);
+				cu = value(0.0f); cv = value(0.0f);
+				rot = value(0.0f);
+				if (SetTextureAddressTransform(tu, tv, su, sv, cu, cv, rot) != 0) ng++;
+			}
+
+			int use = FALSE;
+			MATRIX m = RefUVMove(0.0f, 0.0f);
+			if (rot != 0.0f)
+			{
+				const float s = (float)std::sin((double)rot), c = (float)std::cos((double)rot);
+				MATRIX r = RefUVMove(0.0f, 0.0f);
+				r.m[0][0] = c; r.m[0][1] = s;
+				r.m[1][0] = -s; r.m[1][1] = c;
+				const MATRIX a = RefUVMove(-cu, -cv), b = RefUVMove(cu, cv);
+				RefUVMul(&m, &a, &r);
+				RefUVMul(&m, &m, &b);
+				use = TRUE;
+			}
+			if (tu != 0.0f || tv != 0.0f)
+			{
+				const MATRIX a = RefUVMove(tu, tv);
+				RefUVMul(&m, &m, &a);
+				use = TRUE;
+			}
+			if (su != 1.0f || sv != 1.0f)
+			{
+				MATRIX a = RefUVMove(0.0f, 0.0f);
+				a.m[0][0] = su; a.m[1][1] = sv;
+				RefUVMul(&m, &m, &a);
+				use = TRUE;
+			}
+			if (!(refUse == use && use == FALSE))
+			{
+				refUse = use;
+				ref = m;
+			}
+		}
+		if (g_TextureAddressTransformUse != refUse || std::memcmp(&g_TextureAddressTransformMatrix, &ref, sizeof(MATRIX)) != 0) ng++;
+	}
+	ResetTextureAddressTransform();
+
+	printf("camera: texture transform : %s ( NG %d )\n", ng == 0 ? "OK" : "NG", ng);
+	return ng;
+}
+
+// SetTransformTo2D を確認する。( 100, 50 ) ずらして描き、ずれた先が白、元の場所が黒になること
+static int CheckTransform2D()
+{
+	int ng = 0;
+	const unsigned int white = GetColor(255, 255, 255);
+	SetDrawScreen(DX_SCREEN_BACK);
+	const int image = MakeScreen(20, 20, FALSE);
+	SetDrawScreen(image);
+	DrawBox(0, 0, 20, 20, white, TRUE);
+	SetDrawScreen(DX_SCREEN_BACK);
+
+	MATRIX move;
+	CreateTranslationMatrix(&move, 100.0f, 50.0f, 0.0f);
+
+	VERTEX2D v[3];
+	std::memset(v, 0, sizeof(v));
+	const float pos[3][2] = { { 0, 0 }, { 20, 0 }, { 0, 20 } };
+	for (int i = 0; i < 3; i++)
+	{
+		v[i].pos = VGet(pos[i][0], pos[i][1], 0.0f);
+		v[i].rhw = 1.0f;
+		v[i].dif = GetColorU8(255, 255, 255, 255);
+	}
+
+	// name の描画を 1 つして、( x, y ) がずれた先で白、元の場所が黒かを調べる
+	auto check = [&](const char* name, int x, int y, const std::function<void()>& draw)
+	{
+		ClearDrawScreen();
+		if (SetTransformTo2D(&move) != 0) ng++;
+		draw();
+		if (ResetTransformTo2D() != 0) ng++;
+		if (!IsWhite(x + 100, y + 50) || IsWhite(x, y))
+		{
+			printf("camera: 2D matrix %s : NG\n", name);
+			ng++;
+		}
+	};
+	check("DrawBox", 10, 10, [&] { DrawBox(0, 0, 20, 20, white, TRUE); });
+	check("DrawPixel", 10, 10, [&] { DrawPixel(10, 10, white); });
+	check("DrawLine", 10, 10, [&] { DrawLine(0, 10, 20, 10, white); });
+	check("DrawTriangle", 5, 5, [&] { DrawTriangle(0, 0, 20, 0, 0, 20, white, TRUE); });
+	check("DrawRoundRect", 10, 10, [&] { DrawRoundRect(0, 0, 20, 20, 4, 4, white, TRUE); });
+	check("DrawGraph", 10, 10, [&] { DrawGraph(0, 0, image, FALSE); });
+	check("DrawExtendGraph", 10, 10, [&] { DrawExtendGraph(0, 0, 20, 20, image, FALSE); });
+	check("DrawRectGraph", 5, 5, [&] { DrawRectGraph(0, 0, 0, 0, 10, 10, image, FALSE); });
+	check("DrawRectExtendGraph", 10, 10, [&] { DrawRectExtendGraph(0, 0, 20, 20, 0, 0, 10, 10, image, FALSE); });
+	check("DrawModiGraph", 10, 10, [&] { DrawModiGraph(0, 0, 20, 0, 20, 20, 0, 20, image, FALSE); });
+	check("DrawPolygon2D", 5, 5, [&] { DrawPolygon2D(v, 1, DX_NONE_GRAPH, FALSE); });
+
+	// 拡大( D 版 )。( 10, 10 )-( 20, 20 ) が ( 20, 20 )-( 40, 40 ) になる
+	MATRIX_D scale;
+	CreateScalingMatrixD(&scale, 2.0, 2.0, 1.0);
+	ClearDrawScreen();
+	if (SetTransformTo2DD(&scale) != 0) ng++;
+	DrawBox(10, 10, 20, 20, white, TRUE);
+	// 行列を変える前に描いた分は、前の行列のまま出る
+	ResetTransformTo2D();
+	DrawBox(60, 10, 70, 20, white, TRUE);
+	if (!IsWhite(30, 30) || IsWhite(15, 15) || !IsWhite(65, 15)) ng++;
+
+	// 行列が無ければ画面の外になる描画も、ずらして画面に入れば出る
+	ClearDrawScreen();
+	SetTransformTo2D(&move);
+	DrawBox(-60, -40, -40, -20, white, TRUE);
+	ResetTransformTo2D();
+	if (!IsWhite(50, 20)) ng++;
+
+	DeleteGraph(image);
+	printf("camera: 2D matrix : %s ( NG %d )\n", ng == 0 ? "OK" : "NG", ng);
+	return ng;
+}
+
+// 画面モードの変更で、復元が自動で呼ばれるかを確認する( 最後に呼ぶ。TRUE の確認でハンドルが全部消える )
+static int CheckRestoreTrigger()
+{
+	int ng = 0;
+	// 呼ばれた回数の増え方を調べる
+	int last = g_RestoreCalls;
+	auto check = [&](const char* name, int expected)
+	{
+		const int added = g_RestoreCalls - last;
+		last = g_RestoreCalls;
+		if (added != expected)
+		{
+			printf("camera: restore ( trigger ) %s : NG ( %d, expected %d )\n", name, added, expected);
+			ng++;
+		}
+	};
+	SetRestoreGraphCallback(OnRestore);
+	SetChangeScreenModeGraphicsSystemResetFlag(FALSE);
+	SetGraphMode(640, 480, 32);	check("same mode", 0);
+	SetGraphMode(800, 600, 32);	check("size", 1);
+	SetGraphMode(800, 600, 16);	check("color bit depth", 1);
+	SetGraphMode(800, 600, 16, 75);	check("refresh rate", 1);
+	ChangeWindowMode(FALSE);	check("full screen", 1);
+	ChangeWindowMode(TRUE);		check("window", 1);
+	ChangeWindowMode(TRUE);		check("same window mode", 0);
+	SetChangeScreenModeGraphicsSystemResetFlag(TRUE);
+	SetGraphMode(640, 480, 32);	check("reset TRUE", 0);
+	SetRestoreGraphCallback(nullptr);
+	printf("camera: restore ( trigger ) : %s ( NG %d )\n", ng == 0 ? "OK" : "NG", ng);
+	return ng;
+}
+
+// SetUseLarge3DPositionSupport( 本家：初期化前は値を保存して 0、初期化後は -1 )
+static int CheckLarge3DBeforeInit()
+{
+	int ng = 0;
+	const int values[] = { TRUE, 5, -1, FALSE };
+	for (int v : values)
+		if (SetUseLarge3DPositionSupport(v) != 0 || g_Large3DPositionSupport != v) ng++;
+	return ng;
+}
+
+static int CheckLarge3DAfterInit(int ng)
+{
+	if (SetUseLarge3DPositionSupport(TRUE) != -1 || g_Large3DPositionSupport != FALSE) ng++;
+	printf("camera: large 3D position : %s ( NG %d )\n", ng == 0 ? "OK" : "NG", ng);
+	return ng;
+}
+
+// 立方体の手前の面の中心の色を調べる
+static int CheckLightCube()
+{
+	int ng = 0;
+	SetDrawScreen(DX_SCREEN_BACK);
+	SetUseZBuffer3D(TRUE);
+	SetWriteZBuffer3D(TRUE);
+
+	auto draw = [&ng](int expected, const char* name)
+	{
+		ClearDrawScreen();
+		DrawCube3D(VGet(100.0f, 100.0f, 0.0f), VGet(200.0f, 200.0f, 100.0f), GetColor(255, 255, 255), GetColor(0, 0, 0), TRUE);
+		const int red = (GetPixel(150, 330) >> 16) & 0xff;
+		if (red < expected - 2 || red > expected + 2)
+		{
+			printf("light cube: NG %s ( %d, expected %d )\n", name, red, expected);
+			++ng;
+		}
+	};
+
+	const VECTOR dir = GetLightDirection();
+	draw(147, "default light");		// 255 / sqrt( 3 )
+	SetLightDirection(VGet(0.0f, 0.0f, 1.0f));
+	draw(255, "front light");
+	SetLightDirection(VGet(0.0f, 0.0f, -1.0f));
+	draw(0, "back light");
+	SetUseLighting(FALSE);
+	draw(255, "lighting off");
+	SetUseLighting(TRUE);
+	SetLightDirection(dir);
+
+	SetUseZBuffer3D(FALSE);
+	SetWriteZBuffer3D(FALSE);
+	printf("light cube: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
+// 球の手前の中心の色を調べる
+static int CheckLightSphere()
+{
+	int ng = 0;
+	SetDrawScreen(DX_SCREEN_BACK);
+	SetUseZBuffer3D(TRUE);
+	SetWriteZBuffer3D(TRUE);
+
+	auto draw = [&ng](int expected, const char* name)
+	{
+		ClearDrawScreen();
+		DrawSphere3D(VGet(320.0f, 240.0f, 0.0f), 50.0f, 32, GetColor(255, 255, 255), GetColor(0, 0, 0), TRUE);
+		const int red = (GetPixel(320, 240) >> 16) & 0xff;
+		if (red < expected - 3 || red > expected + 3)
+		{
+			printf("light sphere: NG %s ( %d, expected %d )\n", name, red, expected);
+			++ng;
+		}
+	};
+
+	const VECTOR dir = GetLightDirection();
+	draw(147, "default light");
+	SetLightDirection(VGet(0.0f, 0.0f, 1.0f));
+	draw(255, "front light");
+	SetUseLighting(FALSE);
+	draw(255, "lighting off");
+	SetUseLighting(TRUE);
+	SetLightDirection(dir);
+
+	SetUseZBuffer3D(FALSE);
+	SetWriteZBuffer3D(FALSE);
+	printf("light sphere: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
+// ライトの設定値を調べる( 描画への反映はまだ無いので、値だけ )
+static int CheckLightSettings()
+{
+	int ng = 0;
+	auto check = [&ng](bool ok, const char* name)
+	{
+		if (!ok)
+		{
+			printf("light: NG %s\n", name);
+			++ng;
+		}
+	};
+	auto color = [](COLOR_F c, float r, float g, float b, float a) { return c.r == r && c.g == g && c.b == b && c.a == a; };
+
+	const COLOR_F amb = GetLightAmbColor();
+	check(color(amb, 0.33f, 0.33f, 0.33f, 0.33f), "default ambient");
+	check(color(GetLightDifColor(), 1.0f, 1.0f, 1.0f, 1.0f), "default diffuse");
+	check(GetLightType() == DX_LIGHTTYPE_DIRECTIONAL && GetLightEnable() == TRUE, "default type");
+	const VECTOR dir = GetLightDirection();
+	check(dir.x > 0.577f && dir.x < 0.578f && dir.y == -dir.x && dir.z == dir.x, "default direction");
+
+	float range = 0, a0 = 0, a1 = 1, a2 = 1;
+	const int h = CreatePointLightHandle(VGet(1, 2, 3), 100.0f, 0.5f, 0.25f, 0.125f);
+	check(h != -1 && GetLightTypeHandle(h) == DX_LIGHTTYPE_POINT, "create point");
+	check(GetLightRangeAttenHandle(h, &range, &a0, &a1, &a2) == 0 && range == 100.0f && a0 == 0.5f && a1 == 0.25f && a2 == 0.125f, "range atten");
+	const COLOR_F c = { 0.1f, 0.2f, 0.3f, 0.4f };
+	SetLightDifColorHandle(h, c);
+	check(color(GetLightDifColorHandle(h), 0.1f, 0.2f, 0.3f, 0.0f), "set diffuse( alpha = 0 )");
+	check(SetLightTypeHandle(h, 9) == -1, "bad type");
+
+	check(DeleteLightHandleAll() == 0 && GetLightTypeHandle(h) == -1, "delete all");
+	check(GetLightType() == DX_LIGHTTYPE_DIRECTIONAL, "default remains");
+	check(GetLightDifColorHandle(h).r == -1.0f, "invalid handle");
+
+	printf("light settings: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
+// 3D の図形( 点、線、三角形 )を描いて、色を調べる。初期のカメラは、z = 0 の面で ( x, 480 - y ) が画面の ( x, y ) になる
+static int CheckDraw3DShapes()
+{
+	int ng = 0;
+	SetDrawScreen(DX_SCREEN_BACK);
+	const unsigned int white = GetColor(255, 255, 255), red = GetColor(255, 0, 0), green = GetColor(0, 255, 0);
+
+	auto P = [](float x, float y) { return VGet(x + 0.5f, 480.0f - (y + 0.5f), 0.0f); };
+	auto PD = [](float x, float y) { VECTOR_D r = { x + 0.5, 480.0 - (y + 0.5), 0.0 }; return r; };
+	auto color = [](int x, int y) { return (unsigned int)GetPixel(x, y) & 0xFFFFFF; };
+	// 点と線は、画素の丸めの違いがあるので、周りの 3x3 を調べる
+	auto near3 = [&](int x, int y) {
+		for (int j = -1; j <= 1; j++)
+			for (int i = -1; i <= 1; i++)
+				if (color(x + i, y + j) == 0xFFFFFF) return true;
+		return false;
+	};
+	auto check = [&](const char* name, bool ok) {
+		if (!ok) { printf("camera: draw 3D %s : NG\n", name); ng++; }
+	};
+
+	for (int large = 0; large < 2; large++)
+	{
+		g_Large3DPositionSupport = large;
+
+		ClearDrawScreen();
+		DrawPixel3D(P(100, 100), white);
+		DrawPixel3DD(PD(200, 100), white);
+		DrawLine3D(P(20, 200), P(120, 200), white);
+		DrawLine3DD(PD(20, 250), PD(120, 250), white);
+		check("pixel", near3(100, 100) && near3(200, 100) && !near3(150, 100));
+		check("line", near3(70, 200) && near3(70, 250) && !near3(70, 225));
+
+		// 右回りと左回り( 初期値は、どちらも描く )
+		ClearDrawScreen();
+		DrawTriangle3D(P(100, 100), P(200, 100), P(100, 200), white, TRUE);
+		DrawTriangle3DD(PD(300, 100), PD(300, 200), PD(400, 100), white, TRUE);
+		check("fill", color(120, 120) == 0xFFFFFF && color(320, 120) == 0xFFFFFF && color(190, 190) == 0);
+
+		ClearDrawScreen();
+		DrawTriangle3D(P(100, 100), P(200, 100), P(100, 200), white, FALSE);
+		check("outline", near3(150, 100) && color(130, 130) == 0);
+
+		ClearDrawScreen();
+		SetUseBackCulling(TRUE);
+		DrawTriangle3D(P(100, 100), P(200, 100), P(100, 200), white, TRUE);
+		DrawTriangle3D(P(300, 100), P(300, 200), P(400, 100), white, TRUE);
+		SetUseBackCulling(FALSE);
+		check("culling", color(120, 120) == 0xFFFFFF && color(320, 120) == 0);
+
+		// 手前( z = 0 )を描いたあと、奥( z = 100 )を描いても、手前が残る
+		ClearDrawScreen();
+		SetUseZBuffer3D(TRUE);
+		SetWriteZBuffer3D(TRUE);
+		DrawTriangle3D(P(200, 150), P(440, 150), P(320, 330), red, TRUE);
+		DrawTriangle3D(VGet(200, 330, 100), VGet(440, 330, 100), VGet(320, 150, 100), green, TRUE);
+		SetUseZBuffer3D(FALSE);
+		SetWriteZBuffer3D(FALSE);
+		check("zbuffer", color(320, 220) == 0xFF0000);
+	}
+	g_Large3DPositionSupport = FALSE;
+
+	printf("camera: draw 3D : %s ( NG %d )\n", ng == 0 ? "OK" : "NG", ng);
+	return ng;
+}
+
 int main(int argc, char** argv)
 {
 	const int reversed = (argc > 1 && std::strcmp(argv[1], "reverse") == 0) ? TRUE : FALSE;
@@ -2292,6 +2960,7 @@ int main(int argc, char** argv)
 	SetGraphMode(640, 480, 32);
 	ChangeWindowMode(TRUE);
 	SetUseReversedZ(reversed);
+	const int large3DNg = CheckLarge3DBeforeInit();
 	if (DX12Lib_Init() != 0) { printf("camera: DX12Lib_Init failed\n"); return -1; }
 	const int screen = MakeScreen(320, 200, FALSE);
 
@@ -2341,6 +3010,18 @@ int main(int argc, char** argv)
 	printf("camera: reversed = %d, functions checked = %d (expected 106)\n", reversed, checked);
 	printf("camera: NG count = %d (expected 0)\n", ng);
 	ng += CheckExtra(screen);
+	ng += CheckRestore();
+	ng += CheckRestoreSetting();
+	ng += CheckRestoreFont();
+	ng += CheckTransform2D();
+	ng += CheckCulling();
+	ng += CheckTextureTransform();
+	ng += CheckLarge3DAfterInit(large3DNg);
+	ng += CheckRestoreTrigger();
+	ng += CheckDraw3DShapes();
+	ng += CheckLightSettings();
+	ng += CheckLightCube();
+	ng += CheckLightSphere();
 	DX12Lib_End();
 	if (!reversed)
 	{
@@ -2350,4 +3031,5 @@ int main(int argc, char** argv)
 	}
 	return ng;
 }
+
 

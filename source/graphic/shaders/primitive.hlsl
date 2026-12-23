@@ -16,10 +16,24 @@ cbuffer DrawZConstants : register(b1)
 	float g_DrawZ;
 };
 
+// SetTransformTo2D の行列。座標は NDC で届くので、設定があるときは画面の座標に戻して掛ける
+cbuffer Transform2DConstants : register(b2)
+{
+	row_major float4x4 g_Matrix2D;
+	float2 g_ScreenSize;
+	uint g_Use2DMatrix;
+};
+
 PSInput VSMain(VSInput input)
 {
 	PSInput output;
 	output.pos = float4(input.pos, g_DrawZ, 1.0f);
+	if (g_Use2DMatrix != 0)
+	{
+		const float2 screenPos = float2((input.pos.x + 1.0f) * 0.5f * g_ScreenSize.x, (1.0f - input.pos.y) * 0.5f * g_ScreenSize.y);
+		const float4 q = mul(float4(screenPos, g_DrawZ, 1.0f), g_Matrix2D);
+		output.pos = float4((q.x / g_ScreenSize.x) * 2.0f - q.w, q.w - (q.y / g_ScreenSize.y) * 2.0f, q.z, q.w);
+	}
 	output.color = input.color;
 	return output;
 }
@@ -68,6 +82,8 @@ float4 PSMain_3(PSInput input) : SV_TARGET { return PrimitiveMain(input, 3); }
 float4 PSMain_4(PSInput input) : SV_TARGET { return PrimitiveMain(input, 4); }
 float4 PSMain_5(PSInput input) : SV_TARGET { return PrimitiveMain(input, 5); }
 float4 PSMain_6(PSInput input) : SV_TARGET { return PrimitiveMain(input, 6); }
+
+
 
 
 

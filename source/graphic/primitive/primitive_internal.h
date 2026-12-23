@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <d3d12.h>
 #include <wrl/client.h>
 #include <memory>
@@ -27,7 +27,7 @@ const UINT MaxFrameLineVertexCount = 262144;
 // ---- 図形描画用 ----
 extern Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pDrawRootSignature;
 // 描画設定(PSO)を取得する。形式・サンプル数・Zバッファの状態( ZKey。0 は使わない。DrawSetting_GetZKey2D の値 )・Zバッファの形式( 0：16ビット、1：24ビット、2：32ビット )ごとに、初めて使うときに作って、使い回す( 失敗したら nullptr )
-ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0);
+ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey = 0, int DepthFormat = 0, int Cull = 0);
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pTriangleVB;
 extern Microsoft::WRL::ComPtr<ID3D12Resource> g_pLineVB;
 // 今フレームで使った頂点数(三角形)
@@ -58,7 +58,7 @@ void GraphicPrimitive_PushLines(const ColorVertex2D* vertices, size_t vertexCoun
 
 // バッチに頂点を vertexCount 個足して、書き込み先( GPU のバッファ )を返す。呼び出し側が、その場所に直接書く。
 // 種類・ブレンド設定が違えば、先にその場でバッチを発行する。このフレームの領域が一杯のときは nullptr( 個数は数える )
-ColorVertex2D* GraphicPrimitive_ReserveTriangles(size_t vertexCount, int blend);
+ColorVertex2D* GraphicPrimitive_ReserveTriangles(size_t vertexCount, int blend, int cull = 0);
 ColorVertex2D* GraphicPrimitive_ReserveLines(size_t vertexCount, int blend);
 
 // 描画の種類( 本家の RENDER_BLEND_TYPE )に合った、ピクセルシェーダーを返す
@@ -75,3 +75,4 @@ static inline D3D12_SHADER_BYTECODE GraphicPrimitive_SelectPS(int Blend)
 	default: return { g_PrimitivePS, sizeof(g_PrimitivePS) };
 	}
 }
+

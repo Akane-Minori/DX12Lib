@@ -4,6 +4,9 @@
 //   Mode 100〜135：ブレンド( 100 + DX_GRAPH_BLEND_* )。種類ごとの専用シェーダー( PSBlend_n )で処理する
 //   Mode 200     ：そのままコピー( 結果を、ブレンドして描画先へ貼るときに使う )
 
+// X3571( 負の値の pow )と X4000( 途中の return での未初期化 )の警告は出さない。式は変えない
+#pragma warning(disable : 3571 4000)
+
 // 元画像
 Texture2D g_Src : register(t0);
 // ブレンド画像、UV 画像、グラデーションマップ
@@ -585,3 +588,4 @@ SIMPLE_PS(10)
 SIMPLE_PS(12)
 SIMPLE_PS(13)
 SIMPLE_PS(21)
+

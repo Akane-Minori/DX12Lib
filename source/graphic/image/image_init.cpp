@@ -1,4 +1,4 @@
-#include "image_internal.h"
+﻿#include "image_internal.h"
 #include "../graphic_internal.h" 
 #include "../screen/screen.h"
 #include <graphic/screen/screen_internal.h>
@@ -33,7 +33,7 @@ static int CreateImageRootSignatureAndPSO()
 	// ( 頂点自体はSV_VertexIDで4隅を生成し、位置・回転・拡縮等は「1枚描くごとに1つ進む」
 	//   インスタンスデータとして渡す。回転計算は全て頂点シェーダー側(GPU)で行う )
 	// ルート定数(b0): ScreenSize(2個、NDC変換に使う)
-	D3D12_ROOT_PARAMETER rootParams[5] = {};
+	D3D12_ROOT_PARAMETER rootParams[6] = {};
 	rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
 	rootParams[0].Constants.ShaderRegister = 0;
 	rootParams[0].Constants.RegisterSpace = 0;
@@ -73,6 +73,13 @@ static int CreateImageRootSignatureAndPSO()
 	rootParams[4].Constants.Num32BitValues = 1;
 	rootParams[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
 
+	// ルート定数(b3)：2D描画の変換行列( SetTransformTo2D )。頂点シェーダーで使う
+	rootParams[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	rootParams[5].Constants.ShaderRegister = 3;
+	rootParams[5].Constants.RegisterSpace = 0;
+	rootParams[5].Constants.Num32BitValues = 16;
+	rootParams[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+
 	// 静的サンプラーは3つ( s0:点、s1:線形、s2:異方性 )。ピクセルシェーダーが、描画モードで選ぶ
 	D3D12_STATIC_SAMPLER_DESC samplers[3] = {};
 	const D3D12_FILTER filters[3] = { D3D12_FILTER_MIN_MAG_MIP_POINT, D3D12_FILTER_MIN_MAG_MIP_LINEAR, D3D12_FILTER_ANISOTROPIC };
@@ -89,7 +96,7 @@ static int CreateImageRootSignatureAndPSO()
 	}
 
 	D3D12_ROOT_SIGNATURE_DESC rsDesc = {};
-	rsDesc.NumParameters = 5;
+	rsDesc.NumParameters = 6;
 	rsDesc.pParameters = rootParams;
 	rsDesc.NumStaticSamplers = 3;
 	rsDesc.pStaticSamplers = samplers;
@@ -164,6 +171,7 @@ static int GraphicHandle_Terminate(HandleInfo* Info)
 	data->Texture.Reset();
 	data->MsTexture.Reset();
 	data->DepthTexture.Reset();
+	data->ReadBase.reset();
 
 	// SetDrawZBuffer で指定されていた画像なら、裏画面に戻す( 本家と同じ )
 	if (g_TargetZBuffer == data->Info.Handle) g_TargetZBuffer = DX_SCREEN_BACK;
@@ -298,6 +306,8 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 	}
 	return slot.Get();
 }
+
+
 
 
 

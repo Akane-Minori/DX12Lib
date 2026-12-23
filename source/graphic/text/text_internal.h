@@ -149,6 +149,10 @@ HandleTable* GraphicText_GetTable();
 // FontHandle が DX_DEFAULT_FONT_HANDLE のときは、既定のフォントのハンドルを使う( 設定が変わっていれば、作り直す )
 FontHandleData* GraphicText_Find(int FontHandle);
 
+// 全フォントハンドルを、同じハンドルの値で作り直す( 本家の InitCacheFontToHandle。RunRestoreShred が呼ぶ )
+// 引き継ぐのは、作成時の指定と、字間・行間・文字コード形式だけ
+int InitCacheFontToHandle();
+
 // SetFontCacheUsePremulAlphaFlag の設定を取得する( 0 か 1 )
 int GraphicText_GetUsePremulAlphaFlag();
 
@@ -301,5 +305,6 @@ void DecodeCharCode(int CharCodeFormat, const char* String, int Length, std::vec
 int FindKerning(const FontHandleData* Font, unsigned int First, unsigned int Second);
 // text_draw.cpp
 void FormatToBuffer(char* Buffer, size_t BufferSize, const char* FormatString, va_list VaList);
+
 
 

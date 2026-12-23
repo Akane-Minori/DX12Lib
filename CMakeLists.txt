@@ -125,6 +125,8 @@ compile_hlsl("${SHADER_DIR}/polygon.hlsl"    PSMain_3 ps_5_0 g_PolyPS3 "${SHADER
 compile_hlsl("${SHADER_DIR}/polygon.hlsl"    PSMain_4 ps_5_0 g_PolyPS4 "${SHADER_GEN_DIR}/polygon_ps_4.h")
 compile_hlsl("${SHADER_DIR}/polygon.hlsl"    PSMain_5 ps_5_0 g_PolyPS5 "${SHADER_GEN_DIR}/polygon_ps_5.h")
 compile_hlsl("${SHADER_DIR}/polygon.hlsl"    PSMain_6 ps_5_0 g_PolyPS6 "${SHADER_GEN_DIR}/polygon_ps_6.h")
+compile_hlsl("${CMAKE_CURRENT_SOURCE_DIR}/source/graphic/3d/shaders/polygon_3d.hlsl" VSMain vs_5_0 g_Polygon3DVS "${SHADER_GEN_DIR}/polygon_3d_vs.h")
+compile_hlsl("${CMAKE_CURRENT_SOURCE_DIR}/source/graphic/3d/shaders/polygon_3d.hlsl" VSLight vs_5_0 g_Polygon3DLightVS "${SHADER_GEN_DIR}/polygon_3d_light_vs.h")
 
 compile_hlsl("${SHADER_DIR}/present.hlsl"   VSMain vs_5_0 g_PresentVS   "${SHADER_GEN_DIR}/present_vs.h")
 compile_hlsl("${SHADER_DIR}/present.hlsl"   PSMain ps_5_0 g_PresentPS   "${SHADER_GEN_DIR}/present_ps.h")
@@ -166,7 +168,7 @@ add_custom_target(CompileShaders DEPENDS
     "${SHADER_GEN_DIR}/filter_simple_13_ps.h"
     "${SHADER_GEN_DIR}/filter_simple_21_ps.h"
     "${SHADER_GEN_DIR}/mask_vs.h"      "${SHADER_GEN_DIR}/mask_ps.h"
-    "${SHADER_GEN_DIR}/polygon_vs.h"   "${SHADER_GEN_DIR}/polygon_ps.h" "${SHADER_GEN_DIR}/polygon_ps_1.h" "${SHADER_GEN_DIR}/polygon_ps_2.h" "${SHADER_GEN_DIR}/polygon_ps_3.h" "${SHADER_GEN_DIR}/polygon_ps_4.h" "${SHADER_GEN_DIR}/polygon_ps_5.h" "${SHADER_GEN_DIR}/polygon_ps_6.h"
+    "${SHADER_GEN_DIR}/polygon_vs.h"   "${SHADER_GEN_DIR}/polygon_ps.h" "${SHADER_GEN_DIR}/polygon_ps_1.h" "${SHADER_GEN_DIR}/polygon_ps_2.h" "${SHADER_GEN_DIR}/polygon_ps_3.h" "${SHADER_GEN_DIR}/polygon_ps_4.h" "${SHADER_GEN_DIR}/polygon_ps_5.h" "${SHADER_GEN_DIR}/polygon_ps_6.h" "${SHADER_GEN_DIR}/polygon_3d_vs.h" "${SHADER_GEN_DIR}/polygon_3d_light_vs.h"
 )
 
 # インクルード
@@ -216,7 +218,11 @@ add_library(DX12Library STATIC
     "source/graphic/text/text_draw_transform.cpp"
     "source/graphic/draw_setting/draw_setting.cpp"
     "source/graphic/3d/3d.cpp"
+    "source/graphic/3d/polygon/polygon.cpp"
+    "source/graphic/3d/polygon/polygon_init.cpp"
+    "source/graphic/3d/polygon/polygon_draw.cpp"
     "source/graphic/3d/camera/camera.cpp"
+    "source/graphic/3d/light/light.cpp"
     "source/graphic/screen/screen.cpp"
     "source/graphic/screen/screen_base.cpp"
     "source/graphic/screen/screen_present.cpp"
@@ -296,10 +302,5 @@ target_link_libraries(DX12LibTest103 PRIVATE DX12Library Threads::Threads)
 # 3D のカメラと変換行列の確認( 本家の式との全ビット比較 )
 add_executable(DX12LibTest104 "source/main104.cpp")
 target_link_libraries(DX12LibTest104 PRIVATE DX12Library Threads::Threads)
-
-
-
-
-
 
 

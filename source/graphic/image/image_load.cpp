@@ -62,6 +62,27 @@ static int g_TransColorGreen = 0;
 static int g_TransColorBlue = 0;
 // 乗算済みアルファ画像に変換するか
 static int g_UsePremulAlphaConvertLoad = FALSE;
+// 透過色機能を使うか
+static int g_UseTransColor = TRUE;
+// 読み込み元を控えるか
+static int g_UseGraphBaseDataBackup = TRUE;
+
+int SetUseTransColor(int Flag)
+{
+	g_UseTransColor = Flag ? TRUE : FALSE;
+	return 0;
+}
+
+int SetUseGraphBaseDataBackup(int Flag)
+{
+	g_UseGraphBaseDataBackup = Flag ? TRUE : FALSE;
+	return 0;
+}
+
+int GetUseGraphBaseDataBackup(void)
+{
+	return g_UseGraphBaseDataBackup;
+}
 
 int SetTransColor(int Red, int Green, int Blue)
 {
@@ -283,6 +304,8 @@ int MakeGraph(int SizeX, int SizeY, int NotUse3DFlag)
 	data->SrvGpuHandle = gpuHandle;
 	data->Width = SizeX;
 	data->Height = SizeY;
+	// 読み直し( Reload 系 )で使う透過色は、作ったときの値
+	GraphicImage_SetCreateColorInfo(data);
 	return grHandle;
 }
 
@@ -329,7 +352,7 @@ unsigned char* GraphicImage_LoadPixels(const char* FileName, bool Reverse, const
 	}
 
 	// 透過色：元の画像にアルファチャンネルがない( チャンネル数が 1 か 3 )場合だけ、透過色の画素のアルファを 0 にする
-	if (channels == 1 || channels == 3)
+	if (g_UseTransColor && (channels == 1 || channels == 3))
 	{
 		const size_t pixelCount = (size_t)width * (size_t)height;
 		for (size_t i = 0; i < pixelCount; i++)
@@ -366,6 +389,65 @@ unsigned char* GraphicImage_LoadPixels(const char* FileName, bool Reverse, const
 
 	*pWidth = width;
 	*pHeight = height;
+	return pixels;
+}
+
+std::shared_ptr<const GraphicImageReadBase> GraphicImage_MakeReadBase(const char* FileName, bool Reverse, const void* FileImage, int FileImageSize)
+{
+	if (!g_UseGraphBaseDataBackup) return nullptr;
+	std::shared_ptr<GraphicImageReadBase> base = std::make_shared<GraphicImageReadBase>();
+	if (FileImage != nullptr)
+	{
+		const unsigned char* p = (const unsigned char*)FileImage;
+		base->MemImage.assign(p, p + FileImageSize);
+	}
+	else
+	{
+		// 本家と同じく、フルパスで持つ( 復元までに、カレントディレクトリが変わっても読めるように )
+		char path[1024];
+		const DWORD length = GetFullPathNameA(FileName, (DWORD)sizeof(path), path, nullptr);
+		base->FileName = (length > 0 && length < sizeof(path)) ? path : FileName;
+	}
+	base->ReverseFlag = Reverse;
+	base->ConvertPremultipliedAlpha = g_UsePremulAlphaConvertLoad != FALSE;
+	return base;
+}
+
+void GraphicImage_SetCreateColorInfo(GraphicHandleData* pHandle)
+{
+	pHandle->TransColor = (g_TransColorRed << 16) | (g_TransColorGreen << 8) | g_TransColorBlue;
+	pHandle->BlendGraphFlag = g_UseBlendGraphCreateFlag != FALSE;
+}
+
+unsigned char* GraphicImage_LoadHandlePixels(const GraphicHandleData& Handle, const char* FileName, bool Reverse, const void* FileImage, int FileImageSize, int* pWidth, int* pHeight)
+{
+	// 今の設定を控えてから、このハンドルの値にする
+	const int red = g_TransColorRed, green = g_TransColorGreen, blue = g_TransColorBlue;
+	const int blend = g_UseBlendGraphCreateFlag;
+	SetTransColor(Handle.TransColor >> 16, Handle.TransColor >> 8, Handle.TransColor);
+	g_UseBlendGraphCreateFlag = Handle.BlendGraphFlag ? TRUE : FALSE;
+
+	unsigned char* pixels = GraphicImage_LoadPixels(FileName, Reverse, FileImage, FileImageSize, pWidth, pHeight);
+
+	SetTransColor(red, green, blue);
+	g_UseBlendGraphCreateFlag = blend;
+	return pixels;
+}
+
+unsigned char* GraphicImage_LoadReadBasePixels(const GraphicHandleData& Handle, int* pWidth, int* pHeight)
+{
+	const GraphicImageReadBase& base = *Handle.ReadBase;
+
+	// 乗算済みαは、読み込んだときの値にする
+	const int premul = g_UsePremulAlphaConvertLoad;
+	g_UsePremulAlphaConvertLoad = base.ConvertPremultipliedAlpha ? TRUE : FALSE;
+
+	const bool fromMemory = !base.MemImage.empty();
+	unsigned char* pixels = GraphicImage_LoadHandlePixels(Handle,
+		fromMemory ? nullptr : base.FileName.c_str(), base.ReverseFlag,
+		fromMemory ? base.MemImage.data() : nullptr, (int)base.MemImage.size(), pWidth, pHeight);
+
+	g_UsePremulAlphaConvertLoad = premul;
 	return pixels;
 }
 
@@ -486,6 +568,10 @@ static int LoadGraphCore(const char* FileName, bool Reverse, const void* FileIma
 	data->SrvGpuHandle = gpuHandle;
 	data->Width = width;
 	data->Height = height;
+
+	// 復元のための読み込み元
+	GraphicImage_SetCreateColorInfo(data);
+	data->ReadBase = GraphicImage_MakeReadBase(FileName, Reverse, FileImage, FileImageSize);
 
 	return grHandle;
 }
@@ -625,6 +711,13 @@ static int DerivationGraphCore(bool IsFloat, int SrcX, float SrcXF, int SrcY, fl
 	const float baseXF = GraphicHandle_GetSrcXF(*pSrc) + SrcXF;
 	const float baseYF = GraphicHandle_GetSrcYF(*pSrc) + SrcYF;
 
+	// 読み込み元は共有する。位置は、元のハンドルの位置からの相対
+	std::shared_ptr<const GraphicImageReadBase> readBase = pSrc->ReadBase;
+	const int useBaseX = pSrc->UseBaseXI + SrcX;
+	const int useBaseY = pSrc->UseBaseYI + SrcY;
+	const int transColor = pSrc->TransColor;
+	const bool blendGraphFlag = pSrc->BlendGraphFlag;
+
 	const int grHandle = HandleTable_Add(GraphicImage_GetTable(), 0, -1);
 	if (grHandle < 0) return -1;
 	GraphicHandleData* data = GraphicImage_Find(grHandle);
@@ -652,6 +745,11 @@ static int DerivationGraphCore(bool IsFloat, int SrcX, float SrcXF, int SrcY, fl
 	data->TexHeight = texHeight;
 	data->SrcX = baseX;
 	data->SrcY = baseY;
+	data->ReadBase = readBase;
+	data->UseBaseXI = useBaseX;
+	data->UseBaseYI = useBaseY;
+	data->TransColor = transColor;
+	data->BlendGraphFlag = blendGraphFlag;
 	if (isFloat)
 	{
 		data->IsFloat = true;
@@ -1189,4 +1287,5 @@ int LoadDivGraphToResource(const char* ResourceName, const char* ResourceType, i
 	if (data == nullptr) return -1;
 	return LoadDivGraphCore(nullptr, AllNum, XNum, YNum, XSize, YSize, HandleArray, 0, 0, false, data, size);
 }
+
 

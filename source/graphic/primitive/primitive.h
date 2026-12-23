@@ -1,4 +1,6 @@
-#pragma once
+﻿#pragma once
+
+#include "../image/image.h"    // VERTEX2D
 
 #ifndef TRUE
 #define TRUE 1
@@ -79,4 +81,5 @@ int EndAADraw(void);
 // 指定座標の色を取得する( 0xff000000 | R<<16 | G<<8 | B。範囲外・失敗は 0xffffffff )
 unsigned int GetPixel(int x, int y);
 
-
+// ２Ｄプリミティブを描画する( PrimitiveType：DX_PRIMTYPE_*。頂点は VertexNum 個。成功で 0、失敗で -1 )
+int DrawPrimitive2D(const VERTEX2D* VertexArray, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag);

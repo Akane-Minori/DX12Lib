@@ -7,6 +7,8 @@
 #define DX_HANDLETYPE_GMASK 7
 // フォントハンドル
 #define DX_HANDLETYPE_FONT 8
+// ライトハンドル
+#define DX_HANDLETYPE_LIGHT 11
 
 
 // ハンドルが削除されたときに－１が設定される変数を登録する
@@ -48,4 +50,5 @@ int SetASyncLoadThreadNum(int ThreadNum);
 
 // 行っている非同期読み込みの数を取得する
 int GetASyncLoadNum(void);
+
 

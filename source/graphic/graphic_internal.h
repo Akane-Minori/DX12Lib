@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <d3d12.h>
 #include <cstddef>
 #include <wrl/client.h>
@@ -68,9 +68,10 @@ inline int Graphic_SampleIndex(int Samples)
 DXGI_FORMAT Graphic_FormatToDxgi(ScreenFormat Format);
 UINT Graphic_FormatBytesPerPixel(ScreenFormat Format);
 
+// ( Polygon3D：3D の図形。graphic/3d/polygon/polygon_draw.cpp )
 // 今溜めているバッチの種類(異なる種類の描画に切り替わる瞬間にそれまでの分を発行する)
 // Poly：頂点ごとの UV・色を持つ三角形( DrawPolygon 系。image_polygon.cpp )
-enum class BatchKind { None, Triangle, Line, Image, Poly };
+enum class BatchKind { None, Triangle, Line, Image, Poly, Polygon3D };
 extern BatchKind g_BatchKind;
 // 実際に使うブレンドの種類( パイプラインの番号。DrawSetting_GetRenderBlend が決める )
 // 0〜37 は、本家の DX_BLENDMODE_* の番号と同じ。本家の D3D11 の表( g_DefaultBlendDescArray )も、この番号で引く。
@@ -110,6 +111,8 @@ int Graphic_GetCustomBlendCount();
 extern int g_BatchBlend;
 // 溜めている描画のアルファテスト( 0：なし、それ以外：( モード << 8 ) | 値 )
 extern int g_BatchAlphaTest;
+// 溜めている三角形、多角形の描画のカリング( 0：なし、1：左回りを消す、2：右回りを消す )
+extern int g_BatchCull;
 // アルファテストの状態を、ルート定数( 2個：モード、値 )として、ピクセルシェーダーに渡す
 void Graphic_SetAlphaTestConstants(UINT RootIndex, int Key);
 extern D3D12_GPU_DESCRIPTOR_HANDLE g_BatchImageSrv;
@@ -161,3 +164,5 @@ extern unsigned int g_GraphicFrameSerial;
 
 // スクリーン座標→NDC座標変換(現在の描画先のサイズを基準にする、共通処理)
 void Graphic_ScreenToNDC(float x, float y, float& ndcX, float& ndcY);
+
+

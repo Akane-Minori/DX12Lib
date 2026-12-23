@@ -10,6 +10,12 @@ cbuffer DrawZConstants : register(b2)
 	float g_DrawZ;
 };
 
+// SetTransformTo2D の行列( 設定が無ければ単位行列 )。画面の座標に掛ける
+cbuffer Transform2DConstants : register(b3)
+{
+	row_major float4x4 g_Matrix2D;
+};
+
 struct VSInput
 {
 	uint vertexId : SV_VertexID;
@@ -102,10 +108,11 @@ PSInput VSMain(VSInput input)
 	}
 
 	PSInput output;
-	output.pos.x = (screenPos.x / ScreenSize.x) * 2.0f - 1.0f;
-	output.pos.y = 1.0f - (screenPos.y / ScreenSize.y) * 2.0f;
-	output.pos.z = g_DrawZ;
-	output.pos.w = 1.0f;
+	const float4 p = mul(float4(screenPos, g_DrawZ, 1.0f), g_Matrix2D);
+	output.pos.x = (p.x / ScreenSize.x) * 2.0f - p.w;
+	output.pos.y = p.w - (p.y / ScreenSize.y) * 2.0f;
+	output.pos.z = p.z;
+	output.pos.w = p.w;
 	// 反転したあとの 0〜1 を、テクスチャ内の矩形( UvRect )に変換する
 	output.uv = uvRect.xy + uvInRect * uvRect.zw;
 	output.alpha = alpha;
@@ -265,6 +272,8 @@ float4 PSSimple(PSSimpleInput input) : SV_TARGET
 	if (texColor.a <= 0.0f) discard;
 	return texColor;
 }
+
+
 
 
 

@@ -578,5 +578,12 @@ int SaveDrawValidGraphToDDSWithStrLen(int GrHandle, int x1, int y1, int x2, int 
 	return SaveDrawValidGraphWithStrLen(GrHandle, x1, y1, x2, y2, FileName, FileNameLength, DX_IMAGESAVETYPE_DDS, 80, TRUE, -1);
 }
 
-
+// ------------------------------------------------------------------------------------------------
+// 同時描画可能な画面数を取得する
+// ------------------------------------------------------------------------------------------------
+int GetMultiDrawScreenNum(void)
+{
+	// 現状は同時に1画面のみ描画可能(裏画面 or MakeScreenの画面のどちらか一方)
+	return 1;
+}
 

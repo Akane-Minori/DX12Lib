@@ -73,7 +73,8 @@ bool DrawSetting_GetBlendGraph(BlendGraphSetting* Setting);
 void DrawSetting_GetBlendGraphRaw(BlendGraphSetting* Setting);
 void DrawSetting_SetBlendGraphRaw(const BlendGraphSetting& Setting);
 
-// Zバッファの設定の値( 設定する関数は graphic/3d/3d.cpp。2D と 3D は別々に持つ。定義は、2D と g_ReversedZ が draw_setting.cpp、3D が 3d.cpp )
+// Zバッファの設定の値( 設定する関数は draw_setting.cpp と 3d/polygon/polygon.cpp。2D と 3D は別々に持つ。定義は draw_setting.cpp。3D の値は 3d/3d_internal.h )
 extern int g_ZEnable2D, g_ZWrite2D, g_ZCmpType2D, g_ZBias2D;
-extern int g_ZEnable3D, g_ZWrite3D, g_ZCmpType3D, g_ZBias3D;
 extern int g_ReversedZ;
+
+

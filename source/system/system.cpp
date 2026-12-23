@@ -2,12 +2,14 @@
 #include "system_internal.h"
 #include "graphic/graphic_internal.h"
 #include "graphic/image/image_internal.h"
+#include "graphic/image/image.h"
 
 #include "../window/window_internal.h"
 #include <wrl/client.h>
 
 #include "../graphic/screen/screen.h"
 #include "../graphic/3d/camera/camera_internal.h"
+#include "../graphic/3d/light/light_internal.h"
 
 #include "../sound/sound_internal.h"
 
@@ -53,13 +55,19 @@ HWND g_MainWindowHandle;
 static int g_ColorBitDepth = 0;
 // SetEmulation320x240 の値( 保存するだけ )
 static int g_Emulation320x240Flag = FALSE;
+// SetGraphMode で指定されたリフレッシュレート( 変更の判定にだけ使う )
+static int g_RefreshRate = 0;
 
 int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int RefreshRate)
 {
     const bool sizeChanged = g_WindowWidth != ScreenSizeX || g_WindowHeight != ScreenSizeY;
+    // 本家は、大きさが同じでも、色ビット深度かリフレッシュレートが変われば、画面モードを変更する
+    const int newDepth = ColorBitDepth == 0 ? DEFAULT_COLOR_BITDEPTH : ColorBitDepth;
+    const bool modeChanged = sizeChanged || GetColorBitDepth() != newDepth || g_RefreshRate != RefreshRate;
     g_WindowWidth = ScreenSizeX;
     g_WindowHeight = ScreenSizeY;
     g_ColorBitDepth = ColorBitDepth;
+    g_RefreshRate = RefreshRate;
     // 射影行列の aspect の省略値( 本家の Graphics_Screen_SetMainScreenSize と同じ )
     SetMathScreenSize(ScreenSizeX == 0 ? DEFAULT_SCREEN_SIZE_X : ScreenSizeX, ScreenSizeY == 0 ? DEFAULT_SCREEN_SIZE_Y : ScreenSizeY);
     // 初期化後に画面の大きさを変えたら、ウインドウと裏画面も変える( 本家と同じ )
@@ -69,7 +77,12 @@ int SetGraphMode(int ScreenSizeX, int ScreenSizeY, int ColorBitDepth, int Refres
         // 画面の大きさが変わったら、カメラを既定の状態にする( 本家は SetDrawScreen をやり直す )
         Camera_SetupDefault();
     }
-    // RefreshRate は今のところ未使用(将来のフルスクリーン対応時に使用予定)
+    // ハンドルを削除しない設定なら、画面モードの変更で復元する( 本家と同じ )
+    if (DxLib_InitializeFlag == TRUE && modeChanged && !Window_GetChangeScreenModeResetFlag())
+    {
+        RunRestoreShred();
+    }
+    // RefreshRate は、画面モードには今のところ反映しない(将来のフルスクリーン対応時に使用予定)
     return 0;
 }
 
@@ -511,6 +524,7 @@ int DX12Lib_Init()
 
 	// カメラの設定を初期値にする( 既定のカメラは、次の SetDrawScreen で作る )
 	Camera_Initialize();
+	if (Light_Initialize() == -1) goto ERROR_DX;
 
 	// 描画先の変更
 	SetDrawScreen(DX_SCREEN_BACK);
@@ -579,6 +593,7 @@ int DX12Lib_End()
     Sound_End();
     LogFileFmtAdd("完了");
     LogFileAdd("DirectX12 関連の終了処理... ");
+    Light_Terminate();
     DirectX_End();
     LogFileFmtAdd("完了");
     // ワーカーを終了させる
@@ -857,6 +872,8 @@ int GetRectSize(const RECT* Rect, int* Width, int* Height)
 
 	return 0;
 }
+
+
 
 
 

@@ -1,4 +1,4 @@
-#include "window.h"
+﻿#include "window.h"
 #include "../system/system_internal.h"
 #include "../system/charcode/charcode.h"
 #include "window_internal.h"
@@ -318,13 +318,20 @@ int ChangeWindowMode(int Flag)
     if (g_MainWindowHandle == nullptr) return 0;
     ApplyWindowStyle(false);
 
-    // 本家と同じく、設定に応じてハンドルをすべて削除する
-    if (DxLib_InitializeFlag == TRUE && g_ChangeScreenModeResetFlag)
+    // 本家と同じく、設定に応じて、ハンドルをすべて削除するか、復元する
+    if (DxLib_InitializeFlag == TRUE)
     {
-        FlushCurrentBatch();
-        InitGraph();
-        InitFontToHandle();
-        InitMask();
+        if (g_ChangeScreenModeResetFlag)
+        {
+            FlushCurrentBatch();
+            InitGraph();
+            InitFontToHandle();
+            InitMask();
+        }
+        else
+        {
+            RunRestoreShred();
+        }
     }
     return 0;
 }
@@ -967,6 +974,7 @@ int SetClipboardTextWithStrLen(const char* Text, size_t TextLength)
     if (Text == nullptr || TextLength > static_cast<size_t>(INT_MAX)) return -1;
     return StoreClipboardText(Text, static_cast<int>(TextLength));
 }
+
 
 
 

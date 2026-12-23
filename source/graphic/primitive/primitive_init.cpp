@@ -1,4 +1,4 @@
-#include "primitive_internal.h"
+﻿#include "primitive_internal.h"
 #include "../graphic_internal.h"
 #include "../screen/screen_internal.h"
 #include "../draw_setting/draw_setting.h"
@@ -12,7 +12,7 @@ Microsoft::WRL::ComPtr<ID3D12RootSignature> g_pDrawRootSignature;
 // [線か][ブレンドの種類][形式][サンプル数]
 static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_PrimitivePsoCache[2][RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount];
 // Zバッファを使う PSO( 設定の組み合わせが多いので、使うときに作って、map に入れる )。キー：[線か][ブレンドの種類][形式][サンプル数][ZKey][Zバッファの形式]
-static std::map<std::tuple<int, int, int, int, unsigned long long, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PrimitiveZPsoCache;
+static std::map<std::tuple<int, int, int, int, unsigned long long, int, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PrimitiveZPsoCache;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pTriangleVB;
 Microsoft::WRL::ComPtr<ID3D12Resource> g_pLineVB;
 UINT g_TriangleVBUsed = 0;
@@ -32,7 +32,7 @@ static int CreateDrawRootSignatureAndPSOs()
 	HRESULT hr;
 
 	// ルート定数(b0)：アルファテスト( モード、値 )。ピクセルシェーダーで使う
-	D3D12_ROOT_PARAMETER rootParams[2] = {};
+	D3D12_ROOT_PARAMETER rootParams[3] = {};
 	rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
 	rootParams[0].Constants.ShaderRegister = 0;
 	rootParams[0].Constants.RegisterSpace = 0;
@@ -46,8 +46,15 @@ static int CreateDrawRootSignatureAndPSOs()
 	rootParams[1].Constants.Num32BitValues = 1;
 	rootParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
 
+	// ルート定数(b2)：2D描画の変換行列( SetTransformTo2D )と、描画先の大きさ、行列を使うか
+	rootParams[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	rootParams[2].Constants.ShaderRegister = 2;
+	rootParams[2].Constants.RegisterSpace = 0;
+	rootParams[2].Constants.Num32BitValues = 19;
+	rootParams[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+
 	D3D12_ROOT_SIGNATURE_DESC rsDesc = {};
-	rsDesc.NumParameters = 2;
+	rsDesc.NumParameters = 3;
 	rsDesc.pParameters = rootParams;
 	rsDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
@@ -119,14 +126,14 @@ static const D3D12_INPUT_ELEMENT_DESC g_PrimitiveInputLayout[] = {
 	{ "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 8,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
 };
 
-ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat)
+ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat, int Cull)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
 	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count + Graphic_GetCustomBlendCount()) return nullptr;
 	if (DepthFormat < 0 || DepthFormat > 2) return nullptr;
-	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = (ZKey == 0 && Blend < RenderBlend_Count)
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = (ZKey == 0 && Cull == 0 && Blend < RenderBlend_Count)
 		? g_PrimitivePsoCache[IsLine ? 1 : 0][Blend][Format][sampleIndex]
-		: g_PrimitiveZPsoCache[std::make_tuple(IsLine ? 1 : 0, Blend, (int)Format, sampleIndex, ZKey, DepthFormat)];
+		: g_PrimitiveZPsoCache[std::make_tuple(IsLine ? 1 : 0, Blend, (int)Format, sampleIndex, ZKey, DepthFormat, Cull)];
 	if (slot) return slot.Get();
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
@@ -139,7 +146,8 @@ ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenForma
 	psoDesc.RTVFormats[0] = Graphic_FormatToDxgi(Format);
 	psoDesc.SampleDesc.Count = Samples;
 	psoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-	psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+	// FrontCounterClockwise は FALSE( 右回りが表 )。1 は裏( 左回り )、2 は表( 右回り )を消す( 本家と同じ )
+	psoDesc.RasterizerState.CullMode = Cull == 1 ? D3D12_CULL_MODE_BACK : Cull == 2 ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_NONE;
 	psoDesc.DepthStencilState.DepthEnable = FALSE;
 	psoDesc.DepthStencilState.StencilEnable = FALSE;
 	if (ZKey != 0)
@@ -170,6 +178,8 @@ ID3D12PipelineState* GraphicPrimitive_GetPSO(bool IsLine, int Blend, ScreenForma
 	}
 	return slot.Get();
 }
+
+
 
 
 

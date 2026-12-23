@@ -1,4 +1,4 @@
-// ポリゴン描画( DrawPolygon 系 )：頂点ごとの座標・UV・色を指定して、三角形を描く
+﻿// ポリゴン描画( DrawPolygon 系 )：頂点ごとの座標・UV・色を指定して、三角形を描く
 //   頂点は、CPU で PolyVertex に変換して、バッチに積む。発行は graphic.cpp の Graphic_FlushBatchNoMask( BatchKind::Poly )。
 //   画像なし( DX_NONE_GRAPH )は、白い 1x1 の画像を使う。
 #include <cmath>
@@ -7,6 +7,8 @@
 #include <tuple>
 #include <vector>
 #include "image.h"
+#include "../3d/3d.h"
+#include "../3d/3d_internal.h"
 #include "image_internal.h"
 #include "polygon_vs.h"
 #include "polygon_ps.h"
@@ -36,7 +38,7 @@ static ID3D12Resource* g_BatchPolyTexture = nullptr;
 // [ブレンドの種類][形式][サンプル数]
 static Microsoft::WRL::ComPtr<ID3D12PipelineState> g_PolyPsoCache[RenderBlend_Count][ScreenFormat_Count][GraphicSampleIndexCount];
 // Zバッファを使う PSO
-static std::map<std::tuple<int, int, int, unsigned long long, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PolyZPsoCache;
+static std::map<std::tuple<int, int, int, unsigned long long, int, int>, Microsoft::WRL::ComPtr<ID3D12PipelineState>> g_PolyZPsoCache;
 
 static const D3D12_INPUT_ELEMENT_DESC g_PolyInputLayout[] = {
 	{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT,    0, 0,  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
@@ -61,14 +63,14 @@ static inline D3D12_SHADER_BYTECODE GraphicPoly_SelectPS(int Blend)
 	}
 }
 
-ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat)
+ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samples, unsigned long long ZKey, int DepthFormat, int Cull)
 {
 	const int sampleIndex = Graphic_SampleIndex(Samples);
 	if ((int)Format < 0 || Format >= ScreenFormat_Count || sampleIndex < 0 || Blend < 0 || Blend >= RenderBlend_Count + Graphic_GetCustomBlendCount()) return nullptr;
 	if (DepthFormat < 0 || DepthFormat > 2) return nullptr;
-	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = (ZKey == 0 && Blend < RenderBlend_Count)
+	Microsoft::WRL::ComPtr<ID3D12PipelineState>& slot = (ZKey == 0 && Cull == 0 && Blend < RenderBlend_Count)
 		? g_PolyPsoCache[Blend][Format][sampleIndex]
-		: g_PolyZPsoCache[std::make_tuple(Blend, (int)Format, sampleIndex, ZKey, DepthFormat)];
+		: g_PolyZPsoCache[std::make_tuple(Blend, (int)Format, sampleIndex, ZKey, DepthFormat, Cull)];
 	if (slot) return slot.Get();
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
@@ -82,7 +84,8 @@ ID3D12PipelineState* GraphicPoly_GetPSO(int Blend, ScreenFormat Format, int Samp
 	psoDesc.SampleDesc.Count = Samples;
 	psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 	psoDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-	psoDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+	// FrontCounterClockwise は FALSE( 右回りが表 )。1 は裏( 左回り )、2 は表( 右回り )を消す( 本家と同じ )
+	psoDesc.RasterizerState.CullMode = Cull == 1 ? D3D12_CULL_MODE_BACK : Cull == 2 ? D3D12_CULL_MODE_FRONT : D3D12_CULL_MODE_NONE;
 	psoDesc.DepthStencilState.DepthEnable = FALSE;
 	psoDesc.DepthStencilState.StencilEnable = FALSE;
 	if (ZKey != 0)
@@ -157,7 +160,7 @@ static GraphicHandleData* PolyFindImage(int GrHandle)
 // ------------------------------------------------------------------------------------------------
 // 三角形のリスト( 頂点 count 個。3 の倍数 )を、バッチに積む
 // ------------------------------------------------------------------------------------------------
-static void PolyPush(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool transFlag, const PolyVertex* verts, size_t count)
+static void PolyPush(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHandle, bool transFlag, const PolyVertex* verts, size_t count, int cull)
 {
 	const int blend = DrawSetting_GetRenderBlend(transFlag);
 	// アルファテスト + 画像の RGB を無視するか
@@ -168,13 +171,14 @@ static void PolyPush(ID3D12Resource* pTexture, D3D12_GPU_DESCRIPTOR_HANDLE srvHa
 	for (size_t i = 0; i < count; i += Chunk)
 	{
 		const size_t n = (count - i) < Chunk ? (count - i) : Chunk;
-		const bool sameState = (g_BatchKind == BatchKind::Poly) && (g_BatchPolyTexture == pTexture) && (g_BatchBlend == blend) && (g_BatchAlphaTest == alphaTest);
+		const bool sameState = (g_BatchKind == BatchKind::Poly) && (g_BatchPolyTexture == pTexture) && (g_BatchBlend == blend) && (g_BatchAlphaTest == alphaTest) && (g_BatchCull == cull);
 		const bool needFlush = !sameState || (g_PolyVertices.size() + n > MaxPolyBatchVertexCount);
 		if (needFlush) FlushCurrentBatch();
 
 		g_BatchKind = BatchKind::Poly;
 		g_BatchBlend = blend;
 		g_BatchAlphaTest = alphaTest;
+		g_BatchCull = cull;
 		if (needFlush || g_PolyVertices.empty())
 		{
 			g_BatchPolySrv = srvHandle;
@@ -232,7 +236,7 @@ static int PolySubmit(const std::vector<PolyVertex>& src, const unsigned int* tr
 	std::vector<PolyVertex> list;
 	list.reserve(triCount);
 	for (size_t i = 0; i < triCount; i++) list.push_back(src[tri[i]]);
-	PolyPush(pImage->Texture.Get(), pImage->SrvGpuHandle, transFlag, list.data(), list.size());
+	PolyPush(pImage->Texture.Get(), pImage->SrvGpuHandle, transFlag, list.data(), list.size(), Culling_GetDrawMode());
 	return 0;
 }
 
@@ -244,7 +248,8 @@ int GraphicPoly_PushTriangles(int GrHandle, const PolyVertex* Vertices, size_t V
 	if (pImage == nullptr) return -1;
 	if (!PolyEnsureVertexBuffer()) return -1;
 	GraphicImage_TransitionScreenToShaderResource(GrHandle);
-	PolyPush(pImage->Texture.Get(), pImage->SrvGpuHandle, true, Vertices, VertexNum);
+	// アンチエイリアス付きの図形には、カリングを効かせない
+	PolyPush(pImage->Texture.Get(), pImage->SrvGpuHandle, true, Vertices, VertexNum, 0);
 	return 0;
 }
 
@@ -488,6 +493,7 @@ int DrawCircleGaugeF(float CenterX, float CenterY, double Percent, int GrHandle,
 {
 	return GaugeDraw(CenterX, CenterY, (int)CenterX, (int)CenterY, Percent, GrHandle, StartPercent, Scale, ReverseX, ReverseY, true);
 }
+
 
 
 

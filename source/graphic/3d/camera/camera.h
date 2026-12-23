@@ -117,3 +117,9 @@ DOUBLE4 ConvWorldPosToScreenPosPlusWD( VECTOR_D WorldPos );
 VECTOR_D ConvScreenPosToWorldPosD( VECTOR_D ScreenPos );
 VECTOR ConvScreenPosToWorldPos_ZLinear( VECTOR ScreenPos );
 VECTOR_D ConvScreenPosToWorldPos_ZLinearD( VECTOR_D ScreenPos );
+
+// 2D 描画に使う変換行列( 画面の座標に掛ける )。Reset で初期状態に戻す
+int SetTransformTo2D( const MATRIX *Matrix );
+int SetTransformTo2DD( const MATRIX_D *Matrix );
+int ResetTransformTo2D( void );
+

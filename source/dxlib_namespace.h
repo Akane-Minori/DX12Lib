@@ -549,6 +549,7 @@ namespace DxLib
     using ::GetMouseWheelRotVol;
     using ::GetMouseWheelRotVolF;
     using ::GetMultiDrawScreenNum;
+    using ::GetUseBackCulling;
     using ::GetMusicMemPosition;
     using ::GetMusicPosition;
     using ::GetNotDrawFlag;
@@ -969,6 +970,9 @@ namespace DxLib
     using ::SetStreamSoundCurrentTime;
     using ::SetTransColor;
     using ::SetUseBlendGraphCreateFlag;
+    using ::SetUseTransColor;
+    using ::SetUseGraphBaseDataBackup;
+    using ::GetUseGraphBaseDataBackup;
     using ::SetUseCharCodeFormat;
     using ::SetUseDateNameLogFile;
     using ::SetUseDisplayIndex;
@@ -978,10 +982,26 @@ namespace DxLib
     using ::SetUseOldVolumeCalcFlag;
     using ::SetUsePremulAlphaConvertLoad;
     using ::SetUseReversedZ;
+    using ::SetUseLarge3DPositionSupport;
     using ::SetUseSetDrawScreenSettingReset;
     using ::SetUseTimeStampFlag;
     using ::SetUseZBuffer3D;
     using ::SetUseZBufferFlag;
+    using ::SetUseCullingFlag;
+    using ::SetUseBackCulling;
+    using ::SetTextureAddressTransform;
+    using ::SetTextureAddressTransformMatrix;
+    using ::ResetTextureAddressTransform;
+    using ::DrawPixel3D;
+    using ::DrawPixel3DD;
+    using ::DrawLine3D;
+    using ::DrawLine3DD;
+    using ::DrawTriangle3D;
+    using ::DrawTriangle3DD;
+    using ::DrawCube3D;
+    using ::DrawCube3DD;
+    using ::DrawSphere3D;
+    using ::DrawSphere3DD;
     using ::SetVolumeMusic;
     using ::SetVolumeMusicMem;
     using ::SetVolumeSound;
@@ -1143,6 +1163,58 @@ namespace DxLib
     using ::ConvScreenPosToWorldPosD;
     using ::ConvScreenPosToWorldPos_ZLinear;
     using ::ConvScreenPosToWorldPos_ZLinearD;
+    using ::MATERIALPARAM;
+    using ::SetUseLighting;
+    using ::SetMaterialUseVertDifColor;
+    using ::SetMaterialUseVertSpcColor;
+    using ::SetUseSpecular;
+    using ::SetUseLightAngleAttenuation;
+    using ::SetUseHalfLambertLighting;
+    using ::SetMaterialParam;
+    using ::SetGlobalAmbientLight;
+    using ::ChangeLightTypeDir;
+    using ::ChangeLightTypeSpot;
+    using ::ChangeLightTypePoint;
+    using ::CreateDirLightHandle;
+    using ::CreateSpotLightHandle;
+    using ::CreatePointLightHandle;
+    using ::DeleteLightHandle;
+    using ::DeleteLightHandleAll;
+    using ::SetLightTypeHandle;
+    using ::SetLightEnable;
+    using ::SetLightEnableHandle;
+    using ::SetLightDifColor;
+    using ::SetLightDifColorHandle;
+    using ::SetLightSpcColor;
+    using ::SetLightSpcColorHandle;
+    using ::SetLightAmbColor;
+    using ::SetLightAmbColorHandle;
+    using ::SetLightDirection;
+    using ::SetLightDirectionHandle;
+    using ::SetLightPosition;
+    using ::SetLightPositionHandle;
+    using ::SetLightRangeAtten;
+    using ::SetLightRangeAttenHandle;
+    using ::SetLightAngle;
+    using ::SetLightAngleHandle;
+    using ::GetLightType;
+    using ::GetLightTypeHandle;
+    using ::GetLightEnable;
+    using ::GetLightEnableHandle;
+    using ::GetLightDifColor;
+    using ::GetLightDifColorHandle;
+    using ::GetLightSpcColor;
+    using ::GetLightSpcColorHandle;
+    using ::GetLightAmbColor;
+    using ::GetLightAmbColorHandle;
+    using ::GetLightDirection;
+    using ::GetLightDirectionHandle;
+    using ::GetLightPosition;
+    using ::GetLightPositionHandle;
+    using ::GetLightRangeAtten;
+    using ::GetLightRangeAttenHandle;
+    using ::GetLightAngle;
+    using ::GetLightAngleHandle;
 }
 
 
@@ -1152,8 +1224,5 @@ using namespace DxLib;
 
 // DX_NON_NAMESPACE
 #endif
-
-
-
 
 

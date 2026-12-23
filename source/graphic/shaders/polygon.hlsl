@@ -7,6 +7,12 @@ cbuffer ScreenConstants : register(b0)
 	float2 ScreenSize;
 };
 
+// SetTransformTo2D の行列( 設定が無ければ単位行列 )。画面の座標に掛ける
+cbuffer Transform2DConstants : register(b3)
+{
+	row_major float4x4 g_Matrix2D;
+};
+
 struct VSInput
 {
 	// 画面の座標(px)と、Z 値
@@ -30,10 +36,11 @@ struct PSInput
 PSInput VSMain(VSInput input)
 {
 	PSInput output;
-	output.pos.x = (input.pos.x / ScreenSize.x) * 2.0f - 1.0f;
-	output.pos.y = 1.0f - (input.pos.y / ScreenSize.y) * 2.0f;
-	output.pos.z = input.pos.z;
-	output.pos.w = 1.0f;
+	const float4 p = mul(float4(input.pos, 1.0f), g_Matrix2D);
+	output.pos.x = (p.x / ScreenSize.x) * 2.0f - p.w;
+	output.pos.y = p.w - (p.y / ScreenSize.y) * 2.0f;
+	output.pos.z = p.z;
+	output.pos.w = p.w;
 	output.uv = input.uv;
 	output.color = input.color;
 	output.info = input.info;
@@ -114,6 +121,8 @@ float4 PSMain_3(PSInput input) : SV_TARGET { return PolyMain(input, 3); }
 float4 PSMain_4(PSInput input) : SV_TARGET { return PolyMain(input, 4); }
 float4 PSMain_5(PSInput input) : SV_TARGET { return PolyMain(input, 5); }
 float4 PSMain_6(PSInput input) : SV_TARGET { return PolyMain(input, 6); }
+
+
 
 
 

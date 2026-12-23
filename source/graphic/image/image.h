@@ -139,8 +139,6 @@ typedef struct tagVERTEX2D
 //   UVScaling：TRUE なら、UV を「画像の中の位置( 0〜1 )」として扱う( 分割した画像のハンドルなどで使う )。FALSE なら、テクスチャ全体に対する値
 int DrawPolygon(const VERTEX* VertexArray, int PolygonNum, int GrHandle, int TransFlag, int UVScaling = FALSE);
 int DrawPolygon2D(const VERTEX2D* VertexArray, int PolygonNum, int GrHandle, int TransFlag);
-// ２Ｄプリミティブを描画する( PrimitiveType：DX_PRIMTYPE_*。頂点は VertexNum 個。成功で 0、失敗で -1 )
-int DrawPrimitive2D(const VERTEX2D* VertexArray, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag);
 // 頂点インデックス付き( IndexArray の PolygonNum x 3 個で、VertexArray の頂点を選ぶ )
 int DrawPolygonIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned short* IndexArray, int PolygonNum, int GrHandle, int TransFlag);
 int DrawPolygon32bitIndexed2D(const VERTEX2D* VertexArray, int VertexNum, const unsigned int* IndexArray, int PolygonNum, int GrHandle, int TransFlag);
@@ -238,6 +236,11 @@ int LoadBlendGraph(const char* FileName);
 int LoadBlendGraphWithStrLen(const char* FileName, size_t FileNameLength);
 // 通常の画像の読み込みを、ブレンド画像として読み込むか( TRUE：赤成分をα成分にする。既定は FALSE )
 int SetUseBlendGraphCreateFlag(int Flag);
+// 透過色機能を使うかどうか( 既定は TRUE )
+int SetUseTransColor(int Flag);
+// 読み込んだ画像の読み込み元を控えるか( 既定は TRUE )。控えないと、デフォルトの復元の対象にならない
+int SetUseGraphBaseDataBackup(int Flag);
+int GetUseGraphBaseDataBackup(void);
 int GetUseBlendGraphCreateFlag(void);
 // ブレンド画像( ワイプ )と合成して、画像を等倍描画する( 描いたあと、ブレンド画像の設定は元に戻る )
 int DrawBlendGraph(int x, int y, int GrHandle, int TransFlag, int BlendGraph, int BorderParam, int BorderRange);
@@ -256,5 +259,7 @@ int GetCreateDrawValidGraphChannelNum(void);
 // グラフィックハンドルの画像を、指定の色( 0〜255 )で塗りつぶす
 int FillGraph(int GrHandle, int Red, int Green, int Blue, int Alpha = 255);
 int FillRectGraph(int GrHandle, int x, int y, int Width, int Height, int Red, int Green, int Blue, int Alpha = 255);
+
+
 
 

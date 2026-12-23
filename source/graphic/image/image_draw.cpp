@@ -1,4 +1,4 @@
-#include <algorithm>
+﻿#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -10,6 +10,7 @@
 #include "../graphic_internal.h"
 #include "../screen/screen.h"
 #include "../screen/screen_internal.h"
+#include "../3d/camera/camera_internal.h"
 
 // ------------------------------------------------------------------------------------------------
 // 画像バッチにインスタンスを積む(座標計算は一切せず、パラメータをそのまま積むだけ)
@@ -390,6 +391,21 @@ int DrawRotaGraph3(int x, int y, int cx, int cy, double ExtRateX, double ExtRate
 // ------------------------------------------------------------------------------------------------
 // 画像の指定矩形部分のみを描画
 // ------------------------------------------------------------------------------------------------
+// 2D の変換行列があるときの Rect 系：本家の DerivationGraph と同じ判定と丸めで、切り出す範囲を作る( 範囲外なら false )
+// MakeScreen の画面は DerivationGraph できないので、ハンドルを作らずに、範囲を指定して直接描く
+static bool Rect2DRegion(const GraphicHandleData& handle, int SrcX, int SrcY, int Width, int Height, SrcRectF* pOut)
+{
+	const float widthF = GraphicHandle_GetWidthF(handle);
+	const float heightF = GraphicHandle_GetHeightF(handle);
+	if (SrcX < 0 || SrcY < 0 || SrcX >= handle.Width || SrcY >= handle.Height) return false;
+	if ((float)SrcX >= widthF || (float)SrcY >= heightF) return false;
+	pOut->X = (float)SrcX;
+	pOut->Y = (float)SrcY;
+	pOut->Width = (std::min)((float)Width, widthF - (float)SrcX);
+	pOut->Height = (std::min)((float)Height, heightF - (float)SrcY);
+	return true;
+}
+
 static int DrawRectGraphInternalF(float DestX, float DestY, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
 {
 	if (Width <= 0 || Height <= 0) return -1;
@@ -425,6 +441,20 @@ static int DrawRectGraphInternalF(float DestX, float DestY, int SrcX, int SrcY, 
 
 int DrawRectGraph(int DestX, int DestY, int SrcX, int SrcY, int Width, int Height, int GraphHandle, int TransFlag, int ReverseXFlag, int ReverseYFlag)
 {
+	// 2D の変換行列があるときは、本家と同じく、切り出した範囲を 1 つの画像として描く
+	MATRIX matrix2D;
+	if (Camera_Get2DMatrix(&matrix2D))
+	{
+		const GraphicHandleData* pHandle = GraphicImage_Find(GraphHandle);
+		if (Width <= 0 || Height <= 0 || pHandle == nullptr) return -1;
+		SrcRectF r;
+		if (Rect2DRegion(*pHandle, SrcX, SrcY, Width, Height, &r))
+		{
+			DrawGraphInternalF((float)DestX, (float)DestY, r.Width, r.Height, GraphHandle, TransFlag,
+				ReverseXFlag != 0, ReverseYFlag != 0, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, nullptr, &r);
+		}
+		return 0;
+	}
 	return DrawRectGraphInternalF((float)DestX, (float)DestY, SrcX, SrcY, Width, Height, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
 }
 
@@ -817,6 +847,19 @@ int DrawRectExtendGraph(int DestX1, int DestY1, int DestX2, int DestY2, int SrcX
 	const GraphicHandleData* pHandle = GraphicImage_Find(GraphHandle);
 	if (pHandle == nullptr) return -1;
 
+	// 2D の変換行列があるときは、本家と同じく、切り出した範囲を 1 つの画像として拡大描画する
+	MATRIX matrix2D;
+	if (Camera_Get2DMatrix(&matrix2D))
+	{
+		SrcRectF r;
+		if (DestX1 != DestX2 && DestY1 != DestY2 && Rect2DRegion(*pHandle, SrcX, SrcY, SrcWidth, SrcHeight, &r))
+		{
+			DrawGraphInternalF((float)DestX1, (float)DestY1, (float)(DestX2 - DestX1), (float)(DestY2 - DestY1), GraphHandle, TransFlag,
+				false, false, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, nullptr, &r);
+		}
+		return 0;
+	}
+
 	// 反転の判定
 	bool revX = false, revY = false;
 	if (DestX2 < DestX1) { revX = true; std::swap(DestX1, DestX2); }
@@ -959,6 +1002,8 @@ int DrawRectRotaGraphFast3F(float x, float y, int SrcX, int SrcY, int Width, int
 {
 	return RectRotaBaseF(x, y, SrcX, SrcY, Width, Height, cxf, cyf, ExtRateX, ExtRateY, Angle, GraphHandle, TransFlag, ReverseXFlag, ReverseYFlag);
 }
+
+
 
 
 

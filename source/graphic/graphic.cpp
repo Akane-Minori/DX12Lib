@@ -1,4 +1,4 @@
-#include "graphic_internal.h"
+﻿#include "graphic_internal.h"
 #include "primitive/primitive_internal.h"
 #include "image/image_internal.h"
 #include "filter/filter_internal.h"
@@ -6,6 +6,8 @@
 #include "mask/mask_internal.h"
 #include "screen/screen_internal.h"
 #include "draw_setting/draw_setting_internal.h"
+#include "3d/camera/camera_internal.h"
+#include "3d/3d_internal.h"
 
 #include "../system/system_internal.h"
 #include "../system/system.h"
@@ -66,6 +68,7 @@ UINT Graphic_FormatBytesPerPixel(ScreenFormat Format)
 BatchKind g_BatchKind = BatchKind::None;
 int g_BatchBlend = RenderBlend_None;
 int g_BatchAlphaTest = 0;
+int g_BatchCull = 0;
 
 void Graphic_SetAlphaTestConstants(UINT RootIndex, int Key)
 {
@@ -639,6 +642,7 @@ int DirectX_Init()
 	if (GraphicText_Init() != 0) return -1;
 	LogFileFmtAdd("フォントの初期化は正常に終了しました");
 	if (LogInitStep("マスク用のパイプラインの作成.... ", GraphicMask_Init) != 0) return -1;
+	if (LogInitStep("3D図形描画用のパイプラインの作成.... ", Polygon3D_Init) != 0) return -1;
 
 	return 0;
 }
@@ -695,6 +699,7 @@ static void ResetFrameBufferPositions()
 	g_LineVBUsed = g_FrameSlot * MaxFrameLineVertexCount;
 	g_ImageInstanceVBUsed = g_FrameSlot * MaxFrameImageInstanceCount;
 	g_PolyVBUsed = g_FrameSlot * MaxFramePolyVertexCount;
+	Polygon3D_ResetFrameBuffer(g_FrameSlot);
 	g_FrameBufferOverflowLogged = false;
 }
 
@@ -724,6 +729,24 @@ void FlushCurrentBatch()
 	// マスクが有効なら、マスクを使って出す( 前処理、描画、後処理は、mask_draw.cpp。描画の本体は、下の Graphic_FlushBatchNoMask )
 	if (g_BatchKind != BatchKind::None && GraphicMask_IsValid()) GraphicMaskDraw_FlushBatch();
 	else Graphic_FlushBatchNoMask();
+}
+
+// 点、線、三角形の描画に、2D の変換行列を渡す
+static void SetPrimitive2DMatrixConstants()
+{
+	struct { MATRIX Matrix; float ScreenWidth, ScreenHeight; UINT Use; } constants;
+	constants.Use = Camera_Get2DMatrix(&constants.Matrix) ? 1 : 0;
+	constants.ScreenWidth = (float)g_CurrentTargetWidth;
+	constants.ScreenHeight = (float)g_CurrentTargetHeight;
+	g_pCmdList->SetGraphicsRoot32BitConstants(2, 19, &constants, 0);
+}
+
+// 画像と多角形の描画に、2D の変換行列を渡す
+static void SetImage2DMatrixConstants()
+{
+	MATRIX matrix;
+	Camera_Get2DMatrix(&matrix);
+	g_pCmdList->SetGraphicsRoot32BitConstants(5, 16, &matrix, 0);
 }
 
 // マスクを使わずに、今溜めているバッチを実際に発行する
@@ -756,9 +779,10 @@ void Graphic_FlushBatchNoMask()
 			DrawSetting_GetZBuffer(&zSetting);
 			const unsigned long long zKey = DrawSetting_GetZKey2D();
 			const bool useDepth = zKey != 0 && Screen_BindTargetWithDepth();
-			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(false, g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat()));
+			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(false, g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat(), g_BatchCull));
 			Graphic_SetAlphaTestConstants(0, g_BatchAlphaTest);
 			g_pCmdList->SetGraphicsRoot32BitConstants(1, 1, &zSetting.DrawZ, 0);
+			SetPrimitive2DMatrixConstants();
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
 			g_pCmdList->DrawInstanced(count, 1, 0, 0);
@@ -795,6 +819,7 @@ void Graphic_FlushBatchNoMask()
 			g_pCmdList->SetPipelineState(GraphicPrimitive_GetPSO(true, g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat()));
 			Graphic_SetAlphaTestConstants(0, g_BatchAlphaTest);
 			g_pCmdList->SetGraphicsRoot32BitConstants(1, 1, &zSetting.DrawZ, 0);
+			SetPrimitive2DMatrixConstants();
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
 			g_pCmdList->DrawInstanced(count, 1, 0, 0);
@@ -836,6 +861,7 @@ void Graphic_FlushBatchNoMask()
 			g_pCmdList->SetGraphicsRoot32BitConstants(0, 2, screenSize, 0);
 			Graphic_SetAlphaTestConstants(3, g_BatchAlphaTest);
 			g_pCmdList->SetGraphicsRoot32BitConstants(4, 1, &zSetting.DrawZ, 0);
+			SetImage2DMatrixConstants();
 
 			ID3D12DescriptorHeap* heaps[] = { GraphicImage_GetSrvHeap() };
 			g_pCmdList->SetDescriptorHeaps(1, heaps);
@@ -878,7 +904,7 @@ void Graphic_FlushBatchNoMask()
 			DrawSetting_GetZBuffer(&zSetting);
 			const unsigned long long zKey = DrawSetting_GetZKey2D();
 			const bool useDepth = zKey != 0 && Screen_BindTargetWithDepth();
-			g_pCmdList->SetPipelineState(GraphicPoly_GetPSO(g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat()));
+			g_pCmdList->SetPipelineState(GraphicPoly_GetPSO(g_BatchBlend, g_CurrentTargetFormat, g_CurrentTargetSamples, useDepth ? zKey : 0, Screen_GetBoundDepthFormat(), g_BatchCull));
 			g_pCmdList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			g_pCmdList->IASetVertexBuffers(0, 1, &vbv);
 
@@ -886,6 +912,7 @@ void Graphic_FlushBatchNoMask()
 			g_pCmdList->SetGraphicsRoot32BitConstants(0, 2, screenSize, 0);
 			Graphic_SetAlphaTestConstants(3, g_BatchAlphaTest);
 			g_pCmdList->SetGraphicsRoot32BitConstants(4, 1, &zSetting.DrawZ, 0);
+			SetImage2DMatrixConstants();
 
 			ID3D12DescriptorHeap* heaps[] = { GraphicImage_GetSrvHeap() };
 			g_pCmdList->SetDescriptorHeaps(1, heaps);
@@ -900,9 +927,16 @@ void Graphic_FlushBatchNoMask()
 		}
 		break;
 
+	case BatchKind::Polygon3D:
+		Polygon3D_FlushBatch();
+		break;
+
 	default:
 		break;
 	}
 
 	g_BatchKind = BatchKind::None;
 }
+
+
+
