@@ -1,4 +1,5 @@
-﻿#pragma once
+#pragma once
+#include <stddef.h>
 
 #include "../../system/types.h"
 
@@ -215,3 +216,30 @@ int SetWriteZBufferFlag(int Flag);
 int SetZBufferCmpType(int CmpType);
 // Zバイアス( 既定 0 )
 int SetZBias(int Bias);
+
+// ユーザーシェーダー( 本家のシェーダーハンドル )。ファイル名は UTF-8
+
+int LoadVertexShader(const char* FileName);
+int LoadVertexShaderWithStrLen(const char* FileName, size_t FileNameLength);
+int LoadPixelShader(const char* FileName);
+int LoadPixelShaderWithStrLen(const char* FileName, size_t FileNameLength);
+// 非同期読み込みのときは、読み込みが終わるまで ImageAddress を解放しないこと( 本家と同じ )
+int LoadVertexShaderFromMem(const void* ImageAddress, int ImageSize);
+int LoadPixelShaderFromMem(const void* ImageAddress, int ImageSize);
+int DeleteShader(int ShaderHandle);
+int InitShader(void);
+
+// シェーダー描画( ToShader 系 )で使う画像とシェーダーの指定( -1 で解除 )
+int SetUseTextureToShader(int StageIndex, int GraphHandle);
+int SetUseVertexShader(int ShaderHandle);
+int SetUsePixelShader(int ShaderHandle);
+
+// ---- PSO( 独自の関数。定義は draw_setting_shader.cpp ) ----
+// VS と PS の組から、今の描画の設定で PSO を作って、ハンドルを返す( 失敗は -1 )。PrimitiveType の 4 は DX_PRIMTYPE_TRIANGLELIST
+// Use2DFlag：TRUE は 2D の ToShader 用( 2D は未対応なので -1 )、FALSE は 3D 用
+int LoadPSO(const char* VSFileName, const char* PSFileName, int PrimitiveType = 4, int Use2DFlag = 0);
+int LoadPSOToMem(int VertexShader, int PixelShader, int PrimitiveType = 4, int Use2DFlag = 0);
+// ToShader 系で使う PSO を指定する( -1 で解除して、SetUseVertexShader、SetUsePixelShader の指定に戻る )
+int SetUsePSO(int PSOHandle);
+int DeletePSO(int PSOHandle);
+

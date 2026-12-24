@@ -81,7 +81,7 @@ void AlphaTest(float a)
 }
 
 // 描画の種類( rt。本家の RENDER_BLEND_TYPE と同じ。image.hlsl と同じ )
-float4 PolyMain(PSInput input, uint rt)
+float4 PolyMain(PSInput input, uint rt, float3 specular)
 {
 	// 3つとも読んで、描画モードで選ぶ( 分岐の中で Sample を使わないため )
 	float4 colorPoint = g_Texture.Sample(g_SamplerPoint, input.uv);
@@ -106,6 +106,8 @@ float4 PolyMain(PSInput input, uint rt)
 
 	// テクスチャの色 × 頂点の色( 画像なしのときは、白い 1x1 の画像なので、頂点の色になる )
 	float4 result = texColor * vertexColor;
+	// 3D の描画のスペキュラ( 2D は 0 )
+	result.rgb += specular;
 	if (rt == 3 || rt == 6) result.rgb *= 4.0f;
 	if (rt == 1) result = lerp(float4(1.0f, 1.0f, 1.0f, 1.0f), result, result.a);
 	AlphaTest(result.a);
@@ -114,15 +116,38 @@ float4 PolyMain(PSInput input, uint rt)
 	return result;
 }
 
-float4 PSMain(PSInput input) : SV_TARGET { return PolyMain(input, 0); }
-float4 PSMain_1(PSInput input) : SV_TARGET { return PolyMain(input, 1); }
-float4 PSMain_2(PSInput input) : SV_TARGET { return PolyMain(input, 2); }
-float4 PSMain_3(PSInput input) : SV_TARGET { return PolyMain(input, 3); }
-float4 PSMain_4(PSInput input) : SV_TARGET { return PolyMain(input, 4); }
-float4 PSMain_5(PSInput input) : SV_TARGET { return PolyMain(input, 5); }
-float4 PSMain_6(PSInput input) : SV_TARGET { return PolyMain(input, 6); }
+float4 PSMain(PSInput input) : SV_TARGET { return PolyMain(input, 0, 0.0f); }
+float4 PSMain_1(PSInput input) : SV_TARGET { return PolyMain(input, 1, 0.0f); }
+float4 PSMain_2(PSInput input) : SV_TARGET { return PolyMain(input, 2, 0.0f); }
+float4 PSMain_3(PSInput input) : SV_TARGET { return PolyMain(input, 3, 0.0f); }
+float4 PSMain_4(PSInput input) : SV_TARGET { return PolyMain(input, 4, 0.0f); }
+float4 PSMain_5(PSInput input) : SV_TARGET { return PolyMain(input, 5, 0.0f); }
+float4 PSMain_6(PSInput input) : SV_TARGET { return PolyMain(input, 6, 0.0f); }
 
+// 3D の描画( polygon_3d.hlsl の VSLightTex と並びを合わせる )
+struct PSInput3D
+{
+	float4 pos   : SV_POSITION;
+	float2 uv    : TEXCOORD0;
+	float4 color : COLOR0;
+	nointerpolation float2 info : TEXCOORD1;
+	float3 specular : TEXCOORD2;
+};
 
+float4 PolyMain3D(PSInput3D input, uint rt)
+{
+	PSInput base;
+	base.pos = input.pos;
+	base.uv = input.uv;
+	base.color = input.color;
+	base.info = input.info;
+	return PolyMain(base, rt, input.specular);
+}
 
-
-
+float4 PS3D(PSInput3D input) : SV_TARGET { return PolyMain3D(input, 0); }
+float4 PS3D_1(PSInput3D input) : SV_TARGET { return PolyMain3D(input, 1); }
+float4 PS3D_2(PSInput3D input) : SV_TARGET { return PolyMain3D(input, 2); }
+float4 PS3D_3(PSInput3D input) : SV_TARGET { return PolyMain3D(input, 3); }
+float4 PS3D_4(PSInput3D input) : SV_TARGET { return PolyMain3D(input, 4); }
+float4 PS3D_5(PSInput3D input) : SV_TARGET { return PolyMain3D(input, 5); }
+float4 PS3D_6(PSInput3D input) : SV_TARGET { return PolyMain3D(input, 6); }

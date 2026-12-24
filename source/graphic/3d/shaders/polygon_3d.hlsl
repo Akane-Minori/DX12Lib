@@ -73,7 +73,8 @@ cbuffer Light3DConstants : register(b2)
 	float g_SpecularSource;
 	int g_Lighting;
 	int g_LightNum;
-	int2 g_LightPad;
+	// 画像を貼るとき：x は、画像の α を無視するなら 1。y は、描画モード
+	float2 g_TexInfo;
 	LightParam g_Light[3];
 };
 
@@ -85,23 +86,24 @@ struct VSLightInput
 	float4 spc : COLOR1;
 };
 
-PSInput VSLight(VSLightInput input)
+// 位置、色、足し込むスペキュラ色を求める
+void Lighting(VSLightInput input, out float4 outPos, out float4 outColor, out float3 outSpecular)
 {
 	const float4 localPos = float4(input.pos, 1.0f);
 	const float4 worldPos = float4(dot(localPos, g_LWorld[0]), dot(localPos, g_LWorld[1]), dot(localPos, g_LWorld[2]), 1.0f);
 	const float4 viewPos = float4(dot(worldPos, g_LView[0]), dot(worldPos, g_LView[1]), dot(worldPos, g_LView[2]), 1.0f);
 
-	PSInput output;
-	output.pos.x = dot(viewPos, g_LProjection[0]);
-	output.pos.y = dot(viewPos, g_LProjection[1]);
-	output.pos.z = dot(viewPos, g_LProjection[2]);
-	output.pos.w = dot(viewPos, g_LProjection[3]);
+	outSpecular = 0.0f;
+	outPos.x = dot(viewPos, g_LProjection[0]);
+	outPos.y = dot(viewPos, g_LProjection[1]);
+	outPos.z = dot(viewPos, g_LProjection[2]);
+	outPos.w = dot(viewPos, g_LProjection[3]);
 
 	// ライティングなし
 	if (g_Lighting == 0)
 	{
-		output.color = input.dif;
-		return output;
+		outColor = input.dif;
+		return;
 	}
 
 	const float4 difColor = g_DiffuseSource > 0.5f ? input.dif : g_MatDiffuse;
@@ -110,8 +112,9 @@ PSInput VSLight(VSLightInput input)
 	// 有効なライトが無ければ、そのまま出力
 	if (g_LightNum == 0)
 	{
-		output.color = float4(difColor.rgb + speColor.rgb, difColor.a);
-		return output;
+		outColor = difColor;
+		outSpecular = speColor.rgb;
+		return;
 	}
 
 	const float3 worldNrm = float3(dot(input.norm, g_LWorld[0].xyz), dot(input.norm, g_LWorld[1].xyz), dot(input.norm, g_LWorld[2].xyz));
@@ -146,7 +149,43 @@ PSInput VSLight(VSLightInput input)
 		totalSpecular += gen * litDest.z * light.Specular;
 	}
 
+	outColor = float4(totalDiffuse + g_MatAmbientEmissive.rgb, difColor.a);
+	outSpecular = totalSpecular * speColor.rgb;
+}
+
+PSInput VSLight(VSLightInput input)
+{
+	PSInput output;
+	float3 specular;
+	Lighting(input, output.pos, output.color, specular);
 	// 本家はピクセルシェーダーで足すが、ここで足しても補間の結果は同じ
-	output.color = float4(totalDiffuse + g_MatAmbientEmissive.rgb + totalSpecular * speColor.rgb, difColor.a);
+	output.color.rgb += specular;
+	return output;
+}
+
+// ------------------------------------------------------------------------------------------------
+// 画像を貼るとき( ピクセルシェーダーは polygon.hlsl の PS3D。並びを合わせる )
+// ------------------------------------------------------------------------------------------------
+struct VSTexInput
+{
+	VSLightInput light;
+	float2 uv : TEXCOORD0;
+};
+
+struct PSTexInput
+{
+	float4 pos : SV_POSITION;
+	float2 uv : TEXCOORD0;
+	float4 color : COLOR0;
+	nointerpolation float2 info : TEXCOORD1;
+	float3 specular : TEXCOORD2;
+};
+
+PSTexInput VSLightTex(VSTexInput input)
+{
+	PSTexInput output;
+	Lighting(input.light, output.pos, output.color, output.specular);
+	output.uv = input.uv;
+	output.info = g_TexInfo;
 	return output;
 }

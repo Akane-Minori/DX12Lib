@@ -1,5 +1,12 @@
-﻿#pragma once
+#pragma once
+
+#include "../../system/handle/handle_internal.h"
+#include <map>
+#include <tuple>
+#include <vector>
 #include <windows.h>
+#include <d3d12.h>
+#include <wrl/client.h>
 
 // 現在のブレンドモードを取得する(内部専用、primitive.cpp/image_draw.cppから呼ぶ)
 int DrawSetting_GetBlendMode();
@@ -77,4 +84,47 @@ void DrawSetting_SetBlendGraphRaw(const BlendGraphSetting& Setting);
 extern int g_ZEnable2D, g_ZWrite2D, g_ZCmpType2D, g_ZBias2D;
 extern int g_ReversedZ;
 
+#define SHADER_TEXTURE_STAGE_NUM 16		// 本家の USE_TEXTURESTAGE_NUM
+
+struct ShaderData
+{
+	HandleInfo Info;
+	int Type;								// DX_SHADERTYPE_VERTEX か DX_SHADERTYPE_PIXEL
+	std::vector<unsigned char>* Code;		// シェーダーのバイトコード
+};
+
+// シェーダー描画の指定。0 は未指定( 本家の UserShaderRenderInfo )
+struct ShaderRenderInfo
+{
+	int VertexShaderHandle;
+	int PixelShaderHandle;
+	int TextureGraphHandle[SHADER_TEXTURE_STAGE_NUM];
+};
+
+extern ShaderRenderInfo g_ShaderRenderInfo;
+
+// 無効なハンドルなら nullptr( 非同期読み込み中は待つ )
+ShaderData* Shader_Find(int ShaderHandle);
+
+// ---- ToShader 系の PSO( 2D と 3D で共通の保存場所 ) ----
+// PSO を選ぶ値( 中身は、作る側( 2D、3D )が決める )
+typedef std::tuple<int, int, int, int, unsigned long long, int, int> ShaderPsoKey;
+
+// VS と PS の組。作った PSO を持つ
+struct ShaderProgram
+{
+	int Use2DFlag;
+	std::vector<unsigned char> VS, PS;
+	std::map<ShaderPsoKey, Microsoft::WRL::ComPtr<ID3D12PipelineState>> Pso;	// 作れなかった組は nullptr を持つ
+};
+
+// 今使う組。指定が足りないとき、SetUsePSO の PSO が 2D と 3D で合わないときは nullptr
+ShaderProgram* Shader_CurrentProgram(int Use2DFlag);
+void Shader_ProgramInitialize();							// PolygonShader_Initialize から
+void Shader_ReleaseRetired(unsigned int FrameSlot);			// PolygonShader_ReleaseRetired から
+// LoadPSO 系の読み込み時に、今の設定で PSO を作る( 3D。定義は polygon_shader.cpp )
+bool PolygonShader_Prebuild(ShaderProgram& Program, int PrimitiveType);
+
+int Shader_Initialize();	// DX12Lib_Init から呼ぶ
+void Shader_Terminate();	// DX12Lib_End から呼ぶ
 

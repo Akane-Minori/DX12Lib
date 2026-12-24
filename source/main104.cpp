@@ -1,4 +1,4 @@
-﻿// ================================================================================================
+// ================================================================================================
 // DX12Lib の確認用プログラム( 3D のカメラと変換行列。本家の式との全ビット比較 )
 // 引数なしで 1 回実行して、「camera:」の行を貼ってください( リバースＺ と通常の両方を確認します )。
 // ================================================================================================
@@ -9,6 +9,9 @@
 #include <cstring>
 #include <functional>
 #include <process.h>
+#include <vector>
+#include <d3dcompiler.h>
+#pragma comment(lib, "d3dcompiler.lib")
 
 #pragma fp_contract(off)
 
@@ -2840,6 +2843,444 @@ static int CheckLightSphere()
 	return ng;
 }
 
+// カプセル、円柱、筒、円錐、立方体の集まり( 描かれる場所の色だけ。本家との画素の一致は見ない )
+static int CheckLightShapes()
+{
+	int ng = 0;
+	SetDrawScreen(DX_SCREEN_BACK);
+	SetUseZBuffer3D(TRUE);
+	SetWriteZBuffer3D(TRUE);
+
+	const unsigned int white = GetColor(255, 255, 255), black = GetColor(0, 0, 0);
+	CUBEDATA cube[2];
+	for (int i = 0; i < 2; i++)
+	{
+		const float x = 150.0f + 250.0f * i;
+		cube[i].Pos1 = VGet(x, 220.0f, 0.0f);
+		cube[i].Pos2 = VGet(x + 50.0f, 260.0f, 40.0f);
+		cube[i].DifColor = GetColorU8(255, 255, 255, 255);
+		cube[i].SpcColor = GetColorU8(0, 0, 0, 0);
+	}
+
+	const char* name[5] = { "capsule", "cylinder", "tube", "cone", "cube set" };
+	auto draw = [&](int shape, int fill)
+	{
+		ClearDrawScreen();
+		const VECTOR low = VGet(320.0f, 190.0f, 0.0f), high = VGet(320.0f, 290.0f, 0.0f);
+		switch (shape)
+		{
+		case 0: DrawCapsule3D(low, high, 30.0f, 16, white, black, fill); break;
+		case 1: DrawCylinder3D(low, high, 30.0f, 16, white, black, fill); break;
+		case 2: DrawTube3D(VGet(320.0f, 240.0f, -20.0f), VGet(320.0f, 240.0f, 20.0f), 30.0f, 50.0f, 16, white, black, fill); break;
+		case 3: DrawCone3D(high, low, 50.0f, 16, white, black, fill); break;
+		default: DrawCubeSet3D(cube, 2, fill); break;
+		}
+	};
+	auto red = [](int x, int y) { return (int)((GetPixel(x, y) >> 16) & 0xff); };
+	auto check = [&](bool ok, int shape, const char* what)
+	{
+		if (!ok)
+		{
+			printf("light shapes: NG %s %s\n", name[shape], what);
+			++ng;
+		}
+	};
+
+	for (int shape = 0; shape < 5; shape++)
+	{
+		// 塗り( ライティング無しは、頂点の色のまま )
+		SetUseLighting(FALSE);
+		draw(shape, TRUE);
+		if (shape == 2) check(red(360, 240) == 255 && red(320, 240) == 0, shape, "fill");
+		else if (shape == 4) check(red(175, 240) == 255 && red(425, 240) == 255 && red(320, 240) == 0, shape, "fill");
+		else check(red(320, 240) == 255, shape, "fill");
+
+		// 線( どこかに描かれていること )
+		draw(shape, FALSE);
+		bool found = false;
+		for (int y = 150; y < 330 && !found; y++)
+		{
+			for (int x = 140; x < 460 && !found; x++) found = red(x, y) != 0;
+		}
+		check(found, shape, "line");
+
+		// 塗り( ライティング有り )
+		SetUseLighting(TRUE);
+		draw(shape, TRUE);
+		if (shape == 2) check(red(360, 240) != 0, shape, "lit");
+		else if (shape == 4) check(red(175, 240) != 0 && red(425, 240) != 0, shape, "lit");
+		else check(red(320, 240) != 0, shape, "lit");
+	}
+
+	SetUseZBuffer3D(FALSE);
+	SetWriteZBuffer3D(FALSE);
+	printf("light shapes: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
+// DrawPolygon3D、DrawPrimitive3D 系( 描かれる場所の色だけ。本家との画素の一致は見ない )
+static int CheckPolygon3D()
+{
+	int ng = 0;
+	const int tex = MakeScreen(16, 16, FALSE);
+	SetDrawScreen(tex);
+	DrawBox(0, 0, 16, 16, GetColor(255, 0, 0), TRUE);
+	SetDrawScreen(DX_SCREEN_BACK);
+	SetUseZBuffer3D(TRUE);
+	SetWriteZBuffer3D(TRUE);
+
+	// 左下、左上、右下、右上
+	VERTEX3D v[4] = {};
+	for (int i = 0; i < 4; i++)
+	{
+		v[i].pos = VGet((i & 2) ? 370.0f : 270.0f, (i & 1) ? 290.0f : 190.0f, 0.0f);
+		v[i].norm = VGet(0.0f, 0.0f, -1.0f);
+		v[i].dif = GetColorU8(255, 255, 255, 255);
+		v[i].spc = GetColorU8(0, 0, 0, 0);
+		v[i].u = (i & 2) ? 1.0f : 0.0f;
+		v[i].v = (i & 1) ? 0.0f : 1.0f;
+	}
+	const VERTEX3D list[6] = { v[0], v[1], v[2], v[3], v[2], v[1] };
+	const VERTEX3D fan[4] = { v[0], v[1], v[3], v[2] };
+	const unsigned short index16[6] = { 0, 1, 2, 3, 2, 1 };
+	const unsigned int index32[6] = { 0, 1, 2, 3, 2, 1 };
+
+	auto check = [&ng](const char* name, int r, int g, int b)
+	{
+		const unsigned int c = GetPixel(320, 240);
+		const int cr = (c >> 16) & 0xff, cg = (c >> 8) & 0xff, cb = c & 0xff;
+		if (abs(cr - r) > 2 || abs(cg - g) > 2 || abs(cb - b) > 2)
+		{
+			printf("polygon 3D: NG %s ( %d, %d, %d )\n", name, cr, cg, cb);
+			++ng;
+		}
+		ClearDrawScreen();
+	};
+
+	SetUseLighting(FALSE);
+	ClearDrawScreen();
+	DrawPolygon3D(list, 2, tex, FALSE);
+	check("polygon", 255, 0, 0);
+	DrawPolygonIndexed3D(v, 4, index16, 2, tex, TRUE);
+	check("indexed", 255, 0, 0);
+	DrawPolygon32bitIndexed3D(v, 4, index32, 2, tex, FALSE);
+	check("indexed 32bit", 255, 0, 0);
+	DrawPrimitive3D(v, 4, DX_PRIMTYPE_TRIANGLESTRIP, tex, FALSE);
+	check("strip", 255, 0, 0);
+	DrawPrimitive3D(fan, 4, DX_PRIMTYPE_TRIANGLEFAN, tex, FALSE);
+	check("fan", 255, 0, 0);
+	DrawPrimitiveIndexed3D(v, 4, index16, 6, DX_PRIMTYPE_TRIANGLELIST, DX_NONE_GRAPH, FALSE);
+	check("no graph", 255, 255, 255);
+
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 128);
+	DrawPolygon3D(list, 2, tex, FALSE);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	check("alpha", 128, 0, 0);
+	SetDrawBright(128, 128, 128);
+	DrawPolygon3D(list, 2, tex, FALSE);
+	SetDrawBright(255, 255, 255);
+	check("bright", 128, 0, 0);
+
+	// 線と点
+	VERTEX3D line[2] = { v[0], v[0] };
+	line[0].pos = VGet(300.0f, 240.0f, 0.0f);
+	line[1].pos = VGet(340.0f, 240.0f, 0.0f);
+	DrawPrimitive3D(line, 2, DX_PRIMTYPE_LINELIST, DX_NONE_GRAPH, FALSE);
+	bool found = false;
+	for (int y = 238; y <= 242; y++) found = found || (GetPixel(320, y) & 0xffffff) != 0;
+	if (!found) { printf("polygon 3D: NG line\n"); ++ng; }
+	ClearDrawScreen();
+
+	// ライティング有り( 赤い画像なので、緑と青は 0 )
+	SetUseLighting(TRUE);
+	DrawPolygon3D(list, 2, tex, FALSE);
+	const unsigned int lit = GetPixel(320, 240);
+	if (((lit >> 16) & 0xff) == 0 || (lit & 0xffff) != 0) { printf("polygon 3D: NG lit\n"); ++ng; }
+
+	DeleteGraph(tex);
+	SetUseZBuffer3D(FALSE);
+	SetWriteZBuffer3D(FALSE);
+	printf("polygon 3D: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
+// ビルボード( 描かれる場所の色だけ。本家との画素の一致は見ない )
+static int CheckBillboard3D()
+{
+	int ng = 0;
+	// 左上が赤、右上が緑、左下が青、右下が白
+	const int tex = MakeScreen(16, 16, FALSE);
+	SetDrawScreen(tex);
+	DrawBox(0, 0, 8, 8, GetColor(255, 0, 0), TRUE);
+	DrawBox(8, 0, 16, 8, GetColor(0, 255, 0), TRUE);
+	DrawBox(0, 8, 8, 16, GetColor(0, 0, 255), TRUE);
+	DrawBox(8, 8, 16, 16, GetColor(255, 255, 255), TRUE);
+	SetDrawScreen(DX_SCREEN_BACK);
+	SetUseLighting(TRUE);    // ビルボードはライティングしない
+
+	const unsigned int R = 0xff0000, G = 0x00ff00, B = 0x0000ff, W = 0xffffff;
+	auto pixel = [&ng](const char* name, int x, int y, unsigned int ref)
+	{
+		const unsigned int c = GetPixel(x, y) & 0xffffff;
+		for (int s = 0; s <= 16; s += 8)
+		{
+			if (abs((int)((c >> s) & 0xff) - (int)((ref >> s) & 0xff)) > 2)
+			{
+				printf("billboard 3D: NG %s ( %d, %d ) %06x != %06x\n", name, x, y, c, ref);
+				++ng;
+				return;
+			}
+		}
+	};
+	// 左上、右上、左下、右下の色を調べて、画面を消す
+	auto quad = [&pixel](const char* name, unsigned int tl, unsigned int tr, unsigned int bl, unsigned int br)
+	{
+		pixel(name, 295, 215, tl);
+		pixel(name, 345, 215, tr);
+		pixel(name, 295, 265, bl);
+		pixel(name, 345, 265, br);
+		ClearDrawScreen();
+	};
+	auto check = [&ng](const char* name, int result, int ref)
+	{
+		if (result != ref)
+		{
+			printf("billboard 3D: NG %s result %d\n", name, result);
+			++ng;
+		}
+	};
+
+	const VECTOR pos = VGet(320.0f, 240.0f, 0.0f);
+	ClearDrawScreen();
+	check("normal", DrawBillboard3D(pos, 0.5f, 0.5f, 100.0f, 0.0f, tex, FALSE), 0);
+	quad("normal", R, G, B, W);
+	DrawBillboard3D(pos, 0.5f, 0.5f, 100.0f, 0.0f, tex, FALSE, TRUE, FALSE);
+	quad("reverse x", G, R, W, B);
+	DrawBillboard3D(pos, 0.5f, 0.5f, 100.0f, 0.0f, tex, FALSE, FALSE, TRUE);
+	quad("reverse y", B, W, R, G);
+	// 90 度( 画面上で反時計回り )
+	DrawBillboard3D(pos, 0.5f, 0.5f, 100.0f, (float)(3.14159265358979323846 / 2.0), tex, FALSE);
+	quad("angle", G, W, R, B);
+	// 中心を左下にする
+	DrawBillboard3D(pos, 0.0f, 0.0f, 100.0f, 0.0f, tex, FALSE);
+	pixel("center", 345, 165, R);
+	pixel("center", 295, 265, 0);
+	ClearDrawScreen();
+
+	check("rect", DrawRectBillboard3D(pos, 8, 0, 8, 8, 0.5f, 0.5f, 100.0f, 0.0f, tex, FALSE), 0);
+	quad("rect", G, G, G, G);
+	check("modi", DrawModiBillboard3D(pos, -50.0f, 50.0f, 50.0f, 50.0f, 50.0f, -50.0f, -50.0f, -50.0f, tex, FALSE), 0);
+	quad("modi", R, G, B, W);
+
+	SetDrawBright(128, 128, 128);
+	DrawBillboard3D(pos, 0.5f, 0.5f, 100.0f, 0.0f, tex, FALSE);
+	SetDrawBright(255, 255, 255);
+	pixel("bright", 295, 215, 0x800000);
+	ClearDrawScreen();
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 128);
+	DrawBillboard3D(pos, 0.5f, 0.5f, 100.0f, 0.0f, tex, FALSE);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	pixel("alpha", 295, 215, 0x800000);
+	ClearDrawScreen();
+
+	// カリングは効かない
+	SetUseBackCulling(DX_CULLING_LEFT);
+	DrawBillboard3D(pos, 0.5f, 0.5f, 100.0f, 0.0f, tex, FALSE);
+	quad("culling left", R, G, B, W);
+	SetUseBackCulling(DX_CULLING_RIGHT);
+	DrawBillboard3D(pos, 0.5f, 0.5f, 100.0f, 0.0f, tex, FALSE);
+	quad("culling right", R, G, B, W);
+	SetUseBackCulling(DX_CULLING_NONE);
+
+	check("bad handle", DrawBillboard3D(pos, 0.5f, 0.5f, 100.0f, 0.0f, -1, FALSE), -1);
+	check("bad handle modi", DrawModiBillboard3D(pos, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, -1, FALSE), -1);
+	check("bad handle rect", DrawRectBillboard3D(pos, 0, 0, 8, 8, 0.5f, 0.5f, 100.0f, 0.0f, -1, FALSE), 0);
+	check("bad size rect", DrawRectBillboard3D(pos, 0, 0, 0, 8, 0.5f, 0.5f, 100.0f, 0.0f, tex, FALSE), -1);
+
+	DeleteGraph(tex);
+	printf("billboard 3D: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
+// DrawGraph3D 系( 描かれる場所の色だけ。本家との画素の一致は見ない )
+static int CheckGraph3D()
+{
+	int ng = 0;
+	const int tex = MakeScreen(16, 16, FALSE);
+	SetDrawScreen(tex);
+	DrawBox(0, 0, 8, 8, GetColor(255, 0, 0), TRUE);
+	DrawBox(8, 0, 16, 8, GetColor(0, 255, 0), TRUE);
+	DrawBox(0, 8, 8, 16, GetColor(0, 0, 255), TRUE);
+	DrawBox(8, 8, 16, 16, GetColor(255, 255, 255), TRUE);
+	SetDrawScreen(DX_SCREEN_BACK);
+
+	const unsigned int R = 0xff0000, G = 0x00ff00, B = 0x0000ff, W = 0xffffff;
+	auto pixel = [&ng](const char* name, int x, int y, unsigned int ref)
+	{
+		const unsigned int c = GetPixel(x, y) & 0xffffff;
+		for (int s = 0; s <= 16; s += 8)
+		{
+			if (abs((int)((c >> s) & 0xff) - (int)((ref >> s) & 0xff)) > 2)
+			{
+				printf("graph 3D: NG %s ( %d, %d ) %06x != %06x\n", name, x, y, c, ref);
+				++ng;
+				return;
+			}
+		}
+	};
+	// 中心( 320, 240 )から d ずれた、左上、右上、左下、右下の色を調べて、画面を消す
+	auto quad = [&pixel](const char* name, int d, unsigned int tl, unsigned int tr, unsigned int bl, unsigned int br)
+	{
+		pixel(name, 320 - d, 240 - d, tl);
+		pixel(name, 320 + d, 240 - d, tr);
+		pixel(name, 320 - d, 240 + d, bl);
+		pixel(name, 320 + d, 240 + d, br);
+		ClearDrawScreen();
+	};
+
+	const double e = 6.25;    // 16 画素 -> 100
+	ClearDrawScreen();
+	DrawGraph3D(320.0f, 240.0f, 0.0f, tex, FALSE);
+	quad("normal", 4, R, G, B, W);
+	DrawGraph3D(320.0f, 240.0f, 0.0f, tex, FALSE);
+	pixel("size", 331, 240, 0);
+	ClearDrawScreen();
+	DrawExtendGraph3D(320.0f, 240.0f, 0.0f, e, e, tex, FALSE);
+	quad("extend", 25, R, G, B, W);
+	DrawRotaGraph3D(320.0f, 240.0f, 0.0f, e, 0.0, tex, FALSE);
+	quad("rota", 25, R, G, B, W);
+	DrawRotaGraph3D(320.0f, 240.0f, 0.0f, e, 3.14159265358979323846 / 2.0, tex, FALSE);
+	quad("rota angle", 25, G, W, R, B);
+	DrawRotaGraph3D(320.0f, 240.0f, 0.0f, e, 0.0, tex, FALSE, TRUE, FALSE);
+	quad("rota reverse x", 25, G, R, W, B);
+	DrawRotaGraph3D(320.0f, 240.0f, 0.0f, e, 0.0, tex, FALSE, FALSE, TRUE);
+	quad("rota reverse y", 25, B, W, R, G);
+	DrawRota2Graph3D(320.0f, 240.0f, 0.0f, 8.0f, 8.0f, e, e, 0.0, tex, FALSE);
+	quad("rota2", 25, R, G, B, W);
+	DrawRota2Graph3D(320.0f, 240.0f, 0.0f, 8.0f, 8.0f, e, e, 0.0, tex, FALSE, TRUE, TRUE);
+	quad("rota2 reverse", 25, W, B, G, R);
+	DrawRota2Graph3D(320.0f, 240.0f, 0.0f, 0.0f, 0.0f, e, e, 0.0, tex, FALSE);
+	pixel("rota2 center", 345, 165, R);
+	pixel("rota2 center", 295, 265, 0);
+	ClearDrawScreen();
+
+	SetUseBackCulling(DX_CULLING_LEFT);
+	DrawExtendGraph3D(320.0f, 240.0f, 0.0f, e, e, tex, FALSE);
+	quad("culling left", 25, R, G, B, W);
+	SetUseBackCulling(DX_CULLING_RIGHT);
+	DrawExtendGraph3D(320.0f, 240.0f, 0.0f, e, e, tex, FALSE);
+	quad("culling right", 25, R, G, B, W);
+	SetUseBackCulling(DX_CULLING_NONE);
+
+	// SetTransformTo2D の行列が掛かる
+	MATRIX move = MGetTranslate(VGet(100.0f, 0.0f, 0.0f));
+	SetTransformTo2D(&move);
+	DrawExtendGraph3D(320.0f, 240.0f, 0.0f, e, e, tex, FALSE);
+	ResetTransformTo2D();
+	pixel("2D matrix", 395, 215, R);
+	pixel("2D matrix", 295, 215, 0);
+	ClearDrawScreen();
+
+	// 3D の Zバッファで、奥のものは隠れる
+	SetUseZBuffer3D(TRUE);
+	SetWriteZBuffer3D(TRUE);
+	ClearDrawScreen();
+	DrawExtendGraph3D(320.0f, 240.0f, 0.0f, e, e, tex, FALSE);
+	DrawRotaGraph3D(320.0f, 240.0f, 100.0f, e * 2.0, 3.14159265358979323846, tex, FALSE);
+	pixel("z buffer", 295, 215, R);
+	SetUseZBuffer3D(FALSE);
+	SetWriteZBuffer3D(FALSE);
+	ClearDrawScreen();
+
+	if (DrawGraph3D(320.0f, 240.0f, 0.0f, -1, FALSE) != -1) { printf("graph 3D: NG bad handle\n"); ++ng; }
+
+	DeleteGraph(tex);
+	printf("graph 3D: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
+// 旧バージョン用の 3D ポリゴン( 描かれる場所の色だけ。本家との画素の一致は見ない )
+static int CheckPolygon3DBase()
+{
+	int ng = 0;
+	const int tex = MakeScreen(16, 16, FALSE);
+	SetDrawScreen(tex);
+	DrawBox(0, 0, 16, 16, GetColor(255, 0, 0), TRUE);
+	SetDrawScreen(DX_SCREEN_BACK);
+	SetUseLighting(TRUE);    // 旧バージョン用はライティングしない
+
+	// 左下、左上、右下、右上。色は r = 0、g = 128、b = 255
+	VERTEX_3D v[4] = {};
+	VERTEX_3D white[4] = {};
+	for (int i = 0; i < 4; i++)
+	{
+		v[i].pos = VGet((i & 2) ? 370.0f : 270.0f, (i & 1) ? 290.0f : 190.0f, 0.0f);
+		v[i].r = 0; v[i].g = 128; v[i].b = 255; v[i].a = 255;
+		v[i].u = (i & 2) ? 1.0f : 0.0f;
+		v[i].v = (i & 1) ? 0.0f : 1.0f;
+		white[i] = v[i];
+		white[i].r = white[i].g = white[i].b = 255;
+	}
+	const VERTEX_3D list[6] = { v[0], v[1], v[2], v[3], v[2], v[1] };
+	const VERTEX_3D whiteList[6] = { white[0], white[1], white[2], white[3], white[2], white[1] };
+	const unsigned short index16[6] = { 0, 1, 2, 3, 2, 1 };
+	const unsigned int index32[6] = { 0, 1, 2, 3, 2, 1 };
+	const unsigned short bad[3] = { 0, 1, 4 };
+
+	auto check = [&ng](const char* name, int r, int g, int b)
+	{
+		const unsigned int c = GetPixel(320, 240);
+		const int cr = (c >> 16) & 0xff, cg = (c >> 8) & 0xff, cb = c & 0xff;
+		if (abs(cr - r) > 2 || abs(cg - g) > 2 || abs(cb - b) > 2)
+		{
+			printf("polygon 3D base: NG %s ( %d, %d, %d )\n", name, cr, cg, cb);
+			++ng;
+		}
+		ClearDrawScreen();
+	};
+
+	ClearDrawScreen();
+	DrawPolygon3D(list, 2, DX_NONE_GRAPH, FALSE);
+	check("color order", 0, 128, 255);
+	DrawPolygon3D2(whiteList, 2, tex, FALSE);
+	check("polygon2", 255, 0, 0);
+	DrawPolygon3DBase(white, 4, DX_PRIMTYPE_TRIANGLESTRIP, tex, FALSE);
+	check("base strip", 255, 0, 0);
+	DrawPolygonIndexed3DBase(white, 4, index16, 6, DX_PRIMTYPE_TRIANGLELIST, tex, TRUE);
+	check("indexed", 255, 0, 0);
+	DrawPolygon32bitIndexed3DBase(white, 4, index32, 6, DX_PRIMTYPE_TRIANGLELIST, tex, FALSE);
+	check("indexed 32bit", 255, 0, 0);
+
+	SetDrawBright(128, 128, 128);
+	DrawPolygon3D(whiteList, 2, tex, FALSE);
+	SetDrawBright(255, 255, 255);
+	check("bright", 128, 0, 0);
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 128);
+	DrawPolygon3D(whiteList, 2, tex, FALSE);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+	check("alpha", 128, 0, 0);
+
+	// カリングは効く( 左回りと右回りの、どちらか片方だけで描かれる )
+	int drawn = 0;
+	for (int mode = DX_CULLING_LEFT; mode <= DX_CULLING_RIGHT; mode++)
+	{
+		SetUseBackCulling(mode);
+		DrawPolygon3D(whiteList, 2, tex, FALSE);
+		if ((GetPixel(320, 240) & 0xffffff) != 0) drawn++;
+		ClearDrawScreen();
+	}
+	SetUseBackCulling(DX_CULLING_NONE);
+	if (drawn != 1) { printf("polygon 3D base: NG culling %d\n", drawn); ++ng; }
+
+	if (DrawPolygonIndexed3DBase(white, 4, bad, 3, DX_PRIMTYPE_TRIANGLELIST, tex, FALSE) != -1) { printf("polygon 3D base: NG bad index\n"); ++ng; }
+	if (DrawPolygon3D(whiteList, 2, -1234, FALSE) != -1) { printf("polygon 3D base: NG bad handle\n"); ++ng; }
+
+	DeleteGraph(tex);
+	ClearDrawScreen();
+	printf("polygon 3D base: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
 // ライトの設定値を調べる( 描画への反映はまだ無いので、値だけ )
 static int CheckLightSettings()
 {
@@ -2944,6 +3385,405 @@ static int CheckDraw3DShapes()
 	return ng;
 }
 
+// ライトとマテリアルの設定、DD 版の図形( 描かれる場所の色と、取得した値だけ。本家との画素の一致は見ない )
+// デフォルトライトのディフューズのアルファは元に戻らないので、最後に呼ぶ
+static int CheckLightParams()
+{
+	int ng = 0;
+	SetDrawScreen(DX_SCREEN_BACK);
+	SetUseZBuffer3D(TRUE);
+	SetWriteZBuffer3D(TRUE);
+	SetUseLighting(TRUE);
+
+	auto check = [&ng](bool ok, const char* name)
+	{
+		if (!ok) { printf("light params: NG %s\n", name); ++ng; }
+	};
+	// 白い立方体( スペキュラ色は引数 )の手前の面の赤
+	auto draw = [&ng](int expected, const char* name, unsigned int dif = 0xffffff, unsigned int spc = 0)
+	{
+		ClearDrawScreen();
+		DrawCube3D(VGet(100.0f, 100.0f, 0.0f), VGet(200.0f, 200.0f, 100.0f), dif, spc, TRUE);
+		const int red = (GetPixel(150, 330) >> 16) & 0xff;
+		if (abs(red - expected) > 2)
+		{
+			printf("light params: NG %s ( %d, expected %d )\n", name, red, expected);
+			++ng;
+		}
+	};
+	auto gray = [](float v) { COLOR_F c = { v, v, v, 1.0f }; return c; };
+	auto isGray = [](COLOR_F c, float v) { return c.r == v && c.g == v && c.b == v && c.a == 0.0f; };
+	auto same = [](VECTOR a, float x, float y, float z) { return a.x == x && a.y == y && a.z == z; };
+
+	const VECTOR defDir = GetLightDirection();
+	const VECTOR front = VGet(0.0f, 0.0f, 1.0f), back = VGet(0.0f, 0.0f, -1.0f);
+	const COLOR_F black = gray(0.0f);
+	MATERIALPARAM mat = {};
+	mat.Diffuse = gray(0.2f);
+	mat.Ambient = gray(1.0f);
+	mat.Specular = gray(0.25f);
+	mat.Emissive = gray(0.0f);
+	mat.Power = 0.0f;	// スペキュラが、角度によらず一定になる
+	check(SetMaterialParam(mat) == 0, "material");
+	SetLightDirection(front);
+	SetLightAmbColor(black);
+	check(isGray(GetLightAmbColor(), 0.0f), "get ambient");
+	draw(255, "base");
+
+	// ディフューズ
+	SetLightDifColor(gray(0.5f));
+	check(isGray(GetLightDifColor(), 0.5f), "get diffuse");
+	draw(128, "diffuse");
+	SetMaterialUseVertDifColor(FALSE);
+	draw(26, "material diffuse");
+	SetMaterialUseVertDifColor(TRUE);
+	SetLightDifColor(black);
+
+	// 発光、グローバルアンビエント、ライトのアンビエント
+	mat.Emissive = gray(0.5f);
+	SetMaterialParam(mat);
+	draw(128, "emissive");
+	mat.Emissive = gray(0.0f);
+	SetMaterialParam(mat);
+	SetGlobalAmbientLight(gray(0.2f));
+	draw(51, "global ambient");
+	SetGlobalAmbientLight(black);
+	SetLightAmbColor(gray(0.25f));
+	draw(64, "light ambient");
+	SetLightAmbColor(black);
+
+	// スペキュラ
+	SetLightSpcColor(gray(0.5f));
+	check(isGray(GetLightSpcColor(), 0.5f), "get specular");
+	draw(128, "specular", 0, 0xffffff);
+	SetUseSpecular(FALSE);
+	draw(0, "use specular", 0, 0xffffff);
+	SetUseSpecular(TRUE);
+	SetMaterialUseVertSpcColor(FALSE);
+	draw(32, "material specular", 0, 0);
+	SetMaterialUseVertSpcColor(TRUE);
+	SetLightSpcColor(black);
+
+	// 点光源( アンビエントだけにすると、明るさは 1 / Atten0 )
+	float range = 0, a0 = 0, a1 = 0, a2 = 0, outA = 0, inA = 0;
+	SetLightAmbColor(gray(1.0f));
+	check(ChangeLightTypePoint(VGet(150.0f, 150.0f, -500.0f), 2000.0f, 2.0f, 0.0f, 0.0f) == 0, "change point");
+	check(GetLightType() == DX_LIGHTTYPE_POINT && same(GetLightPosition(), 150.0f, 150.0f, -500.0f), "get position");
+	draw(128, "point");
+	SetLightRangeAtten(2000.0f, 4.0f, 0.0f, 0.0f);
+	check(GetLightRangeAtten(&range, &a0, &a1, &a2) == 0 && range == 2000.0f && a0 == 4.0f && a1 == 0.0f && a2 == 0.0f, "get range atten");
+	draw(64, "atten");
+	SetLightPosition(VGet(150.0f, 150.0f, -5000.0f));
+	draw(0, "out of range");
+
+	// スポットライト
+	check(ChangeLightTypeSpot(VGet(150.0f, 150.0f, -500.0f), front, 2.0f, 1.0f, 2000.0f, 2.0f, 0.0f, 0.0f) == 0, "change spot");
+	draw(128, "spot");
+	SetLightDirection(back);
+	draw(0, "spot back");
+	SetLightDirection(front);
+	SetLightAngle(0.02f, 0.01f);
+	check(GetLightAngle(&outA, &inA) == 0 && outA == 0.02f && inA == 0.01f, "get angle");
+	draw(0, "spot narrow");
+
+	check(ChangeLightTypeDir(front) == 0 && GetLightType() == DX_LIGHTTYPE_DIRECTIONAL, "change dir");
+	SetLightAmbColor(black);
+
+	// ハンドル( デフォルトライトは無効にする )
+	SetLightEnable(FALSE);
+	check(GetLightEnable() == FALSE, "disable default");
+	const int h = CreateDirLightHandle(front);
+	check(h != -1 && GetLightEnableHandle(h) == TRUE, "create dir");
+	SetLightAmbColorHandle(h, black);
+	SetLightSpcColorHandle(h, black);
+	check(isGray(GetLightAmbColorHandle(h), 0.0f) && isGray(GetLightSpcColorHandle(h), 0.0f), "get handle color");
+	SetLightDifColorHandle(h, gray(0.25f));
+	draw(64, "dir handle");
+	SetLightDirectionHandle(h, VGet(0.0f, 0.0f, -2.0f));
+	check(same(GetLightDirectionHandle(h), 0.0f, 0.0f, -1.0f), "get handle direction");
+	draw(0, "handle direction");
+	SetLightDirectionHandle(h, front);
+	SetLightSpcColorHandle(h, gray(0.5f));
+	draw(128, "handle specular", 0, 0xffffff);
+
+	// 無効なハンドルだけだと有効なライトが 0 個になるので、別のライトを残しておく
+	const int s = CreateSpotLightHandle(VGet(150.0f, 150.0f, -500.0f), front, 2.0f, 1.0f, 2000.0f, 2.0f, 0.0f, 0.0f);
+	check(s != -1 && GetLightTypeHandle(s) == DX_LIGHTTYPE_SPOT, "create spot");
+	SetLightDifColorHandle(s, black);
+	SetLightSpcColorHandle(s, black);
+	SetLightAmbColorHandle(s, gray(1.0f));
+	SetLightEnableHandle(h, FALSE);
+	check(GetLightEnableHandle(h) == FALSE, "get handle enable");
+	draw(128, "spot handle");
+	SetLightPositionHandle(s, VGet(150.0f, 150.0f, -600.0f));
+	check(same(GetLightPositionHandle(s), 150.0f, 150.0f, -600.0f), "get handle position");
+	SetLightRangeAttenHandle(s, 2000.0f, 4.0f, 0.0f, 0.0f);
+	draw(64, "handle atten");
+	SetLightAngleHandle(s, 0.02f, 0.01f);
+	check(GetLightAngleHandle(s, &outA, &inA) == 0 && outA == 0.02f && inA == 0.01f, "get handle angle");
+	draw(0, "handle angle");
+	check(DeleteLightHandle(s) == 0 && GetLightTypeHandle(s) == -1 && DeleteLightHandle(s) == -1, "delete");
+	DeleteLightHandle(h);
+
+	// 元に戻す
+	SetLightEnable(TRUE);
+	SetLightDirection(defDir);
+	SetLightDifColor(gray(1.0f));
+	SetLightSpcColor(gray(1.0f));
+	SetLightAmbColor(gray(0.33f));
+	mat.Diffuse = gray(0.8f);
+	mat.Specular = { 0.8f, 0.8f, 0.8f, 0.0f };
+	mat.Ambient = black;
+	mat.Emissive = black;
+	mat.Power = 20.0f;
+	SetMaterialParam(mat);
+
+	// DD 版は、float 版と同じ絵になる( 塗りだけ。GetPixel は遅いので、4 画素おき )
+	SetUseLighting(FALSE);
+	const unsigned int white = GetColor(255, 255, 255);
+	const VECTOR low = VGet(320.0f, 190.0f, 0.0f), high = VGet(320.0f, 290.0f, 0.0f);
+	const VECTOR_D lowD = { 320.0, 190.0, 0.0 }, highD = { 320.0, 290.0, 0.0 };
+	const char* shapeName[6] = { "cube DD", "sphere DD", "capsule DD", "cylinder DD", "tube DD", "cone DD" };
+	auto capture = [](std::vector<unsigned int>& out)
+	{
+		out.clear();
+		for (int y = 100; y < 380; y += 4)
+			for (int x = 220; x < 420; x += 4) out.push_back((unsigned int)GetPixel(x, y) & 0xffffff);
+	};
+	std::vector<unsigned int> f, d;
+	for (int shape = 0; shape < 6; shape++)
+	{
+		const int fill = TRUE;
+		{
+			ClearDrawScreen();
+			switch (shape)
+			{
+			case 0: DrawCube3D(low, VGet(370.0f, 290.0f, 50.0f), white, 0, fill); break;
+			case 1: DrawSphere3D(low, 30.0f, 16, white, 0, fill); break;
+			case 2: DrawCapsule3D(low, high, 30.0f, 16, white, 0, fill); break;
+			case 3: DrawCylinder3D(low, high, 30.0f, 16, white, 0, fill); break;
+			case 4: DrawTube3D(low, high, 20.0f, 40.0f, 16, white, 0, fill); break;
+			default: DrawCone3D(high, low, 50.0f, 16, white, 0, fill); break;
+			}
+			capture(f);
+			ClearDrawScreen();
+			const VECTOR_D cubeD = { 370.0, 290.0, 50.0 };
+			int r = 0;
+			switch (shape)
+			{
+			case 0: r = DrawCube3DD(lowD, cubeD, white, 0, fill); break;
+			case 1: r = DrawSphere3DD(lowD, 30.0, 16, white, 0, fill); break;
+			case 2: r = DrawCapsule3DD(lowD, highD, 30.0, 16, white, 0, fill); break;
+			case 3: r = DrawCylinder3DD(lowD, highD, 30.0, 16, white, 0, fill); break;
+			case 4: r = DrawTube3DD(lowD, highD, 20.0, 40.0, 16, white, 0, fill); break;
+			default: r = DrawCone3DD(highD, lowD, 50.0, 16, white, 0, fill); break;
+			}
+			capture(d);
+			bool drawn = false;
+			for (unsigned int c : f) drawn = drawn || c != 0;
+			check(r == 0 && drawn && f == d, shapeName[shape]);
+		}
+	}
+
+	// DrawPrimitive32bitIndexed3D( 画像なし )
+	VERTEX3D v[4] = {};
+	for (int i = 0; i < 4; i++)
+	{
+		v[i].pos = VGet((i & 2) ? 370.0f : 270.0f, (i & 1) ? 290.0f : 190.0f, 0.0f);
+		v[i].norm = VGet(0.0f, 0.0f, -1.0f);
+		v[i].dif = GetColorU8(255, 255, 255, 255);
+	}
+	const unsigned int index32[6] = { 0, 1, 2, 3, 2, 1 };
+	ClearDrawScreen();
+	check(DrawPrimitive32bitIndexed3D(v, 4, index32, 6, DX_PRIMTYPE_TRIANGLELIST, DX_NONE_GRAPH, FALSE) == 0
+		&& (GetPixel(320, 240) & 0xffffff) == 0xffffff, "primitive 32bit indexed");
+
+	SetUseLighting(TRUE);
+	SetUseZBuffer3D(FALSE);
+	SetWriteZBuffer3D(FALSE);
+	ClearDrawScreen();
+	printf("light params: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
+// 頂点バッファの描画( 描かれる場所の色と、戻り値だけ )
+static int CheckVertexBuffer()
+{
+	int ng = 0;
+	SetDrawScreen(DX_SCREEN_BACK);
+	SetUseLighting(FALSE);
+
+	// 左下、左上、右下、右上( 先頭の 1 個は BaseVertex の確認用の詰め物 )
+	VERTEX3D v[5] = {};
+	for (int i = 0; i < 4; i++)
+	{
+		v[i].pos = VGet((i & 2) ? 370.0f : 270.0f, (i & 1) ? 290.0f : 190.0f, 0.0f);
+		v[i].dif = GetColorU8(255, 255, 255, 255);
+	}
+	const unsigned short index16[6] = { 0, 1, 2, 3, 2, 1 };
+	const unsigned int index32[6] = { 0, 1, 2, 3, 2, 1 };
+	const VERTEX3D list[6] = { v[0], v[1], v[2], v[3], v[2], v[1] };
+
+	auto check = [&ng](bool ok, const char* name)
+	{
+		if (!ok) { printf("vertex buffer: NG %s\n", name); ++ng; }
+	};
+	auto pixel = [&check](unsigned int expected, const char* name)
+	{
+		check((GetPixel(320, 240) & 0xffffff) == expected, name);
+		ClearDrawScreen();
+	};
+
+	const int vb = CreateVertexBuffer(6, DX_VERTEX_TYPE_NORMAL_3D);
+	const int vb4 = CreateVertexBuffer(5, DX_VERTEX_TYPE_NORMAL_3D);
+	const int ib16 = CreateIndexBuffer(6, DX_INDEX_TYPE_16BIT);
+	const int ib32 = CreateIndexBuffer(6, DX_INDEX_TYPE_32BIT);
+	check(vb != -1 && vb4 != -1 && ib16 != -1 && ib32 != -1, "create");
+	check(SetVertexBufferData(0, list, 6, vb) == 0 && SetVertexBufferData(1, v, 4, vb4) == 0, "set vertex");
+	check(SetIndexBufferData(0, index16, 6, ib16) == 0 && SetIndexBufferData(0, index32, 6, ib32) == 0, "set index");
+
+	ClearDrawScreen();
+	check(DrawPolygon3D_UseVertexBuffer(vb, DX_NONE_GRAPH, FALSE) == 0, "polygon");
+	pixel(0xffffff, "polygon pixel");
+	DrawPrimitive3D_UseVertexBuffer(vb, DX_PRIMTYPE_TRIANGLELIST, DX_NONE_GRAPH, FALSE);
+	pixel(0xffffff, "primitive");
+	DrawPrimitive3D_UseVertexBuffer2(vb4, DX_PRIMTYPE_TRIANGLESTRIP, 1, 4, DX_NONE_GRAPH, FALSE);
+	pixel(0xffffff, "primitive2");
+	DrawPrimitiveIndexed3D_UseVertexBuffer2(vb4, ib16, DX_PRIMTYPE_TRIANGLELIST, 1, 0, 4, 0, 6, DX_NONE_GRAPH, FALSE);
+	pixel(0xffffff, "base vertex 16");
+	DrawPrimitiveIndexed3D_UseVertexBuffer2(vb4, ib32, DX_PRIMTYPE_TRIANGLELIST, 1, 0, 4, 0, 6, DX_NONE_GRAPH, FALSE);
+	pixel(0xffffff, "base vertex 32");
+	SetVertexBufferData(0, v, 4, vb4);
+	DrawPrimitiveIndexed3D_UseVertexBuffer(vb4, ib16, DX_PRIMTYPE_TRIANGLELIST, DX_NONE_GRAPH, FALSE);
+	pixel(0xffffff, "indexed");
+	DrawPolygonIndexed3D_UseVertexBuffer(vb4, ib16, DX_NONE_GRAPH, FALSE);
+	pixel(0xffffff, "polygon indexed");
+
+	// SetDrawBright は掛からない
+	SetDrawBright(128, 128, 128);
+	DrawPolygon3D_UseVertexBuffer(vb, DX_NONE_GRAPH, FALSE);
+	SetDrawBright(255, 255, 255);
+	pixel(0xffffff, "bright");
+
+	// 中身を直接書き換える
+	VERTEX3D* buffer = (VERTEX3D*)GetBufferVertexBuffer(vb);
+	check(buffer != nullptr && GetBufferIndexBuffer(ib16) != nullptr, "get buffer");
+	for (int i = 0; buffer != nullptr && i < 6; i++) buffer[i].dif = GetColorU8(255, 0, 0, 255);
+	check(UpdateVertexBuffer(vb, 0, 6) == 0 && UpdateIndexBuffer(ib16, 0, 6) == 0, "update");
+	DrawPolygon3D_UseVertexBuffer(vb, DX_NONE_GRAPH, FALSE);
+	pixel(0xff0000, "updated");
+
+	check(SetVertexBufferData(1, list, 6, vb) == -1 && UpdateIndexBuffer(ib16, -1, 1) == -1, "bad range");
+	check(DrawPrimitive3D_UseVertexBuffer2(vb, DX_PRIMTYPE_TRIANGLELIST, 3, 6, DX_NONE_GRAPH, FALSE) == -1, "bad draw range");
+	check(DrawPolygon3D_UseVertexBuffer(ib16, DX_NONE_GRAPH, FALSE) == -1, "bad handle");
+	check(CreateVertexBuffer(3, 99) == -1 && CreateIndexBuffer(0, DX_INDEX_TYPE_16BIT) == -1, "bad create");
+	check(DeleteVertexBuffer(vb) == 0 && DeleteVertexBuffer(vb) == -1, "delete");
+	check(DeleteIndexBuffer(ib16) == 0 && GetBufferIndexBuffer(ib16) == nullptr, "delete index");
+	check(InitVertexBuffer() == 0 && GetBufferVertexBuffer(vb4) == nullptr, "init");
+	check(InitIndexBuffer() == 0 && GetBufferIndexBuffer(ib32) == nullptr, "init index");
+
+	SetUseLighting(TRUE);
+	ClearDrawScreen();
+	printf("vertex buffer: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
+// シェーダーの読み込みと指定( 戻り値だけ。描画は ToShader 系で確認する )
+static int CheckShader()
+{
+	int ng = 0;
+	auto check = [&ng](bool ok, const char* name)
+	{
+		if (!ok) { printf("shader: NG %s\n", name); ++ng; }
+	};
+
+	const char* vsSource = "float4 main(float3 p : POSITION) : SV_POSITION { return float4(p, 1); }";
+	const char* psSource = "float4 main() : SV_TARGET { return 1; }";
+	ID3DBlob* vsCode = nullptr;
+	ID3DBlob* psCode = nullptr;
+	D3DCompile(vsSource, std::strlen(vsSource), nullptr, nullptr, nullptr, "main", "vs_5_0", 0, 0, &vsCode, nullptr);
+	D3DCompile(psSource, std::strlen(psSource), nullptr, nullptr, nullptr, "main", "ps_4_0", 0, 0, &psCode, nullptr);
+	if (vsCode == nullptr || psCode == nullptr) { printf("shader: NG compile\n"); return 1; }
+
+	const int vs = LoadVertexShaderFromMem(vsCode->GetBufferPointer(), (int)vsCode->GetBufferSize());
+	const int ps = LoadPixelShaderFromMem(psCode->GetBufferPointer(), (int)psCode->GetBufferSize());
+	check(vs != -1 && ps != -1, "load");
+	check(LoadVertexShaderFromMem(psCode->GetBufferPointer(), (int)psCode->GetBufferSize()) == -1, "wrong type");
+	check(LoadPixelShader("not_found.pso") == -1, "no file");
+	check(SetUseVertexShader(vs) == 0 && SetUsePixelShader(ps) == 0, "set");
+	check(SetUseVertexShader(ps) == -1 && SetUsePixelShader(vs) == -1, "set wrong type");
+	check(SetUseVertexShader(-1) == 0 && SetUsePixelShader(-1) == 0, "reset");
+	check(SetUseTextureToShader(-1, -1) == -1 && SetUseTextureToShader(16, -1) == -1, "stage range");
+	const int graph = MakeScreen(16, 16, FALSE);
+	check(SetUseTextureToShader(15, graph) == 0 && SetUseTextureToShader(15, -1) == 0, "texture");
+	DeleteGraph(graph);
+	check(SetUseTextureToShader(0, graph) == -1, "deleted graph");
+	check(DeleteShader(vs) == 0 && DeleteShader(vs) == -1, "delete");
+	check(InitShader() == 0 && SetUsePixelShader(ps) == -1, "init");
+
+	vsCode->Release();
+	psCode->Release();
+	printf("shader: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
+// ユーザーシェーダーの描画と PSO( 画素の色で確認する )
+static int CheckShaderDraw()
+{
+	int ng = 0;
+	auto check = [&ng](bool ok, const char* name)
+	{
+		if (!ok) { printf("shader draw: NG %s\n", name); ++ng; }
+	};
+
+	const char* vsSource = "float4 main(float3 p : POSITION) : SV_POSITION { return float4(p, 1); }";
+	const char* psSource = "float4 main() : SV_TARGET { return float4(1, 0, 0, 1); }";
+	ID3DBlob* vsCode = nullptr;
+	ID3DBlob* psCode = nullptr;
+	D3DCompile(vsSource, std::strlen(vsSource), nullptr, nullptr, nullptr, "main", "vs_5_0", 0, 0, &vsCode, nullptr);
+	D3DCompile(psSource, std::strlen(psSource), nullptr, nullptr, nullptr, "main", "ps_5_0", 0, 0, &psCode, nullptr);
+	if (vsCode == nullptr || psCode == nullptr) { printf("shader draw: NG compile\n"); return 1; }
+	const int vs = LoadVertexShaderFromMem(vsCode->GetBufferPointer(), (int)vsCode->GetBufferSize());
+	const int ps = LoadPixelShaderFromMem(psCode->GetBufferPointer(), (int)psCode->GetBufferSize());
+
+	VERTEX3DSHADER v[3] = {};
+	v[0].pos = VGet(-1.0f, -1.0f, 0.5f);
+	v[1].pos = VGet(-1.0f, 3.0f, 0.5f);
+	v[2].pos = VGet(3.0f, -1.0f, 0.5f);
+
+	SetDrawScreen(DX_SCREEN_BACK);
+	auto drawn = [&v]()
+	{
+		ClearDrawScreen();
+		if (DrawPolygon3DToShader(v, 1) != 0) return -1;
+		return (GetPixel(8, 8) & 0xFFFFFF) == 0xFF0000 ? 1 : 0;
+	};
+
+	check(drawn() == 0, "no shader");
+	SetUseVertexShader(vs);
+	SetUsePixelShader(ps);
+	check(drawn() == 1, "SetUseShader");
+	SetUseVertexShader(-1);
+	SetUsePixelShader(-1);
+
+	const int pso = LoadPSOToMem(vs, ps);
+	check(pso != -1, "LoadPSOToMem");
+	check(LoadPSOToMem(ps, vs) == -1, "wrong type");
+	check(LoadPSOToMem(vs, ps, DX_PRIMTYPE_TRIANGLEFAN) == -1, "fan");
+	check(LoadPSO("not_found.vso", "not_found.pso") == -1, "no file");
+	check(LoadPSOToMem(vs, ps, DX_PRIMTYPE_TRIANGLELIST, TRUE) == -1, "2D");
+	DeleteShader(vs);
+	DeleteShader(ps);
+	check(SetUsePSO(pso) == 0 && drawn() == 1, "SetUsePSO");
+	check(DeletePSO(pso) == 0 && DeletePSO(pso) == -1, "DeletePSO");
+	check(SetUsePSO(pso) == -1 && drawn() == 0, "deleted");
+
+	vsCode->Release();
+	psCode->Release();
+	printf("shader draw: %s\n", ng == 0 ? "OK" : "NG");
+	return ng;
+}
+
 int main(int argc, char** argv)
 {
 	const int reversed = (argc > 1 && std::strcmp(argv[1], "reverse") == 0) ? TRUE : FALSE;
@@ -3022,6 +3862,15 @@ int main(int argc, char** argv)
 	ng += CheckLightSettings();
 	ng += CheckLightCube();
 	ng += CheckLightSphere();
+	ng += CheckLightShapes();
+	ng += CheckPolygon3D();
+	ng += CheckBillboard3D();
+	ng += CheckGraph3D();
+	ng += CheckPolygon3DBase();
+	ng += CheckLightParams();
+	ng += CheckVertexBuffer();
+	ng += CheckShader();
+	ng += CheckShaderDraw();
 	DX12Lib_End();
 	if (!reversed)
 	{
@@ -3031,5 +3880,6 @@ int main(int argc, char** argv)
 	}
 	return ng;
 }
+
 
 

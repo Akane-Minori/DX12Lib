@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // ---- DxLib 名前空間 ----------------------------------------------------------------------------
 // 本家 DxLib は、関数と構造体を namespace DxLib に置き、DxLib.h の末尾で using namespace DxLib ; している。
@@ -71,6 +71,27 @@ namespace DxLib
     using ::VERTEX;
     using ::VERTEX2D;
     using ::VERTEX3D;
+    using ::VERTEX2DSHADER;
+    using ::VERTEX3DSHADER;
+    using ::LPVERTEX2DSHADER;
+    using ::LPVERTEX3DSHADER;
+    using ::LoadVertexShader;
+    using ::LoadVertexShaderWithStrLen;
+    using ::LoadPixelShader;
+    using ::LoadPixelShaderWithStrLen;
+    using ::LoadVertexShaderFromMem;
+    using ::LoadPixelShaderFromMem;
+    using ::DeleteShader;
+    using ::InitShader;
+    using ::SetUseTextureToShader;
+    using ::SetUseVertexShader;
+    using ::SetUsePixelShader;
+    using ::DrawPrimitive3DToShader;
+    using ::DrawPolygon3DToShader;
+    using ::LoadPSO;
+    using ::LoadPSOToMem;
+    using ::SetUsePSO;
+    using ::DeletePSO;
     using ::XINPUT_STATE;
 
     // 関数
@@ -1224,5 +1245,7 @@ using namespace DxLib;
 
 // DX_NON_NAMESPACE
 #endif
+
+
 
 

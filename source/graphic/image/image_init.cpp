@@ -1,4 +1,4 @@
-﻿#include "image_internal.h"
+#include "image_internal.h"
 #include "../graphic_internal.h" 
 #include "../screen/screen.h"
 #include <graphic/screen/screen_internal.h>
@@ -195,7 +195,7 @@ int GraphicImage_Init()
 	// SRV用ディスクリプタヒープ（シェーダーから見える=SHADER_VISIBLE）
 	D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc = {};
 	srvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-	srvHeapDesc.NumDescriptors = MaxTextureCount;
+	srvHeapDesc.NumDescriptors = MaxTextureCount + 1;	// 末尾は、ToShader 系で使う空の SRV
 	srvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 	g_pDevice->CreateDescriptorHeap(&srvHeapDesc, IID_PPV_ARGS(&g_pHeapSRV));
 	g_SrvDescriptorSize = g_pDevice->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -306,6 +306,7 @@ ID3D12PipelineState* GraphicImage_GetPSO(int Blend, ScreenFormat Format, int Sam
 	}
 	return slot.Get();
 }
+
 
 
 

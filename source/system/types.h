@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 // 基本の構造体( 本家 DxLib.h の MATRIX、VECTOR、FLOAT2、COLOR_F、COLOR_U8、FLOAT4、DOUBLE4、INT4 と同じ )
 // ３Ｄ、サウンド、そのほかで共通に使う
@@ -85,3 +85,31 @@ typedef struct tagRECT
 } RECT;
 #endif
 
+// シェーダーの種類
+#define DX_SHADERTYPE_VERTEX	(0)
+#define DX_SHADERTYPE_PIXEL		(1)
+
+// ToShader 系の２Ｄ描画に使う頂点( 本家と同じ並び )
+typedef struct tagVERTEX2DSHADER
+{
+	VECTOR		pos;
+	float		rhw;
+	COLOR_U8	dif;
+	COLOR_U8	spc;
+	float		u, v;
+	float		su, sv;
+} VERTEX2DSHADER, *LPVERTEX2DSHADER;
+
+// ToShader 系の３Ｄ描画に使う頂点( 本家と同じ並び )
+typedef struct tagVERTEX3DSHADER
+{
+	VECTOR		pos;		// 座標
+	FLOAT4		spos;		// 補助座標
+	VECTOR		norm;		// 法線
+	VECTOR		tan;		// 接線
+	VECTOR		binorm;		// 従法線
+	COLOR_U8	dif;		// ディフューズカラー
+	COLOR_U8	spc;		// スペキュラカラー
+	float		u, v;		// テクスチャ座標
+	float		su, sv;		// 補助テクスチャ座標
+} VERTEX3DSHADER, *LPVERTEX3DSHADER;

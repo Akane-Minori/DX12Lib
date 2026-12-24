@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <cstddef>
 
@@ -78,9 +78,35 @@ struct Polygon3DLightVertex
 	COLOR_U8 spc;
 };
 
+// 画像を貼るときの頂点
+struct Polygon3DTexVertex
+{
+	Polygon3DLightVertex base;
+	float u, v;
+};
+
 // 定数と頂点を置くバッファの、1フレーム分の大きさ
 const unsigned int Polygon3DLightBytesPerFrame = 8 * 1024 * 1024;
 
 ID3D12RootSignature *Polygon3D_GetLightRootSignature();
+// 画像を貼るとき( Polygon3D_GetPSO の Lit が 2 )のルートシグネチャ
+ID3D12RootSignature *Polygon3D_GetTexRootSignature();
 ID3D12Resource *Polygon3D_GetLightBuffer();
 extern unsigned char *g_pPolygon3DLightMapped;
+
+
+
+// ---- ユーザーシェーダーの描画( polygon_shader.cpp ) ----
+
+struct Polygon3DDirectDraw
+{
+	unsigned int Offset;			// ライト用バッファの中の位置
+	int Left, Top, Right, Bottom;	// 描画可能領域
+	float World[3][4];				// 行列は、シェーダーに渡す並び( 転置済み )
+	float View[3][4];
+	float Projection[4][4];
+};
+
+bool Polygon3D_AllocDirectDraw( unsigned int Bytes, Polygon3DDirectDraw *Out ) ;
+void PolygonShader_Initialize() ;								// Polygon3D_Init から
+void PolygonShader_ReleaseRetired( unsigned int FrameSlot ) ;	// Polygon3D_ResetFrameBuffer から

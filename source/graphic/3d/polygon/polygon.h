@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "../../../system/types.h"
 
@@ -14,7 +14,34 @@ struct VERTEX3D
     COLOR_U8 spc;
     // テクスチャ座標
     float u, v;
+    // 補助テクスチャ座標( 値を持つだけ )
+    float su, sv;
 };
+
+// 旧バージョン用の頂点
+struct VERTEX_3D
+{
+    // 座標
+    VECTOR pos;
+    // 色( 青、緑、赤、α の順 )
+    unsigned char b, g, r, a;
+    // テクスチャ座標
+    float u, v;
+};
+typedef VERTEX_3D *LPVERTEX_3D;
+
+// DrawCubeSet3D に渡す立方体 1 個分
+struct CUBEDATA
+{
+    // 対角の座標
+    VECTOR Pos1;
+    VECTOR Pos2;
+    // ディフューズカラー
+    COLOR_U8 DifColor;
+    // スペキュラカラー
+    COLOR_U8 SpcColor;
+};
+typedef CUBEDATA *LPCUBEDATA;
 
 // ---- Zバッファ ----
 // 3D描画だけに反映する版
@@ -73,4 +100,79 @@ int DrawCube3D(VECTOR Pos1, VECTOR Pos2, unsigned int DifColor, unsigned int Spc
 int DrawCube3DD(VECTOR_D Pos1, VECTOR_D Pos2, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
 int DrawSphere3D(VECTOR CenterPos, float r, int DivNum, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
 int DrawSphere3DD(VECTOR_D CenterPos, double r, int DivNum, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
+int DrawCubeSet3D(CUBEDATA *CubeDataArray, int Num, int FillFlag);
+int DrawCapsule3D(VECTOR Pos1, VECTOR Pos2, float r, int DivNum, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
+int DrawCapsule3DD(VECTOR_D Pos1, VECTOR_D Pos2, double r, int DivNum, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
+int DrawCylinder3D(VECTOR Pos1, VECTOR Pos2, float r, int DivNum, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
+int DrawCylinder3DD(VECTOR_D Pos1, VECTOR_D Pos2, double r, int DivNum, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
+int DrawTube3D(VECTOR Pos1, VECTOR Pos2, float r1, float r2, int DivNum, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
+int DrawTube3DD(VECTOR_D Pos1, VECTOR_D Pos2, double r1, double r2, int DivNum, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
+int DrawCone3D(VECTOR TopPos, VECTOR BottomPos, float r, int DivNum, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
+int DrawCone3DD(VECTOR_D TopPos, VECTOR_D BottomPos, double r, int DivNum, unsigned int DifColor, unsigned int SpcColor, int FillFlag);
+
+// ---- 画像を貼れる 3D の描画 ----
+// GrHandle に DX_NONE_GRAPH を指定すると、画像なし。インデックスが範囲外なら -1
+int DrawPolygon3D(const VERTEX3D *Vertex, int PolygonNum, int GrHandle, int TransFlag);
+int DrawPolygonIndexed3D(const VERTEX3D *Vertex, int VertexNum, const unsigned short *Indices, int PolygonNum, int GrHandle, int TransFlag);
+int DrawPolygon32bitIndexed3D(const VERTEX3D *Vertex, int VertexNum, const unsigned int *Indices, int PolygonNum, int GrHandle, int TransFlag);
+int DrawPrimitive3D(const VERTEX3D *Vertex, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag);
+int DrawPrimitiveIndexed3D(const VERTEX3D *Vertex, int VertexNum, const unsigned short *Indices, int IndexNum, int PrimitiveType, int GrHandle, int TransFlag);
+int DrawPrimitive32bitIndexed3D(const VERTEX3D *Vertex, int VertexNum, const unsigned int *Indices, int IndexNum, int PrimitiveType, int GrHandle, int TransFlag);
+
+// ---- 旧バージョン用( VERTEX_3D )。ライティングはしない ----
+int DrawPolygon3DBase(const VERTEX_3D *Vertex, int VertexNum, int PrimitiveType, int GrHandle, int TransFlag);
+int DrawPolygonIndexed3DBase(const VERTEX_3D *Vertex, int VertexNum, const unsigned short *Indices, int IndexNum, int PrimitiveType, int GrHandle, int TransFlag);
+int DrawPolygon32bitIndexed3DBase(const VERTEX_3D *Vertex, int VertexNum, const unsigned int *Indices, int IndexNum, int PrimitiveType, int GrHandle, int TransFlag);
+int DrawPolygon3D(const VERTEX_3D *Vertex, int PolygonNum, int GrHandle, int TransFlag);
+int DrawPolygon3D2(const VERTEX_3D *Vertex, int PolygonNum, int GrHandle, int TransFlag);
+
+// ---- ビルボード( 常にカメラの方を向く画像 )。ライティングはしない ----
+// cx、cy は画像内の中心( 0.0～1.0。cy は下が 0.0 )、Size は横幅、Angle はラジアン
+int DrawBillboard3D(VECTOR Pos, float cx, float cy, float Size, float Angle, int GrHandle, int TransFlag, int ReverseXFlag = 0, int ReverseYFlag = 0);
+// 画像の一部を使う。幅か高さが 0 以下なら -1。それ以外は、本家と同じく常に 0
+int DrawRectBillboard3D(VECTOR Pos, int SrcX, int SrcY, int SrcWidth, int SrcHeight, float cx, float cy, float Size, float Angle, int GrHandle, int TransFlag, int ReverseXFlag = 0, int ReverseYFlag = 0);
+// 4 点は、Pos からの相対( 左上、右上、右下、左下の順 )
+int DrawModiBillboard3D(VECTOR Pos, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4, int GrHandle, int TransFlag);
+
+// ---- 画像の 3D 描画( 常にカメラの方を向く。画像の 1 画素が、拡大率 1 のときワールドの 1 )----
+int DrawGraph3D(float x, float y, float z, int GrHandle, int TransFlag);
+int DrawExtendGraph3D(float x, float y, float z, double ExRateX, double ExRateY, int GrHandle, int TransFlag);
+int DrawRotaGraph3D(float x, float y, float z, double ExRate, double Angle, int GrHandle, int TransFlag, int ReverseXFlag = 0, int ReverseYFlag = 0);
+// cx、cy は回転の中心( 画素。cy は下が 0 )
+int DrawRota2Graph3D(float x, float y, float z, float cx, float cy, double ExtRateX, double ExtRateY, double Angle, int GrHandle, int TransFlag, int ReverseXFlag = 0, int ReverseYFlag = 0);
+
+// ---- 頂点バッファ、インデックスバッファ ----
+#define DX_VERTEX_TYPE_NORMAL_3D	(0)		// VERTEX3D
+#define DX_VERTEX_TYPE_SHADER_3D	(1)		// VERTEX3DSHADER( 未対応 )
+#define DX_INDEX_TYPE_16BIT			(0)
+#define DX_INDEX_TYPE_32BIT			(1)
+
+int CreateVertexBuffer(int VertexNum, int VertexType);
+int DeleteVertexBuffer(int VertexBufHandle);
+int InitVertexBuffer(void);
+int SetVertexBufferData(int SetIndex, const void *VertexData, int VertexNum, int VertexBufHandle);
+void *GetBufferVertexBuffer(int VertexBufHandle);
+// GetBufferVertexBuffer で書き換えたあとに呼ぶ
+int UpdateVertexBuffer(int VertexBufHandle, int UpdateStartIndex, int UpdateVertexNum);
+int CreateIndexBuffer(int IndexNum, int IndexType);
+int DeleteIndexBuffer(int IndexBufHandle);
+int InitIndexBuffer(void);
+int SetIndexBufferData(int SetIndex, const void *IndexData, int IndexNum, int IndexBufHandle);
+void *GetBufferIndexBuffer(int IndexBufHandle);
+int UpdateIndexBuffer(int IndexBufHandle, int UpdateStartIndex, int UpdateIndexNum);
+
+// 頂点バッファの描画。本家と同じく、SetDrawBright と BlendParam は頂点の色に掛からない
+int DrawPolygon3D_UseVertexBuffer(int VertexBufHandle, int GrHandle, int TransFlag);
+int DrawPrimitive3D_UseVertexBuffer(int VertexBufHandle, int PrimitiveType, int GrHandle, int TransFlag);
+int DrawPrimitive3D_UseVertexBuffer2(int VertexBufHandle, int PrimitiveType, int StartVertex, int UseVertexNum, int GrHandle, int TransFlag);
+int DrawPolygonIndexed3D_UseVertexBuffer(int VertexBufHandle, int IndexBufHandle, int GrHandle, int TransFlag);
+int DrawPrimitiveIndexed3D_UseVertexBuffer(int VertexBufHandle, int IndexBufHandle, int PrimitiveType, int GrHandle, int TransFlag);
+// StartVertex と UseVertexNum は、本家と同じく使わない
+int DrawPrimitiveIndexed3D_UseVertexBuffer2(int VertexBufHandle, int IndexBufHandle, int PrimitiveType, int BaseVertex, int StartVertex, int UseVertexNum, int StartIndex, int UseIndexNum, int GrHandle, int TransFlag);
+
+
+// ---- ユーザーシェーダーを使う 3D の描画 ----
+// VS か PS が未指定なら、何も描かずに 0( 本家と違う )
+int DrawPrimitive3DToShader(const VERTEX3DSHADER* VertexArray, int VertexNum, int PrimitiveType);
+int DrawPolygon3DToShader(const VERTEX3DSHADER* VertexArray, int PolygonNum);
 

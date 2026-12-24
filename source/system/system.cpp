@@ -1,4 +1,4 @@
-﻿#include "system.h"
+#include "system.h"
 #include "system_internal.h"
 #include "graphic/graphic_internal.h"
 #include "graphic/image/image_internal.h"
@@ -10,6 +10,8 @@
 #include "../graphic/screen/screen.h"
 #include "../graphic/3d/camera/camera_internal.h"
 #include "../graphic/3d/light/light_internal.h"
+#include "../graphic/3d/polygon/vertex_buffer_internal.h"
+#include "../graphic/draw_setting/draw_setting_internal.h"
 
 #include "../sound/sound_internal.h"
 
@@ -525,6 +527,8 @@ int DX12Lib_Init()
 	// カメラの設定を初期値にする( 既定のカメラは、次の SetDrawScreen で作る )
 	Camera_Initialize();
 	if (Light_Initialize() == -1) goto ERROR_DX;
+	if (VertexBuffer_Initialize() == -1) goto ERROR_DX;
+	if (Shader_Initialize() == -1) goto ERROR_DX;
 
 	// 描画先の変更
 	SetDrawScreen(DX_SCREEN_BACK);
@@ -594,6 +598,8 @@ int DX12Lib_End()
     LogFileFmtAdd("完了");
     LogFileAdd("DirectX12 関連の終了処理... ");
     Light_Terminate();
+    Shader_Terminate();
+    VertexBuffer_Terminate();
     DirectX_End();
     LogFileFmtAdd("完了");
     // ワーカーを終了させる
@@ -872,12 +878,4 @@ int GetRectSize(const RECT* Rect, int* Width, int* Height)
 
 	return 0;
 }
-
-
-
-
-
-
-
-
 
